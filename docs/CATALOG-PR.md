@@ -1,16 +1,26 @@
-# カタログ SHA bump PR の手順（`v0.2.0` ピン → `0.2.4` → `0.2.5` → `0.3.0`）
+# カタログ SHA bump PR の手順（`v0.2.0` ピン → `0.2.4` → `0.2.5` → `0.3.1`）
 
 カタログ掲載は済んでいる（`plugin-catalog/hermes-pilot.yaml`、pin `5c82ba62` = v0.2.0）。
 差分の公開は **SHA bump PR**（規則 4: 旧→新の upstream 差分が再レビュー対象）で行う。
 エントリの payload は `docs/catalog/hermes-pilot.yaml` に置いてある。
 
-## 現在の状態（2026-11-28 `v0.3.0` ピン更新）
+## 現在の状態（2026-12-10 `v0.3.1` ピン更新）
 
-- 本家: `main` に `6a4f27d`（`chore(release): prepare v0.3.0 — Autopilot FX, interactive demo, and docs`）を作成、annotated tag `v0.3.0` を公開対象として作成済み
-- payload の `sha` は `6a4f27d275b97d55d02152ff0fcb5f27a2cf0a9e`（= `v0.3.0` / `version: "0.3.0"`）へ更新済み
-- npm パッケージ `hermes-pilot@0.3.0` は本コミット／GitHub Release 公開後に手作業で `npm publish` 予定
-- 前回（`0.2.5`）の履歴:
-  - `main` `8db9cc9` / tag `v0.2.5`（`b390bba`） / PR https://github.com/NousResearch/hermes-agent/pull/159092
+- 本家 `main` `8038e97` / annotated tag `v0.3.1`（`1c2117a`）を push 済み。upstream の pin はまだ `8db9cc9`（= v0.2.5）
+- payload の `sha` は `8038e97c2733bb801810a43a76a6bf5d7b7c51d8`（`version: "0.3.1"`）へ更新済み
+- `requires_hermes` を `>=0.23.0` → **`>=1.0.0`** へ引き上げ。理由: この版が実測で対応するのは
+  Hermes 1.0.0 の chat RPC 契約（`params.profile` / `submission_id`）と `/api/status` の形。
+  0.23〜0.2x は未検証なので要求を下げない（下げるならその版で E2E を取ってから）
+- 差分範囲（レビュー対象）: `8db9cc9..8038e97` = **55 コミット / 256 ファイル / +20,495 −4,931**
+  - 0.3.0 の Autopilot 一式（v0.2.5 ピン時点では未公開）＋ 1.0.0 互換の修正 2 件
+- 検証: `npm run verify` → 1443 tests / 0 fail、`audit:responsive` 0 violation、`check:cold-install` ok
+  （`8038e97` で実測）。`hermes plugins validate .` → security scan safe、`catalog_entry_fields.py` → `BAD: ""`
+- npm は `hermes-pilot@0.3.0` が latest のまま（`npm publish` は未実施。カタログは sha から入れるので独立）
+- デモ `demo/index.html` は再ビルドしていない（gh-pages 公開は別手順）
+
+### 前回（`0.2.5`）の履歴
+
+- `main` `8db9cc9` / tag `v0.2.5`（`b390bba`） / PR https://github.com/NousResearch/hermes-agent/pull/159092
 - 初回レビュー（`teknium1`, CHANGES_REQUESTED 2026-11-24）の3点:
   1. repo checker を無断実行する → `apps/bridge/src/coherence/allowlist.js`（repo パス + checker の SHA-256 で
      承認、既定 OFF）＋ `minimalCheckerEnv()`（`PATH`/`HOME`/`LANG` のみ）で解消
