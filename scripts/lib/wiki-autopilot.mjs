@@ -104,7 +104,7 @@ export const AP_PRELUDE = [
         return __jsonRes(cfg.usage||{ok:true,cacheHitRate:0.94,cost:0.38,totals:{cost:0.38,input:92000,output:6400,cacheRead:86480}});
       }
       if(/\\/api\\/overview/.test(u)){
-        return __jsonRes({hermes:{version:'0.23.1',model:'hermes',gateway:'running'},system:{memory:{percent:42},disk:{percent:31}},bridge:{ok:true,version:'0.3.0'},kanban:{boards:1,running:cfg.runningCount||0,blocked:(cfg.reviewItems||[]).filter((x)=>x.status==='blocked').length,ready:0,reviewWaiting:(cfg.reviewItems||[]).filter((x)=>x.status==='blocked').length},runningTasks:cfg.runningCount||0});
+        return __jsonRes({hermes:{version:'1.0.0',model:'hermes',gateway:'running'},system:{memory:{percent:42},disk:{percent:31}},bridge:{ok:true,version:'0.3.1'},kanban:{boards:1,running:cfg.runningCount||0,blocked:(cfg.reviewItems||[]).filter((x)=>x.status==='blocked').length,ready:0,reviewWaiting:(cfg.reviewItems||[]).filter((x)=>x.status==='blocked').length},runningTasks:cfg.runningCount||0});
       }
       return origFetch(url,opts);
     };

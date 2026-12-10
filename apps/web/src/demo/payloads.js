@@ -143,7 +143,7 @@ export function demoLogText(name = 'gateway', lines = 200) {
     `${at} INFO  demo: architect job j_demo_0 is awaiting_review`,
     `${at} INFO  demo: review t_demo_review -> 3 questions, recommended answers`,
     `${at} INFO  demo: pipeline watcher idle (nothing to file)`,
-    `${at} INFO  demo: gateway heartbeat ok (0.23.1 simulation)`,
+    `${at} INFO  demo: gateway heartbeat ok (1.0.0 simulation)`,
   ]
   const n = Math.min(Math.max(Number(lines) || 200, 1), 1000)
   return { ok: true, file: String(name || 'gateway'), text: body.slice(-n).join('\n'), demo: true }
@@ -217,7 +217,7 @@ export function itemById(id) {
 export function overviewBody() {
   const running = state.tasks.filter((t) => t.status === 'running').length
   return {
-    hermes: { version: '0.23.1', model: 'demo', gateway: 'running', sessions: 1, profiles: ['demo'] },
+    hermes: { version: '1.0.0', model: 'demo', gateway: 'running', sessions: 1, profiles: ['demo'] },
     system: { cpuCount: 10, memory: { total: 16 * 1024 ** 3, available: 8 * 1024 ** 3, used: 8 * 1024 ** 3, percent: 50 }, disk: null, load: null, uptime: null },
     bridge: { ok: true, version: '0.3.1', port: 0, startedAt: state.now, uptimeSec: Math.round((Date.now() - state.now) / 1000) },
     kanban: {
