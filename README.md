@@ -5,11 +5,15 @@ Drive an autonomous [Hermes Agent](https://hermes-agent.nousresearch.com/docs) f
 carries a one-line idea all the way to filed, self-running kanban batches (**the A2B pipeline**), and puts
 kanban, chat, terminal and usage into a single installable PWA.
 
+**Latest: [v0.3.1](https://github.com/hajimemanila/hermes-pilot/releases/tag/v0.3.1)** — Hermes Agent
+1.0.0 compatibility (chat session scoping, dashboard API changes), settings model display fix, and the demo
+rebuilt on the current build. Full notes on the release page.
+
 日本語版は [`README.ja.md`](README.ja.md)。
 
-**[▶ Try the interactive demo](https://hajimemanila.github.io/hermes-pilot/)** — no install, no Hermes: a self-contained mock of the **v0.3.0 Autopilot Mode** (Visual Swipe Deck, Panoptes-inspired Live Radar, Before ↔ After Timelapse, Dopamine FX) and the A2B flow (Spec Seed → Quick Review → Spec Launchpad → Architect progress → Mission Receipt). The single file is also in this repo at [`demo/index.html`](demo/index.html) and embeds into Google Sites.
+**[▶ Try the interactive demo](https://hajimemanila.github.io/hermes-pilot/)** — no install, no Hermes: a self-contained mock of **Autopilot Mode** (Visual Swipe Deck, Panoptes-inspired Live Radar, Before ↔ After Timelapse, Dopamine FX) and the A2B flow (Spec Seed → Quick Review → Spec Launchpad → Architect progress → Mission Receipt). The single file is also in this repo at [`demo/index.html`](demo/index.html) and embeds into Google Sites.
 
-**[📖 Manual & Showcase Wiki](docs/wiki/ja/Home.md)** — the full Japanese-edition manual (installation & setup, A2B tasks & review, chat / memos / terminal) plus the `FocusFlow` end-to-end showcase: all 48 screenshots, each scene shown as a phone portrait (`390×844`) and a tablet two-pane (`1180×820`) side by side.
+**[📖 Manual & Showcase Wiki](docs/wiki/ja/Home.md)** — the full Japanese-edition manual (installation & setup, A2B tasks & review, chat / memos / terminal) plus the `FocusFlow` end-to-end showcase: all 60 screenshots, each scene shown as a phone portrait (`390×844`) and a tablet two-pane (`1180×820`) side by side.
 
 ```text
 [phone / tablet PWA] → https://<tailscale-host>/ (or http://<lan-ip>:4097)
@@ -42,7 +46,7 @@ kanban, chat, terminal and usage into a single installable PWA.
 - **No external plugins required** — repositories are found by scanning your project folders, and system
   status uses only the standard Hermes APIs.
 
-## Autopilot Mode (v0.3.0)
+## Autopilot Mode
 
 Switch between **✨ Autopilot** and **🎛 Cockpit** from the topbar lens toggle without changing your workflow or kanban backend:
 
@@ -256,7 +260,9 @@ check, so a broken file cannot reach the site.
 ## Requirements
 
 - Node.js **≥ 22.19**
-- Hermes Agent installed and running (the bridge proxies `http://127.0.0.1:9119`)
+- Hermes Agent **1.0.0 or newer**, installed and running. The bridge proxies the local dashboard at
+  `http://127.0.0.1:9119` — set `HERMES_BASE` if yours answers on another URL. v0.3.1 is tested against
+  1.0.0 only (its chat session scoping and `/api/status` shape are what this release targets).
 - Optional: [Tailscale](https://tailscale.com/) for HTTPS access from anywhere. On the same LAN, plain
   `http://<lan-ip>:4097` works without it.
 
@@ -461,7 +467,7 @@ When the banner misbehaves (never shows, never goes away, an archived spec seems
 ```bash
 npm install                 # postinstall fixes node-pty permissions
 npm run dev                 # Vite on :4098, proxies /api and /ws to :4097
-npm test                    # unit tests (1419)
+npm test                    # unit tests (1443)
 npm run verify              # test + check:dashboard + check:pwa (34) + check:oauth + build + audit:responsive + check:term-enter + check:coherence + check:cold-install
 npm run check:coherence     # Layer 2 contract parity: api / events / storage / docs / dead-export / sync-owner / board-tick-owner
 npm run build:demo          # static interactive demo -> apps/web/dist-demo (+ google-sites-embed.html)
@@ -474,7 +480,7 @@ node bin/hermes-pilot.mjs --help
 
 | Step | What it proves |
 |---|---|
-| `npm test` | **1419** unit / integration tests, 0 fail (node:test, no framework). |
+| `npm test` | **1443** unit / integration tests, 0 fail (node:test, no framework). |
 | `check:dashboard` | Hermes dashboard plugin files are synced identically (`sync-dashboard.mjs --check`). |
 | `check:pwa` | **34/34** PWA checks against `apps/web/public` (manifest, icons, maskable, service worker, viewport). |
 | `check:oauth` | **0** violations: no device credential or OAuth token is readable from the browser bundle. |
@@ -494,7 +500,7 @@ apps/web/src/            React PWA (i18n/, features/, lib/pairing.js, lib/theme.
 apps/web/src/demo/       interactive demo only (mockApi.js, DemoStage.jsx, demo.css) — never in dist/
 apps/web/dist/           production build served by the bridge
 apps/web/dist-demo/      static demo build (`npm run build:demo`, git-ignored)
-skills/                  bundled skills: quick-review / annotation / spec-architect
+skills/                  bundled skills: quick-review / annotation / spec-architect (init installs these) + autopilot-fastlane
 docs/                    SPEC-PUBLIC-PLUGIN.md (the spec), OPERATIONS.md, PLAN.md, EVIDENCE.md
 ```
 

@@ -4,6 +4,11 @@ Hermes Pilot は **PWA**（`apps/web/dist`）と **ブリッジ**（`apps/bridge
 2 つで動きます。端末が見るのは PWA だけで、データの読み書きはすべてブリッジが Hermes 側
 （ダッシュボード `:9119`・各ボードのカンバン SQLite・`~/.hermes`）に対して行います。
 
+**前提バージョン**: Hermes Agent **1.0.0 以上**（v0.3.1 の実測対象は 1.0.0。チャットの
+`params.profile` / `submission_id` と `/api/status` の形が 1.0.0 のものです）。ダッシュボードが
+別 URL なら `HERMES_BASE=http://127.0.0.1:<port>` で切り替えます。トークンは通常
+`~/.hermes/.env` の `HERMES_DASHBOARD_SESSION_TOKEN` を読みます（無い場合だけ従来どおり SPA の HTML から）。
+
 ## 導入手順
 
 **npm に公開済み**（<https://www.npmjs.com/package/hermes-pilot>）。最短は `npx` / グローバル導入。

@@ -5,11 +5,15 @@ PWA プラグインです。エージェントが判断を仰ぐ場面を「1 �
 **1 行の思いつきを、起票済みで自走するカンバンバッチまで運ぶ（A2B パイプライン）**うえで、
 カンバン・チャット・ターミナル・使用量を 1 つのインストール可能な PWA にまとめます。
 
+**最新版: [v0.3.1](https://github.com/hajimemanila/hermes-pilot/releases/tag/v0.3.1)** — Hermes Agent 1.0.0 対応
+（チャットのセッションスコープ・ダッシュボード API の変更）、設定画面のモデル表示の修正、デモの再ビルド。
+詳細はリリースページへ。
+
 English README: [`README.md`](README.md)
 
-**[▶ インタラクティブデモを試す](https://hajimemanila.github.io/hermes-pilot/)** — インストール不要・Hermes 不要。**v0.3.0 Autopilot モード**（ビジュアル・スワイプデッキ、Panoptes 着想の Live Radar、Before ↔ After タイムラプス、Dopamine 演出）と A2B フロー（Spec Seed → Quick Review → Spec Launchpad → Architect 進行 → Mission Receipt）をモックで一通り触れます。単一ファイルは [`demo/index.html`](demo/index.html) にも同梱（Google Sites に埋め込み可）。
+**[▶ インタラクティブデモを試す](https://hajimemanila.github.io/hermes-pilot/)** — インストール不要・Hermes 不要。**Autopilot モード**（ビジュアル・スワイプデッキ、Panoptes 着想の Live Radar、Before ↔ After タイムラプス、Dopamine 演出）と A2B フロー（Spec Seed → Quick Review → Spec Launchpad → Architect 進行 → Mission Receipt）をモックで一通り触れます。単一ファイルは [`demo/index.html`](demo/index.html) にも同梱（Google Sites に埋め込み可）。
 
-**[📖 マニュアル＆ショーケース Wiki](docs/wiki/ja/Home.md)** — 全 48 カットの日本語マニュアル（導入・設定 / A2B タスク＆レビュー / Chat・Memos・Terminal）と、`FocusFlow` を題材にした一気通貫ショーケース。各シーンはスマホ縦（`390×844`）とタブレット 2 ペイン（`1180×820`）を並べて見比べられます。
+**[📖 マニュアル＆ショーケース Wiki](docs/wiki/ja/Home.md)** — 全 60 カットの日本語マニュアル（導入・設定 / A2B タスク＆レビュー / Chat・Memos・Terminal）と、`FocusFlow` を題材にした一気通貫ショーケース。各シーンはスマホ縦（`390×844`）とタブレット 2 ペイン（`1180×820`）を並べて見比べられます。
 
 ```text
 [スマホ / タブレット PWA] → https://<tailscale-host>/（または http://<lan-ip>:4097）
@@ -240,7 +244,9 @@ data URL として組み立てるため、デモは外部ネットワークに�
 ## 必要なもの
 
 - Node.js **22.19 以上**
-- Hermes Agent（ブリッジは `http://127.0.0.1:9119` を中継します）
+- Hermes Agent **1.0.0 以上**が動いていること。ブリッジはローカルのダッシュボード（`http://127.0.0.1:9119`）を中継します。
+  別の URL で動いている場合は `HERMES_BASE` で切り替えてください。v0.3.1 の実測対象は 1.0.0 です
+  （チャットのセッションスコープと `/api/status` の形が 1.0.0 のものです）
 - 任意: [Tailscale](https://tailscale.com/)（外出先から HTTPS で使う場合）。同じ LAN なら
   `http://<lan-ip>:4097` で Tailscale 無しでも動きます
 
@@ -436,7 +442,7 @@ review/        sheets/, shots/, library/, feed.jsonl, chat-reports.jsonl, task-c
 ```bash
 npm install                 # postinstall が node-pty の権限を直す
 npm run dev                 # Vite :4098（/api・/ws は 4097 へプロキシ）
-npm test                    # 単体テスト（1419 件）
+npm test                    # 単体テスト（1443 件）
 npm run verify              # test + check:dashboard + check:pwa（34 項目）+ check:oauth + 本番ビルド + audit:responsive + check:term-enter + check:coherence + check:cold-install
 npm run check:coherence     # Layer 2 契約パリティ: api / events / storage / docs / dead-export / sync-owner / board-tick-owner
 npm run build:demo          # バックエンド不要の静的デモ → apps/web/dist-demo（+ google-sites-embed.html）
@@ -449,7 +455,7 @@ node bin/hermes-pilot.mjs --help
 
 | 手順 | 何を保証するか |
 |---|---|
-| `npm test` | **1419 件**の単体・結合テストが 0 fail（node:test、フレームワーク無し） |
+| `npm test` | **1443 件**の単体・結合テストが 0 fail（node:test、フレームワーク無し） |
 | `check:dashboard` | Hermes ダッシュボードのプラグインファイルが一致していること（`sync-dashboard.mjs --check`） |
 | `check:pwa` | `apps/web/public` に対する **34/34** 項目（マニフェスト・アイコン・マスカブル・Service Worker・viewport） |
 | `check:oauth` | **0 違反**: 端末の資格情報や OAuth トークンがブラウザ側バンドルから読めないこと |
@@ -469,7 +475,7 @@ apps/web/src/            React PWA（i18n/, features/, lib/pairing.js, lib/theme
 apps/web/src/demo/       デモ専用（mockApi.js, DemoStage.jsx, demo.css）— dist には入りません
 apps/web/dist/           ブリッジが配信する本番ビルド
 apps/web/dist-demo/      静的デモビルド（`npm run build:demo`・git 管理外）
-skills/                  同梱スキル quick-review / annotation / spec-architect
+skills/                  同梱スキル quick-review / annotation / spec-architect（init が配置）+ autopilot-fastlane
 docs/                    SPEC-PUBLIC-PLUGIN.md（仕様）, OPERATIONS.md, PLAN.md, EVIDENCE.md
 ```
 

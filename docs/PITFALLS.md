@@ -238,6 +238,30 @@ blocked からの遷移判断が 5 か所に散っていた。正本を作って
 
 ---
 
+## P13. Hermes Agent 1.0.0 に上げた日に壊れる 3 点（チャット・設定・トークン）
+
+**症状**: アップデート直後、端末のチャットが `permission denied` で送れない／設定の「モデル」が `—`／
+`pilot.err.log` に `HERMES_TOKEN_MISSING` が並ぶ。
+
+**原因**（実測 2026-12-10 / Hermes 1.0.0）:
+- `/api/ws` は `params.profile` を名乗ったフレームだけをそのプロファイルの権限へ流す。名乗らない
+  `prompt.submit` は `permission_denied {field:'subscription', detail:'resume required'}`。`submission_id` も必須になった
+- `/api/status` からトップレベルの `model` / `gateway` / `sessions` が消えた（モデルは `/api/model/info`）。
+  `/api/system/stats` は `loadavg` → `load_avg`、`uptime` → `uptime_seconds` に改名
+- 認証ゲート有効時はダッシュボードが SPA の HTML に `window.__HERMES_SESSION_TOKEN__` を**注入しない**。
+  401 後に HTML から取り直す経路が死に、再解決が 503 で止まる
+
+**検出**: `node scripts/probe-ws.mjs --list`（`session.list` が返る）と、`profile` 有無での
+`session.info` の差（`not_found` / `ok`）。`/api/overview` の `hermes.model` が `null` でないこと。
+
+**対策**: プロファイル付与は `apps/web/src/lib/chatRpcScope.js` の 1 か所（`useChatSocket.rpc`）に集約、
+モデルは `/api/model/info` へフォールバック、旧キーと新キーの両読み、トークンは `HERMES_HOME/.env` の
+`HERMES_DASHBOARD_SESSION_TOKEN` へフォールバック（`apps/bridge/test/hermesToken.test.js` が固定）。
+**版が上がったら `npm run verify` の前に `curl` で `/api/status`・`/api/system/stats`・`/api/model/info` の
+キーを実測してから直す**（推測でマッピングを足さない）。
+
+---
+
 ## 再発防止の運用
 
 ```bash
