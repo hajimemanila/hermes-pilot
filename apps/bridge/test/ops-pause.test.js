@@ -147,7 +147,7 @@ test('overview は Hermes 標準 API だけを叩く（外部プラグインの�
     { kanban: { boards: () => [] } },
   )
   const ov = await o.overview()
-  assert.deepEqual(calls.sort(), ['/api/status', '/api/system/stats'])
+  assert.deepEqual(calls.sort(), ['/api/model/info', '/api/status', '/api/system/stats'])
   assert.ok(!calls.some((c) => c.includes('/plugins/')), '外部プラグインは叩かない')
   assert.equal(ov.hermes.version, '1.2.3')
   assert.equal(ov.system.cpuCount, 8)
@@ -155,6 +155,28 @@ test('overview は Hermes 標準 API だけを叩く（外部プラグインの�
   assert.equal(ov.bridge.port, 4097)
   assert.ok(ov.bridge.uptimeSec >= 0)
   assert.equal(ov.ops, undefined, '旧 ops ブロックは返さない')
+})
+
+test('overview は v1.0.0 の形（status に model が無い / stats のキー改名）でも埋まる', async () => {
+  // 実測 2026-12-10: /api/status のトップレベルに model は無く、/api/model/info にある。
+  // /api/system/stats は loadavg→load_avg、uptime→uptime_seconds に改名された。
+  const o = createOps(
+    { hermesHome: home(), version: '0.3.0', port: 4097 },
+    {
+      call: async (pathname) => {
+        if (pathname === '/api/status') return { status: 200, data: { version: '1.0.0', gateway_state: 'running' } }
+        if (pathname === '/api/model/info') return { status: 200, data: { model: 'deepseek-flash', provider: 'deepseek' } }
+        return { status: 200, data: { cpu_count: 10, load_avg: [1, 2, 3], uptime_seconds: 4736119 } }
+      },
+    },
+    fakeAuth(),
+    { kanban: { boards: () => [] } },
+  )
+  const ov = await o.overview()
+  assert.equal(ov.hermes.model, 'deepseek-flash', '/api/model/info へ落ちる')
+  assert.equal(ov.hermes.provider, 'deepseek')
+  assert.deepEqual(ov.system.load, [1, 2, 3], 'load_avg を読む')
+  assert.equal(ov.system.uptime, 4736119, 'uptime_seconds を読む')
 })
 
 test('overview のカンバン集計は自前（稼働・判断待ち）で、板が落ちても 0 で返す', async () => {

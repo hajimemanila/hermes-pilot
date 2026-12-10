@@ -58,19 +58,31 @@ export function createOps(cfg, hermes, auth, deps = {}) {
     }
   }
 
-  /** 画面のカード分をまとめて取る（片方が落ちても他は返す）。 */
+  /**
+   * 画面のカード分をまとめて取る（片方が落ちても他は返す）。
+   *
+   * v1.0.0 の互換マッピング（実測 2026-12-10）:
+   *  - `/api/status` から `model` / `gateway` / `sessions` が消え、`gateway_state` /
+   *    `active_sessions` などの別キーになった。モデルは `/api/model/info` から取る。
+   *  - `/api/system/stats` の `loadavg` → `load_avg`、`uptime` → `uptime_seconds`。
+   *    旧キーも読むので、版を戻しても動く。
+   */
   async function overview() {
-    const [status, stats] = await Promise.allSettled([
+    const [status, stats, model] = await Promise.allSettled([
       hermes.call('/api/status', { timeoutMs: 8000 }),
       hermes.call('/api/system/stats', { timeoutMs: 8000 }),
+      hermes.call('/api/model/info', { timeoutMs: 8000 }),
     ])
     const s = status.status === 'fulfilled' && status.value.status === 200 ? status.value.data : null
     const sys = stats.status === 'fulfilled' && stats.value.status === 200 ? stats.value.data : null
+    const mi = model.status === 'fulfilled' && model.value.status === 200 ? model.value.data : null
     return {
       hermes: s
         ? {
             version: s.version,
-            model: s.model ?? null,
+            // v1.0.0: `/api/status` にモデルが無い。`/api/model/info`（既定プロファイル）へ落とす。
+            model: s.model ?? mi?.model ?? null,
+            provider: s.provider ?? mi?.provider ?? null,
             gateway: s.gateway ?? null,
             sessions: s.sessions ?? null,
             profiles: s.profiles ?? null,
@@ -81,8 +93,8 @@ export function createOps(cfg, hermes, auth, deps = {}) {
             cpuCount: sys.cpu_count ?? null,
             memory: sys.memory ?? null,
             disk: sys.disk ?? null,
-            load: sys.loadavg ?? null,
-            uptime: sys.uptime ?? null,
+            load: sys.loadavg ?? sys.load_avg ?? null,
+            uptime: sys.uptime ?? sys.uptime_seconds ?? null,
           }
         : null,
       /** ブリッジ自身の稼働状態（自前メトリクス） */
