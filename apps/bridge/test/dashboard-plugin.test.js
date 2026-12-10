@@ -97,7 +97,7 @@ test('plugin.yaml: name / description / requires_hermes を持つ', () => {
   assert.match(yaml, /^name: hermes-pilot$/m)
   assert.match(yaml, /^version: \d+\.\d+\.\d+$/m)
   assert.match(yaml, /^description: .{20,}$/m)
-  assert.match(yaml, /^requires_hermes: ">=0\.23\.0"$/m)
+  assert.match(yaml, /^requires_hermes: ">=1\.0\.0"$/m)
 })
 
 test('plugin_init.py: 有効化できる no-op プラグイン（`register(ctx)`）である', () => {

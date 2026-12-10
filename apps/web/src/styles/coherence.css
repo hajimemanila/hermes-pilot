@@ -302,6 +302,25 @@
   color: var(--text);
 }
 
+/* タップ対象 44px: 見た目は変えず、透明な ::before で当たり判定だけ広げる
+   （`audit:responsive` は疑似要素の computed サイズも数える）。 */
+.coh-banner-head,
+.coh-banner-close {
+  position: relative;
+}
+
+.coh-banner-head::before,
+.coh-banner-close::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+
 .coh-banner-body {
   margin-top: 6px;
   padding-top: 6px;

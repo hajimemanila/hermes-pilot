@@ -62,7 +62,7 @@ def _load_logic() -> Any:
 
 logic = _load_logic()
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 router = APIRouter()
 
 

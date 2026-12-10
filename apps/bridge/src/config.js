@@ -11,7 +11,7 @@ function readPackageVersion() {
   } catch {
     /* fallback below */
   }
-  return '0.3.0'
+  return '0.3.1'
 }
 
 export const VERSION = readPackageVersion()
