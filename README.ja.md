@@ -252,14 +252,14 @@ data URL として組み立てるため、デモは外部ネットワークに�
 **A. npm から（公開パッケージ）**
 
 ```bash
-npx hermes-pilot@0.3.0 init      # データ・トークン・同梱スキル・ペアリング QR（冪等）
-npx hermes-pilot@0.3.0 start     # ブリッジ起動（http://127.0.0.1:4097）
+npx hermes-pilot@0.3.1 init      # データ・トークン・同梱スキル・ペアリング QR（冪等）
+npx hermes-pilot@0.3.1 start     # ブリッジ起動（http://127.0.0.1:4097）
 ```
 
 ログインをまたいで常駐させるなら、一度だけ入れて `service` を使います。
 
 ```bash
-npm i -g hermes-pilot@0.3.0
+npm i -g hermes-pilot@0.3.1
 hermes-pilot service install     # macOS は launchd、Linux は systemd --user
 ```
 
@@ -276,7 +276,7 @@ node bin/hermes-pilot.mjs init
 ```
 
 GitHub から直接入れることもできますが、`--ref` は**40 桁の commit SHA** を渡してください
-（`--ref v0.3.0` のようなタグ指定は CLI が拒否します）。owner/repo 指定は未レビューの
+（`--ref v0.3.1` のようなタグ指定は CLI が拒否します）。owner/repo 指定は未レビューの
 community source としてスキャンされるため、`--force` の確認が 1 回入ります。
 
 **C. このリポジトリを clone して**

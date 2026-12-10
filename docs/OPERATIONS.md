@@ -10,11 +10,11 @@ Hermes Pilot は **PWA**（`apps/web/dist`）と **ブリッジ**（`apps/bridge
 
 ```bash
 # A) npm から（clone 不要・最速。データ・トークン・同梱スキル・ペアリング QR。冪等）
-npx hermes-pilot@0.3.0 init
-npx hermes-pilot@0.3.0 start        # ブリッジ起動（必要なら UI をビルド）
+npx hermes-pilot@0.3.1 init
+npx hermes-pilot@0.3.1 start        # ブリッジ起動（必要なら UI をビルド）
 
 # 常駐させる場合（launchd / systemd --user）
-npm i -g hermes-pilot@0.3.0 && hermes-pilot service install
+npm i -g hermes-pilot@0.3.1 && hermes-pilot service install
 ```
 
 ```bash

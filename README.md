@@ -268,14 +268,14 @@ so the dashboard tab and the bundled skills are wired up for you.
 **A. From npm (published package)**
 
 ```bash
-npx hermes-pilot@0.3.0 init      # data dirs, token, bundled skills, pairing QR (idempotent)
-npx hermes-pilot@0.3.0 start     # bridge on http://127.0.0.1:4097
+npx hermes-pilot@0.3.1 init      # data dirs, token, bundled skills, pairing QR (idempotent)
+npx hermes-pilot@0.3.1 start     # bridge on http://127.0.0.1:4097
 ```
 
 To keep it running across logins instead, install it once and use the `service` subcommand:
 
 ```bash
-npm i -g hermes-pilot@0.3.0
+npm i -g hermes-pilot@0.3.1
 hermes-pilot service install     # launchd on macOS, systemd --user on Linux
 ```
 
@@ -293,7 +293,7 @@ node bin/hermes-pilot.mjs init
 ```
 
 Installing straight from GitHub instead of the catalog works too, but pass a **full 40-character
-commit SHA** (`--ref v0.3.0` is rejected — tags and branches are refused by design) and expect one
+commit SHA** (`--ref v0.3.1` is rejected — tags and branches are refused by design) and expect one
 `--force` confirmation, because an owner/repo source is scanned as an unreviewed community source:
 
 ```bash

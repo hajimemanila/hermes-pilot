@@ -16,7 +16,8 @@
   - 0.3.0 の Autopilot 一式（v0.2.5 ピン時点では未公開）＋ 1.0.0 互換の修正 2 件
 - 検証: `npm run verify` → 1443 tests / 0 fail、`audit:responsive` 0 violation、`check:cold-install` ok
   （`8038e97` で実測）。`hermes plugins validate .` → security scan safe、`catalog_entry_fields.py` → `BAD: ""`
-- npm は `hermes-pilot@0.3.0` が latest のまま（`npm publish` は未実施。カタログは sha から入れるので独立）
+- npm は `hermes-pilot@0.3.1` が latest（2026-12-10 publish / 公開物 128 ファイルはローカル `npm pack` と一覧差 0）
+- GitHub Release: https://github.com/hajimemanila/hermes-pilot/releases/tag/v0.3.1 （tag `v0.3.1` → `8038e97`、単一 HTML `hermes-pilot-demo-0.3.1.html` を添付）
 - デモ `demo/index.html` は再ビルドしていない（gh-pages 公開は別手順）
 
 ### 前回（`0.2.5`）の履歴
