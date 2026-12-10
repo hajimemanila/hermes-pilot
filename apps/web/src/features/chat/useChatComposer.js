@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { writePendingRepo } from '../../lib/repoPicker.js'
+import { newSubmissionId, needsResume, bindSessionProfile } from '../../lib/chatRpcScope.js'
 import { haptic } from '../../lib/haptic.js'
 import { celebrate } from '../../lib/vibe.js'
 import { t } from '../../i18n/lang.js'
@@ -257,6 +258,8 @@ export function useChatComposer({
         target = r?.result?.session_id
         setStoredSid(r?.result?.stored_session_id ?? target ?? null)
         setStoredProfile(profile || pilotDefault)
+        // この会話のプロファイルを覚える（rpc 層がセッション束縛 RPC に付ける・lib/chatRpcScope.js）
+        bindSessionProfile(target, profile || pilotDefault)
         if (!target) return failed(t('chat.sessionCreateFailed'))
         writePendingRepo(globalThis.localStorage, null)
         setSid(target)
@@ -280,9 +283,16 @@ export function useChatComposer({
         setAttachBusy(false)
       }
 
-      let r = await rpc('prompt.submit', { session_id: target, text: compose(refs) })
-      // 再接続で sid が無効なら stored から復元して 1 度だけやり直す
-      if (r?.error && /session not found/i.test(r.error.message ?? '')) {
+      // 1 送信 = 1 admission。再送でも同じ値を使う（gateway は request_id で重複を畳む）。
+      const submissionId = newSubmissionId()
+      let result = await rpc('prompt.submit', { session_id: target, text: compose(refs), submission_id: submissionId })
+      /*
+       * 再送の 1 度だけのやり直し:
+       * - `session not found`  … 再接続で sid が無効 → stored から復元して送り直す
+       * - 購読が無い（permission_denied / field=subscription）… resume で購読を張り直す
+       *   既定以外のプロファイルの会話で、resume 前に送ってしまったときに起きる
+       */
+      if (result?.error && /session not found/i.test(result.error.message ?? '')) {
         const stored = storedRef.current
         if (stored) {
           const resumed = await resumeInto(rpc, stored, storedProfileRef.current)
@@ -296,11 +306,17 @@ export function useChatComposer({
                 refs2 = []
               }
             }
-            r = await rpc('prompt.submit', { session_id: target, text: compose(refs2) })
+            result = await rpc('prompt.submit', { session_id: target, text: compose(refs2), submission_id: submissionId })
           }
         }
+      } else if (result?.error && needsResume(result.error)) {
+        const resumed = await resumeInto(rpc, target, profile)
+        if (resumed.ok && resumed.sid) {
+          target = resumed.sid
+          result = await rpc('prompt.submit', { session_id: target, text: compose(refs), submission_id: submissionId })
+        }
       }
-      if (r?.error) failed(t('chat.sendFailed', { message: r.error.message }))
+      if (result?.error) failed(t('chat.sendFailed', { message: result.error.message }))
       haptic('action')
       celebrate('send', { sfx: t('fx.sfx.send') })
     },

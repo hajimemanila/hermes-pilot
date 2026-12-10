@@ -3,6 +3,7 @@ import { openSocket } from '../api.js'
 import { HM_EVENTS, onHmEvent } from '../contracts/events.js'
 import { WS_HANDSHAKE_TIMEOUT_MS, WS_PROBE_TIMEOUT_MS } from './netRecovery.js'
 import { reconnectDelay, shouldShowBanner, transport } from './transport.js'
+import { scopeRpcParams } from './chatRpcScope.js'
 import { t } from '../i18n/lang.js'
 
 /** chat 系統の状態（接続状態の正本から読む。`ready` の語は変えない）。 */
@@ -15,10 +16,12 @@ const chatSnapshot = () => transport.sourceState('chat')
  * - close / error で指数バックオフ再接続（1s → 2s → 4s … 最大15s・式は `lib/transport.js`）
  * - visibilitychange（復帰）/ online で即再接続
  * - 再接続できたら `session.resume` で元のセッションに繋ぎ直す（会話が切れない）
+ * - セッション束縛 RPC の `profile` / `submission_id` は**この 1 か所**で付ける
+ *   （`lib/chatRpcScope.js`。呼び出し側は何も足さない）
  * - 切断直後は赤帯を出さない（2秒の猶予）。猶予の判定元は接続状態の正本 1 か所
  *   （SPEC-EXECUTION-MODE-INTEGRITY / D96。以前はこのフックが 400ms タイマーで自前判定していた）
  *
- * @param {{onEvent: Function, onReady: Function, onState: Function}} opts コールバック
+ * @param {{onEvent: Function, onReady: Function, onState: Function, active?: boolean}} opts コールバック
  * @returns {{rpc: Function, state: string, reconnectNow: Function, showBanner: boolean}} クライアント
  */
 export function useChatSocket({ onEvent, onReady, onState, active = true }) {
@@ -59,6 +62,9 @@ export function useChatSocket({ onEvent, onReady, onState, active = true }) {
   const rpc = useCallback((method, params = {}, timeoutMs = 20000) => {
     const ws = wsRef.current
     const id = idRef.current++
+    // セッション束縛 RPC には profile（既定以外）と submission_id をここで足す。
+    // 呼び出し側でばらばらに足すと、付け忘れた 1 本が permission_denied になる（実測）。
+    const scoped = scopeRpcParams(method, params)
     return new Promise((resolve) => {
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         resolve({ id, error: { message: t('socket.notConnected') } })
@@ -72,7 +78,7 @@ export function useChatSocket({ onEvent, onReady, onState, active = true }) {
         clearTimeout(timeoutId)
         resolve(m)
       })
-      ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
+      ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params: scoped }))
     })
   }, [])
 

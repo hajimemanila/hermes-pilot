@@ -21,6 +21,7 @@ import { LATEST_REPORT_ID, toEpochMs } from '../../lib/chatReports.js'
 import { sep } from '../../lib/format.js'
 import { HM_EVENTS, emitHmEvent } from '../../contracts/events.js'
 import { localizeError, t } from '../../i18n/lang.js'
+import { bindSessionProfile } from '../../lib/chatRpcScope.js'
 
 /**
  * @param {object} args
@@ -169,6 +170,9 @@ export function useChatSession({
         if (!res?.session_id) return { ok: false, sid: null, error: r?.error ?? null }
         writePendingRepo(globalThis.localStorage, null)
         setSid(res.session_id)
+        // この会話のプロファイルを覚える（rpc 層がセッション束縛 RPC に付ける・lib/chatRpcScope.js）
+        bindSessionProfile(res.session_id, prof)
+        setStoredProfile(prof || 'default')
         const resolvedSid = res.resumed ?? target
         setStoredSid(resolvedSid)
         setProfile(prof || 'default')
