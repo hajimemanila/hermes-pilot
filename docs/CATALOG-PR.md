@@ -7,6 +7,7 @@
 ## 現在の状態（2026-12-10 `v0.3.1` ピン更新）
 
 - 本家 `main` `8038e97` / annotated tag `v0.3.1`（`1c2117a`）を push 済み。upstream の pin はまだ `8db9cc9`（= v0.2.5）
+- PR: https://github.com/NousResearch/hermes-agent/pull/167253 （`catalog/hermes-pilot-0.3.1` / 1 file +4 −4 / OPEN）
 - payload の `sha` は `8038e97c2733bb801810a43a76a6bf5d7b7c51d8`（`version: "0.3.1"`）へ更新済み
 - `requires_hermes` を `>=0.23.0` → **`>=1.0.0`** へ引き上げ。理由: この版が実測で対応するのは
   Hermes 1.0.0 の chat RPC 契約（`params.profile` / `submission_id`）と `/api/status` の形。
