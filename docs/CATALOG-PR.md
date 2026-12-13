@@ -4,7 +4,18 @@
 差分の公開は **SHA bump PR**（規則 4: 旧→新の upstream 差分が再レビュー対象）で行う。
 エントリの payload は `docs/catalog/hermes-pilot.yaml` に置いてある。
 
-## 現在の状態（2026-12-10 `v0.3.1` ピン更新）
+## 現在の状態（2026-12-13 `v0.3.2` ピン更新 / レビュー対応）
+
+- **v0.3.1 は teknium1 の CHANGES_REQUESTED**（2 点）:
+  1. project preview がブリッジのオリジンで Cookie 付き配信 → repo スクリプトが `/api/*` と terminal を叩ける
+  2. `apps/bridge/src/hermes.js` が `HERMES_HOME/.env` を読んでいた（プラグインが Hermes の env を読むのは不可）
+- **v0.3.2 で修正**: preview は `Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'`
+  （`allow-same-origin` なし＝不透明オリジン。fetch は CORS で落ち、cookie は空、WS は `Origin: null` で拒否）。
+  トークンは env → plugin 所有 `hermes-token`（`hermes-pilot token set`・0600）→ SPA HTML の順。`.env` は読まない。
+- pin: `79c2dcd` / tag `v0.3.2` / upstream 差分レビューは `8038e97..79c2dcd`
+
+### 前回（`v0.3.1`）の記録
+
 
 - 本家 `main` `8038e97` / annotated tag `v0.3.1`（`1c2117a`）を push 済み。upstream の pin はまだ `8db9cc9`（= v0.2.5）
 - PR: https://github.com/NousResearch/hermes-agent/pull/167253 （`catalog/hermes-pilot-0.3.1` / 1 file +4 −4 / OPEN）
