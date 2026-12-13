@@ -11,7 +11,7 @@ function readPackageVersion() {
   } catch {
     /* fallback below */
   }
-  return '0.3.1'
+  return '0.3.2'
 }
 
 export const VERSION = readPackageVersion()
@@ -127,6 +127,8 @@ export function loadConfig() {
     /** リポジトリ設定（scanDirs / pinned / hidden / custom） */
     reposPath: process.env.HP_REPOS_JSON ?? path.join(pluginDataDir, 'repos.json'),
     tokenPath: path.join(dataDir, 'token'),
+    /** bridge → ダッシュボードのセッショントークン（`hermes-pilot token set` が作る・0600）。 */
+    hermesTokenPath: path.join(dataDir, 'hermes-token'),
     auditPath: path.join(dataDir, 'audit.jsonl'),
     /** CLI が書く設定（lang / scanDirs / servicePort / tlsPort / tailscaleDns） */
     configPath,

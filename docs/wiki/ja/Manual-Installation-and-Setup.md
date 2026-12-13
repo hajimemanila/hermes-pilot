@@ -9,6 +9,8 @@
 
 **前提**: Node.js **22.19 以上**、そして Hermes Agent **1.0.0 以上**が動いていること（ブリッジはローカルのダッシュボード `http://127.0.0.1:9119` を中継します。別 URL なら `HERMES_BASE` で切り替え）。
 
+ダッシュボードのセッショントークンは `HERMES_DASHBOARD_SESSION_TOKEN` → `hermes-pilot token set`（標準入力・0600）→ SPA の HTML の順で解決します（Hermes の `.env` は読みません）。
+
 ### A. npm から（最短・clone 不要）
 
 ```bash

@@ -255,8 +255,9 @@ blocked からの遷移判断が 5 か所に散っていた。正本を作って
 `session.info` の差（`not_found` / `ok`）。`/api/overview` の `hermes.model` が `null` でないこと。
 
 **対策**: プロファイル付与は `apps/web/src/lib/chatRpcScope.js` の 1 か所（`useChatSocket.rpc`）に集約、
-モデルは `/api/model/info` へフォールバック、旧キーと新キーの両読み、トークンは `HERMES_HOME/.env` の
-`HERMES_DASHBOARD_SESSION_TOKEN` へフォールバック（`apps/bridge/test/hermesToken.test.js` が固定）。
+モデルは `/api/model/info` へフォールバック、旧キーと新キーの両読み、トークンは env → plugin 所有の `hermes-token`
+（`hermes-pilot token set`、0600）→ SPA HTML の順で解決（`apps/bridge/test/hermesToken.test.js` が固定）。
+**Hermes の `.env` は読まない**（PR #167253 レビューで指摘され撤去）。
 **版が上がったら `npm run verify` の前に `curl` で `/api/status`・`/api/system/stats`・`/api/model/info` の
 キーを実測してから直す**（推測でマッピングを足さない）。
 

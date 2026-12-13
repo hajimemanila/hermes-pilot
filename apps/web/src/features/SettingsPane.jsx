@@ -1059,7 +1059,7 @@ export function SettingsPane({ overview, notify, refresh }) {
         </div>
 
         <div className="row-sub" style={{ padding: '10px 0 0', lineHeight: 1.7 }}>
-          {t('settings.about', { version: '0.3.1' })}{' '}
+          {t('settings.about', { version: '0.3.2' })}{' '}
           <span className="mono">~/.hermes/plugin-data/hermes-pilot/token</span>
         </div>
       </section>

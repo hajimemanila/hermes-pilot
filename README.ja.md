@@ -245,8 +245,11 @@ data URL として組み立てるため、デモは外部ネットワークに�
 
 - Node.js **22.19 以上**
 - Hermes Agent **1.0.0 以上**が動いていること。ブリッジはローカルのダッシュボード（`http://127.0.0.1:9119`）を中継します。
-  別の URL で動いている場合は `HERMES_BASE` で切り替えてください。v0.3.1 の実測対象は 1.0.0 です
+  別の URL で動いている場合は `HERMES_BASE` で切り替えてください。0.3.x の実測対象は 1.0.0 です
   （チャットのセッションスコープと `/api/status` の形が 1.0.0 のものです）
+- ブリッジは `HERMES_DASHBOARD_SESSION_TOKEN` でダッシュボードに認証します。起動ごとに作り直される構成なら、
+  `hermes-pilot token set` に標準入力で渡してください（0600 のファイルに保存し、次の 401 で読み直します）。
+  プラグインは Hermes の `.env` を読みません
 - 任意: [Tailscale](https://tailscale.com/)（外出先から HTTPS で使う場合）。同じ LAN なら
   `http://<lan-ip>:4097` で Tailscale 無しでも動きます
 

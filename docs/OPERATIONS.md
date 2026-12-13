@@ -7,7 +7,8 @@ Hermes Pilot は **PWA**（`apps/web/dist`）と **ブリッジ**（`apps/bridge
 **前提バージョン**: Hermes Agent **1.0.0 以上**（v0.3.1 の実測対象は 1.0.0。チャットの
 `params.profile` / `submission_id` と `/api/status` の形が 1.0.0 のものです）。ダッシュボードが
 別 URL なら `HERMES_BASE=http://127.0.0.1:<port>` で切り替えます。トークンは通常
-`~/.hermes/.env` の `HERMES_DASHBOARD_SESSION_TOKEN` を読みます（無い場合だけ従来どおり SPA の HTML から）。
+トークンは `HERMES_DASHBOARD_SESSION_TOKEN`（env）→ plugin 所有の `hermes-token`（`hermes-pilot token set`、0600）
+→ ダッシュボードの SPA HTML の順で解決します。**Hermes の `.env` は読みません**。
 
 ## 導入手順
 

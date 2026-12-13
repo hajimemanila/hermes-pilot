@@ -191,7 +191,21 @@ export function readPreviewFile(repoPath, boardSlug, relPath = '') {
         'content-type': type,
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
-        'content-security-policy': "frame-ancestors 'self'",
+        /**
+         * **不透明オリジンで配る**（PR #167253 レビュー 1）。
+         *
+         * これは登録リポジトリの成果物で、中身は任意のスクリプト。ブリッジのオリジンで
+         * そのまま動かすと、`SameSite=Strict` のセッション Cookie が付いた状態で
+         * `/api/*` と terminal の WebSocket を叩けてしまう（新しいタブで開くと top-level）。
+         * `sandbox` に `allow-same-origin` を**付けない**ことで:
+         *   - fetch/XHR は cross-origin 扱い（ブリッジは CORS ヘッダを返さないので通らない）
+         *   - `document.cookie` は空
+         *   - WebSocket は `Origin: null` になり `isAllowedWsOrigin()` が拒否する
+         * `allow-scripts` / `allow-forms` は見た目の再現に必要なので残す。
+         * `frame-ancestors 'self'` は Autopilot の同一オリジン iframe 用。
+         */
+        'content-security-policy': "sandbox allow-scripts allow-forms; frame-ancestors 'self'",
+        'referrer-policy': 'no-referrer',
       },
     }
   } catch {

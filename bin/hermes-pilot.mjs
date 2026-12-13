@@ -102,6 +102,8 @@ export function resolvePaths(env = process.env) {
     pluginDataDir,
     dataDir,
     tokenPath: path.join(dataDir, 'token'),
+    /** bridge → Hermes ダッシュボード用の資格情報（`hermes-pilot token set` が書く・0600）。 */
+    hermesTokenPath: path.join(dataDir, 'hermes-token'),
     configPath: path.join(dataDir, 'config.json'),
     reviewDir: path.join(pluginDataDir, 'review'),
     skillsDir: path.join(hermesHome, 'skills'),
@@ -167,12 +169,19 @@ export function helpText() {
     '                                           Print the pairing URL and a terminal QR',
     '  hermes-pilot service install|uninstall|restart|status [--dry-run]',
     '                                           Keep the bridge running (launchd / systemd --user)',
+    '  hermes-pilot token set|show|clear        Dashboard session token for the bridge',
+    '                                           `set` reads the value from stdin (never argv). The bridge',
+    '                                           prefers HERMES_DASHBOARD_SESSION_TOKEN, then this file,',
+    '                                           then the dashboard HTML it already reads.',
     '  hermes-pilot migrate                     Copy data from the old akapen / mobile-pwa layout',
     '  hermes-pilot --help                      Show this help',
     '',
     'Environment:',
     '  HERMES_HOME   Hermes home (default ~/.hermes)',
     '  HP_DATA_DIR   Plugin data dir (default ~/.hermes/plugin-data/hermes-pilot)',
+    '  HERMES_BASE   Dashboard URL the bridge calls (default http://127.0.0.1:9119)',
+    '  HERMES_DASHBOARD_SESSION_TOKEN',
+    '                Deployment session token for that dashboard (preferred over the token file)',
     '',
     'Data: ~/.hermes/plugin-data/hermes-pilot/',
     'The old ai.hermes.hermes-mobile service is left running; the new ai.hermes.pilot label runs alongside it.',
@@ -626,6 +635,19 @@ export async function runInit(
   }
   const { created } = ensureToken(p.tokenPath)
 
+  // ダッシュボードのセッショントークン: env にあるなら plugin 所有ファイルへ写す。
+  // Hermes の `.env` は**読まない**（プラグインが Hermes の設定ファイルを覗く経路を作らない）。
+  const envHermesToken = String(process.env.HERMES_DASHBOARD_SESSION_TOKEN ?? '').trim()
+  if (envHermesToken && p.hermesTokenPath && !fs.existsSync(p.hermesTokenPath)) {
+    try {
+      fs.writeFileSync(p.hermesTokenPath, `${envHermesToken}\n`, { mode: 0o600 })
+      fs.chmodSync(p.hermesTokenPath, 0o600)
+      out(`Dashboard token saved: ${p.hermesTokenPath}`)
+    } catch {
+      /* 書けなくても init は続ける（token set で後から入れられる） */
+    }
+  }
+
   // D55: 旧環境の移行は **明示同意**（`--yes` / TTY での y / `migrate` サブコマンド）でのみ実行する。
   // 無言の自動移行は Hermes state を勝手に書き換えるので廃止した。
   const tty = isTTY === null ? Boolean(process.stdin.isTTY && process.stdout.isTTY) : Boolean(isTTY)
@@ -898,6 +920,80 @@ export async function runStart({ paths, port, host, tlsPort = null, dnsName = nu
 }
 
 /**
+ * `hermes-pilot token set|show|clear`。
+ *
+ * ダッシュボードのセッショントークン（`HERMES_DASHBOARD_SESSION_TOKEN` と同じ値）を
+ * **plugin 所有の 0600 ファイル**へ置く。ブリッジは env → このファイル → ダッシュボード HTML の順で読む。
+ * 値は argv に出さない（`ps` に残るため）。`set` は stdin から読む。
+ *
+ * @param {object} p パス（`resolvePaths`）
+ * @param {string|null} sub set|show|clear
+ * @returns {Promise<number>} exit code
+ */
+export async function runTokenCommand(p, sub) {
+  const target = p.hermesTokenPath
+  if (sub === 'set') {
+    if (process.stdin.isTTY) {
+      out('usage: <some command that prints the token> | hermes-pilot token set', '', 'The value is read from stdin so it never lands in `ps` or your shell history.')
+      return 2
+    }
+    const value = (await readAllStdin()).trim()
+    if (!value) {
+      out('no token on stdin — nothing written')
+      return 2
+    }
+    if (value.length < 20) {
+      out('that does not look like a dashboard session token (too short) — nothing written')
+      return 2
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(target, `${value}\n`, { mode: 0o600 })
+    try {
+      fs.chmodSync(target, 0o600)
+    } catch {
+      /* FS が mode を保たない場合もある */
+    }
+    out(`saved ${target} (0600). The bridge picks it up on the next 401 (restart to apply immediately).`)
+    return 0
+  }
+  if (sub === 'show') {
+    try {
+      const value = fs.readFileSync(target, 'utf8').trim()
+      const fp = crypto.createHash('sha256').update(value).digest('hex').slice(0, 12)
+      out(`token file: ${target}`, `fingerprint: ${fp} (sha256/12)`)
+      return 0
+    } catch {
+      out(`token file: ${target} (absent)`)
+      return 1
+    }
+  }
+  if (sub === 'clear') {
+    try {
+      fs.unlinkSync(target)
+    } catch {
+      /* 既に無い */
+    }
+    out(`removed ${target}`)
+    return 0
+  }
+  out('usage: hermes-pilot token set|show|clear')
+  return 2
+}
+
+/** stdin を最後まで読む（`token set` 用）。 */
+function readAllStdin() {
+  return new Promise((resolve) => {
+    let buf = ''
+    process.stdin.setEncoding('utf8')
+    process.stdin.on('data', (chunk) => {
+      buf += chunk
+    })
+    process.stdin.on('end', () => resolve(buf))
+    process.stdin.resume()
+  })
+}
+
+/**
  * CLI のエントリ。
  * @param {string[]} [argv] 引数（テスト用）
  * @returns {Promise<number>} 終了コード
@@ -948,6 +1044,10 @@ export async function main(argv = process.argv.slice(2)) {
 
   if (command === 'service') {
     return runService(sub, { paths, port, host, dryRun })
+  }
+
+  if (command === 'token') {
+    return runTokenCommand(paths, sub)
   }
 
   if (command === 'migrate') {

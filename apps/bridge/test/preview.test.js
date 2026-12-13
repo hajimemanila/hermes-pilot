@@ -34,6 +34,13 @@ test('preview: detectProjectPreview と readPreviewFile は dist/index.html を�
   assert.equal(js.ok, true)
   assert.match(js.type, /javascript/)
 
+  // PR #167253 レビュー1: プレビューは必ず不透明オリジン（sandbox に allow-same-origin を付けない）。
+  // ここを緩めると、リポジトリ内のスクリプトがブリッジの Cookie で /api と terminal を叩ける。
+  const csp = html.headers['content-security-policy']
+  assert.match(csp, /^sandbox allow-scripts allow-forms/)
+  assert.ok(!csp.includes('allow-same-origin'), 'preview CSP must never allow same-origin')
+  assert.equal(js.headers['content-security-policy'], csp, 'サブアセットにも同じ CSP を付ける')
+
   assert.equal(readPreviewFile(dir, 'b-news', '../package.json').ok, false)
 
   // シンボリックリンク脱出も拒否する

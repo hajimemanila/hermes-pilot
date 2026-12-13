@@ -261,8 +261,11 @@ check, so a broken file cannot reach the site.
 
 - Node.js **≥ 22.19**
 - Hermes Agent **1.0.0 or newer**, installed and running. The bridge proxies the local dashboard at
-  `http://127.0.0.1:9119` — set `HERMES_BASE` if yours answers on another URL. v0.3.1 is tested against
-  1.0.0 only (its chat session scoping and `/api/status` shape are what this release targets).
+  `http://127.0.0.1:9119` — set `HERMES_BASE` if yours answers on another URL. 0.3.x is tested against
+  1.0.0 only (its chat session scoping and `/api/status` shape are what these releases target).
+- The bridge authenticates to that dashboard with `HERMES_DASHBOARD_SESSION_TOKEN`. If your dashboard mints
+  a fresh one, pipe it into `hermes-pilot token set` (reads stdin, writes a 0600 file the bridge re-resolves
+  on the next 401). The plugin never reads Hermes' `.env`.
 - Optional: [Tailscale](https://tailscale.com/) for HTTPS access from anywhere. On the same LAN, plain
   `http://<lan-ip>:4097` works without it.
 
