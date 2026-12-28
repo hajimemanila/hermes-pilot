@@ -130,7 +130,6 @@
 .memos-search-input:focus,
 .memo-input:focus,
 .memo-textarea:focus {
-  outline: none;
   border-color: var(--accent);
 }
 

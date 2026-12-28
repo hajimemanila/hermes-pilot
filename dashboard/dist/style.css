@@ -29,6 +29,11 @@
   min-height: 100%;
 }
 
+.hp-root :where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--hp-primary);
+  outline-offset: 2px;
+}
+
 /* ---------------------------------------------------------------- header */
 
 .hp-header {
