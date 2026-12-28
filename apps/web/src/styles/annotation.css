@@ -20,7 +20,7 @@
 }
 .ak-anno-close {
   flex: none; width: 34px; height: 34px; border-radius: 9px;
-  border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 15px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: 15px;
 }
 .ak-anno-title {
   flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text);
@@ -125,13 +125,13 @@
 .ak-anno-tool {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 38px; height: 36px; border-radius: 10px; font-size: 15px;
-  border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--text);
 }
-.ak-anno-tool.on { border-color: var(--accent); background: rgba(45,212,191,.16); color: var(--rec-fg); }
+.ak-anno-tool.on { border-color: var(--accent); background: var(--rec-bg); color: var(--rec-fg); }
 .ak-anno-tool:disabled { opacity: .45; }
 .ak-anno-note {
   flex: 1 1 auto; min-width: 0; width: 100%; height: 36px; padding: 0 10px; border-radius: 10px;
-  border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: inherit; font-size: 12.5px;
+  border: 1px solid var(--line-strong); background: var(--bg-2); color: var(--text); font: inherit; font-size: 12.5px;
 }
 .ak-anno.wide .ak-anno-tools { flex-wrap: wrap; }
 .ak-anno.wide .ak-anno-note,
@@ -197,7 +197,7 @@
 .ak-new-sub { font-size: 11px; color: var(--muted); }
 .ak-new-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .ak-new-item {
-  position: relative; padding: 0; border: 1px solid var(--line); border-radius: 10px;
+  position: relative; padding: 0; border: 1px solid var(--line-strong); border-radius: 10px;
   overflow: hidden; background: var(--bg-2); display: flex; flex-direction: column; text-align: left;
 }
 /* 下地は判別できることが最優先。phone の縦長ショットを切り落とさず全体を出す */
@@ -216,7 +216,7 @@
   background: var(--glass); color: var(--accent-2); border: 1px solid var(--line-strong);
 }
 .ak-new-target {
-  width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line);
+  width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line-strong);
   background: var(--bg-2); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
 }
 .ak-new-target-row { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }

@@ -19,6 +19,11 @@
   min-width: 0;
 }
 
+button.stat {
+  border-color: var(--line-strong);
+  cursor: pointer;
+}
+
 button.stat:active {
   border-color: var(--line-strong);
   background: var(--surface-2);
@@ -123,7 +128,7 @@ button.stat:active {
   /* 4 枚並んでも 390px に収まるよう左右 8px（9px だと 7px 溢れて 💎 が欠ける・実測） */
   padding: 3px 8px;
   border-radius: 999px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--muted);
   font: inherit;

@@ -85,7 +85,7 @@
   align-items: center;
   gap: 5px;
   border-radius: 999px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--text-dim);
   font: inherit;
@@ -155,7 +155,7 @@
 /* 監査ログのアコーディオンは控えめな副ボタン（主ボタンと区別する） */
 .settings-audit-more {
   background: transparent;
-  border-color: var(--line);
+  border-color: var(--line-strong);
   color: var(--accent-2);
   font-size: 12px;
 }
