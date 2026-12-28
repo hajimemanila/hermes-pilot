@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { haptic } from '../lib/haptic.js'
+import { getTopModal, useModalDialog } from '../lib/useModalDialog.js'
 import { useI18n } from '../i18n/index.js'
 
 /**
@@ -171,6 +173,18 @@ let pendingBackTimer = null
 let ignoringNextPop = false
 let popListenerBound = false
 
+function rearmSheetHistoryIfNeeded() {
+  if (!activeSheets.length || sheetHistoryActive) return
+  if (typeof window === 'undefined' || !window.history?.pushState) return
+  const topSheet = activeSheets[activeSheets.length - 1]
+  try {
+    window.history.pushState({ ...(window.history.state ?? {}), hmSheetId: topSheet.token }, '', window.location.href)
+    sheetHistoryActive = true
+  } catch {
+    // ignore
+  }
+}
+
 function onGlobalSheetPop() {
   if (ignoringNextPop) {
     ignoringNextPop = false
@@ -180,8 +194,17 @@ function onGlobalSheetPop() {
     sheetHistoryActive = false
     return
   }
+  sheetHistoryActive = false
+  const topModal = getTopModal()
+  if (topModal) {
+    const idx = activeSheets.findIndex((s) => s.modalId === topModal.id)
+    if (idx !== -1) activeSheets.splice(idx, 1)
+    rearmSheetHistoryIfNeeded()
+    topModal.close()
+    return
+  }
   const top = activeSheets.pop()
-  if (!activeSheets.length) sheetHistoryActive = false
+  rearmSheetHistoryIfNeeded()
   top?.close?.()
 }
 
@@ -195,8 +218,14 @@ function onGlobalSheetPop() {
  */
 export function Sheet({ title, onClose, children, historyKey }) {
   const { t } = useI18n()
+  const titleId = useId()
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+
+  const { dialogRef, modalId } = useModalDialog({
+    open: true,
+    onClose: () => onCloseRef.current?.(),
+  })
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.history?.pushState) return undefined
@@ -213,7 +242,7 @@ export function Sheet({ title, onClose, children, historyKey }) {
       pendingBackTimer = null
     }
     const token = `s-${++sheetSeq}`
-    const entry = { token, close: () => onCloseRef.current?.() }
+    const entry = { token, modalId, close: () => onCloseRef.current?.() }
     activeSheets.push(entry)
     if (!sheetHistoryActive) {
       try {
@@ -243,19 +272,27 @@ export function Sheet({ title, onClose, children, historyKey }) {
         }, 0)
       }
     }
-  }, [historyKey])
+  }, [historyKey, modalId])
 
   const handleClose = () => {
     haptic('tap')
     onClose?.()
   }
 
-  return (
+  const content = (
     <div className="sheet-wrap" onClick={handleClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="sheet-head">
-          <h2 className="sheet-title">{title}</h2>
-          <button className="icon-btn" onClick={handleClose} aria-label={t('common.close')}>
+          <h2 id={titleId} className="sheet-title">{title}</h2>
+          <button type="button" className="icon-btn" onClick={handleClose} aria-label={t('common.close')}>
             <Icon name="close" size={18} />
           </button>
         </div>
@@ -263,6 +300,11 @@ export function Sheet({ title, onClose, children, historyKey }) {
       </div>
     </div>
   )
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(content, document.body)
+  }
+  return content
 }
 
 /**

@@ -19,7 +19,7 @@ test('Ui.jsx exports SkipLink and LiveAnnouncer, and upgrades Sheet title to h2'
   assert.match(ui, /export function LiveAnnouncer\s*\(/)
   assert.match(ui, /role="status" aria-live="polite" aria-atomic="true"/)
   assert.match(ui, /role="alert" aria-live="assertive" aria-atomic="true"/)
-  assert.match(ui, /<h2 className="sheet-title">\{title\}<\/h2>/)
+  assert.match(ui, /<h2 id=\{titleId\} className="sheet-title">\{title\}<\/h2>/)
 })
 
 test('shell.css defines .skip-link focus styles and suppresses only programmatic .panes focus outline', () => {
