@@ -112,7 +112,7 @@
   width: 100%; margin-top: 8px; background: var(--bg-2); color: var(--text);
   border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; font-size: 13px; font: inherit;
 }
-.ak-note:focus, .ak-global:focus { outline: none; border-color: var(--accent); }
+.ak-note:focus, .ak-global:focus { border-color: var(--accent); }
 .ak-actions { display: flex; flex-direction: column; gap: 6px; }
 .ak-actions .btn.primary { width: 100%; padding: 14px; font-size: 15px; border-radius: 12px; }
 .ak-actions .ak-link {

@@ -149,6 +149,16 @@ button.t-pill:active {
   background: var(--surface-2);
 }
 
+/* .telemetry は overflow-y: hidden のため、外向きリングが上下で欠けないよう内側に描く */
+.t-pill:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.t-pill.warn:focus-visible {
+  outline-color: var(--on-warn);
+}
+
 .t-dot {
   flex: 0 0 auto;
   width: 6px;

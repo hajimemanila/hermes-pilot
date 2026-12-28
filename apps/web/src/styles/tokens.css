@@ -60,6 +60,9 @@
   --danger-grad: linear-gradient(180deg, #d1584c, #a33c33);
   --sheet-scrim: rgba(0, 0, 0, 0.5);
   --accent-grad: linear-gradient(180deg, #19a99e, #0f7d76);
+  --focus-ring: #5eead4;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
   color-scheme: dark;
   --nav-h: 58px;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -126,12 +129,21 @@ html[data-theme='light'] {
   --danger-grad: linear-gradient(180deg, #dc2626, #b91c1c);
   --sheet-scrim: rgba(15, 36, 42, 0.32);
   --accent-grad: linear-gradient(180deg, #0d9488, #0f766e);
+  --focus-ring: #0f766e;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
   color-scheme: light;
 }
 
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* キーボード操作時の共通フォーカスリング（WCAG 2.2 SC 2.4.7 / 1.4.11, C45, G195） */
+:where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 html,

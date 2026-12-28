@@ -131,7 +131,6 @@
 }
 
 .inp:focus {
-  outline: none;
   border-color: var(--accent);
 }
 
@@ -176,7 +175,6 @@
 }
 
 .composer textarea:focus {
-  outline: none;
   border-color: var(--accent);
 }
 
