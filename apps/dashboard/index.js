@@ -487,7 +487,18 @@
     { id: "hp-sec-links", key: "linksTitle" }
   ];
 
-  /** Scroll a card to the top of the viewport; no-ops if it has not rendered. */
+  /** Move keyboard focus to a jumped-to section without overriding scroll position. */
+  function focusSection(el) {
+    if (!el || typeof el.focus !== "function") return;
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    try {
+      el.focus({ preventScroll: true });
+    } catch (_) {
+      el.focus();
+    }
+  }
+
+  /** Scroll a card to the top of the viewport and move keyboard focus; no-ops if not rendered. */
   function jumpTo(id) {
     var el = typeof document !== "undefined" ? document.getElementById(id) : null;
     if (!el || !el.scrollIntoView) return;
@@ -495,10 +506,12 @@
       typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) {
       el.scrollIntoView({ block: "start" });
+      focusSection(el);
       return;
     }
     var before = window.scrollY;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
+    focusSection(el);
     // A hidden tab (or a browser that drops the animation) never moves; land
     // instantly instead of leaving the reader where they tapped.
     setTimeout(function () {
@@ -658,8 +671,8 @@
     return h(
       Card,
       { id: "hp-sec-pipeline", title: t.pipelineTitle, hint: t.pipelineLead },
-      err ? h("p", { className: "hp-error" }, err) : null,
-      note ? h("p", { className: "hp-hint" }, note) : null,
+      err ? h("p", { className: "hp-error", role: "alert" }, err) : null,
+      note ? h("p", { className: "hp-hint", role: "status", "aria-live": "polite", "aria-atomic": "true" }, note) : null,
       data && data.notice ? h("p", { className: "hp-hint" }, data.notice) : null,
       h(Chip, { label: t.pipelineRunner, value: t.pipelineHermes }),
       h("p", { className: "hp-hint" }, t.pipelineHermesFixed),
@@ -790,7 +803,7 @@
       Card,
       { id: "hp-sec-pairing", title: t.pairingTitle, hint: t.pairingLead },
       err
-        ? h("p", { className: "hp-error" }, t.pairingMissing + " (" + err + ")")
+        ? h("p", { className: "hp-error", role: "alert" }, t.pairingMissing + " (" + err + ")")
         : data
         ? h(
             "div",
@@ -1007,7 +1020,7 @@
         "div",
         { className: "hp-actions" },
         h("button", { type: "button", className: "hp-btn hp-btn-primary", onClick: save, disabled: busy }, busy ? t.saving : t.save),
-        note ? h("span", { className: "hp-note" }, note) : null
+        note ? h("span", { className: "hp-note", role: "status", "aria-live": "polite", "aria-atomic": "true" }, note) : null
       )
     );
   }
@@ -1218,7 +1231,7 @@
     return h(
       Card,
       { id: "hp-sec-repos", title: t.reposTitle, hint: t.reposLead },
-      err ? h("p", { className: "hp-error" }, err) : null,
+      err ? h("p", { className: "hp-error", role: "alert" }, err) : null,
       fromFile ? h("p", { className: "hp-hint" }, t.repoFromFile) : null,
       h(
         "div",
@@ -1359,7 +1372,7 @@
             )
           : h("p", { className: "hp-hint" }, t.hiddenNone)
       ),
-      note ? h("p", { className: "hp-note" }, note) : null
+      note ? h("p", { className: "hp-note", role: "status", "aria-live": "polite", "aria-atomic": "true" }, note) : null
     );
   }
 
@@ -1521,7 +1534,7 @@
     return h(
       Card,
       { id: "hp-sec-snippets", title: t.snippetsTitle, hint: t.snippetsLead },
-      err ? h("p", { className: "hp-error" }, err) : null,
+      err ? h("p", { className: "hp-error", role: "alert" }, err) : null,
       h(
         "div",
         { className: "hp-tabs" },
@@ -1709,7 +1722,7 @@
           },
           armed ? t.resetArmed : t.resetSnippets
         ),
-        note ? h("span", { className: "hp-note" }, note) : null
+        note ? h("span", { className: "hp-note", role: "status", "aria-live": "polite", "aria-atomic": "true" }, note) : null
       )
     );
   }
@@ -1793,7 +1806,7 @@
     return h(
       Card,
       { id: "hp-sec-logs", title: t.logsTitle, hint: t.logsLead },
-      err ? h("p", { className: "hp-error" }, err) : null,
+      err ? h("p", { className: "hp-error", role: "alert" }, err) : null,
       h(
         "div",
         { className: "hp-actions" },
@@ -1995,7 +2008,7 @@
 
     return h(
       "div",
-      { className: "hp-root" },
+      { className: "hp-root", lang: lang },
       h(
         "div",
         { className: "hp-header" },
@@ -2011,7 +2024,7 @@
           )
         )
       ),
-      err ? h("p", { className: "hp-error" }, t.failed + ": " + err) : null,
+      err ? h("p", { className: "hp-error", role: "alert" }, t.failed + ": " + err) : null,
       h(StatusBar, { t: t, status: status }),
       h(SectionNav, { t: t }),
       h(PairingSection, { t: t }),

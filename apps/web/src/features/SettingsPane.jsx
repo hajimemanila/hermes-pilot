@@ -415,7 +415,7 @@ function CardHead({ icon, title, action }) {
       <span className="settings-card-icon" aria-hidden="true">
         {icon}
       </span>
-      <span className="settings-card-title">{title}</span>
+      <h2 className="settings-card-title">{title}</h2>
       {action ? <span className="settings-card-action">{action}</span> : null}
     </div>
   )
@@ -595,13 +595,14 @@ export function SettingsPane({ overview, notify, refresh }) {
         <div className="list-head">
           <span>{t('settings.language')}</span>
         </div>
-        <div className="chips" style={{ marginBottom: 10 }}>
+        <div className="chips" style={{ marginBottom: 10 }} role="group" aria-label={t('settings.language')}>
           {LANG_CHOICES.map((o) => (
             <button
               key={o.value}
               type="button"
               className={`chip${pref === o.value ? ' on' : ''}`}
               aria-pressed={pref === o.value}
+              lang={o.value === 'auto' ? undefined : o.value}
               onClick={() => {
                 haptic('tap')
                 setPref(o.value)

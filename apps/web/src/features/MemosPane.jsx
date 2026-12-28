@@ -708,9 +708,10 @@ export function MemosPane({ notify, onOpenChat }) {
                     <button
                       type="button"
                       className="link"
+                      aria-label={t('notes.removeChecklistItem', { text: c.text })}
                       onClick={() => setEditing((cur) => ({ ...cur, checklist: cur.checklist.filter((x) => x.id !== c.id) }))}
                     >
-                      ✕
+                      <span aria-hidden="true">✕</span>
                     </button>
                   </div>
                 ))}

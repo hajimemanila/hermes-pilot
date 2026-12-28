@@ -193,6 +193,10 @@
   scroll-margin-top: 12px;
 }
 
+.hp-card:focus {
+  outline: none;
+}
+
 .hp-card-head h2 {
   margin: 0;
   font-size: 15px;

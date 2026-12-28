@@ -1,0 +1,88 @@
+/**
+ * 共通シェルのランドマーク・スキップリンク・ライブアナウンサー・言語属性の回帰防止テスト
+ * （WCAG 2.2 SC 1.1.1, 1.3.1, 2.4.1, 2.4.3, 2.4.6, 3.1.2, 4.1.3）。
+ */
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const here = import.meta.dirname
+const root = path.resolve(here, '../../..')
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8')
+
+test('Ui.jsx exports SkipLink and LiveAnnouncer, and upgrades Sheet title to h2', () => {
+  const ui = read('apps/web/src/components/Ui.jsx')
+  assert.match(ui, /export function SkipLink\s*\(/)
+  assert.match(ui, /href = '#main-content'/)
+  assert.match(ui, /export function LiveAnnouncer\s*\(/)
+  assert.match(ui, /role="status" aria-live="polite" aria-atomic="true"/)
+  assert.match(ui, /role="alert" aria-live="assertive" aria-atomic="true"/)
+  assert.match(ui, /<h2 className="sheet-title">\{title\}<\/h2>/)
+})
+
+test('shell.css defines .skip-link focus styles and suppresses only programmatic .panes focus outline', () => {
+  const css = read('apps/web/src/styles/shell.css')
+  assert.match(css, /\.skip-link\s*\{/)
+  assert.match(css, /\.skip-link:focus,\s*\.skip-link:focus-visible\s*\{/)
+  assert.match(css, /\.panes:focus\s*\{\s*outline:\s*none;/)
+})
+
+test('App.jsx renders SkipLink, #main-content, sr-only h1, labeled primary nav, alert banner, LiveAnnouncer, and accessible connection dot', () => {
+  const app = read('apps/web/src/App.jsx')
+  assert.ok(app.includes('<SkipLink />'))
+  assert.ok(app.includes('<main className="panes" id="main-content" tabIndex={-1}>'))
+  assert.ok(app.includes('<h1 className="sr-only">{activeViewTitle}</h1>'))
+  assert.ok(app.includes('<span\n          className="brand"'))
+  assert.ok(app.includes('<nav className="nav" ref={navRef} aria-label={t(\'app.primaryNav\')}>'))
+  assert.ok(!app.includes('<div className="telemetry" role="status"'))
+  assert.ok(app.includes('<div className="telemetry">'))
+  assert.ok(app.includes('<div className="banner" role="alert">'))
+  assert.ok(app.includes('<LiveAnnouncer polite={toast?.msg ?? \'\'} />'))
+  assert.ok(app.includes('<span aria-hidden="true">{conn === \'ready\' ? \'●\' : \'○\'}</span>'))
+  assert.ok(app.includes('<span className="sr-only">{connLabel}</span>'))
+})
+
+test('SettingsPane.jsx uses h2 for CardHead and adds role=group, aria-label, and lang on LANG_CHOICES', () => {
+  const src = read('apps/web/src/features/SettingsPane.jsx')
+  assert.ok(src.includes('<h2 className="settings-card-title">{title}</h2>'))
+  assert.ok(src.includes('role="group" aria-label={t(\'settings.language\')}'))
+  assert.ok(src.includes("lang={o.value === 'auto' ? undefined : o.value}"))
+})
+
+test('MemosPane.jsx checklist delete button has localized aria-label and hides decorative ✕', () => {
+  const src = read('apps/web/src/features/MemosPane.jsx')
+  assert.ok(src.includes("aria-label={t('notes.removeChecklistItem', { text: c.text })}"))
+  assert.ok(src.includes('<span aria-hidden="true">✕</span>'))
+})
+
+test('apps/dashboard/index.js moves focus in jumpTo, sets lang on .hp-root, and adds live roles to .hp-error and .hp-note', () => {
+  const dash = read('apps/dashboard/index.js')
+  assert.match(dash, /function focusSection\(el\)/)
+  assert.ok(dash.includes('el.setAttribute("tabindex", "-1")'))
+  assert.ok(dash.includes('el.focus({ preventScroll: true })'))
+  assert.ok(dash.includes('{ className: "hp-root", lang: lang }'))
+
+  const errorNodes = dash.match(/className:\s*"hp-error"[^}]*\}/g) || []
+  assert.equal(errorNodes.length, 6, 'all 6 .hp-error elements should be present')
+  for (const node of errorNodes) {
+    assert.ok(node.includes('role: "alert"'), `.hp-error should carry role="alert": ${node}`)
+  }
+
+  const noteNodes = dash.match(/className:\s*"hp-note"[^}]*\}/g) || []
+  assert.equal(noteNodes.length, 3, 'all 3 .hp-note elements should be present')
+  for (const node of noteNodes) {
+    assert.ok(node.includes('role: "status"'), `.hp-note should carry role="status": ${node}`)
+  }
+})
+
+test('en.json and ja.json define app.skipToMain, app.primaryNav, and notes.removeChecklistItem', () => {
+  const en = JSON.parse(read('apps/web/src/i18n/en.json'))
+  const ja = JSON.parse(read('apps/web/src/i18n/ja.json'))
+  for (const key of ['app.skipToMain', 'app.primaryNav', 'notes.removeChecklistItem']) {
+    assert.equal(typeof en[key], 'string', `en.json should define ${key}`)
+    assert.equal(typeof ja[key], 'string', `ja.json should define ${key}`)
+    assert.ok(en[key].length > 0 && ja[key].length > 0, `${key} should be non-empty in both locales`)
+  }
+})

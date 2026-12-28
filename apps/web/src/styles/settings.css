@@ -127,6 +127,7 @@
 .settings-card-title {
   flex: 1 1 auto;
   min-width: 0;
+  margin: 0;
   font-size: 13px;
   font-weight: 700;
   color: var(--text);

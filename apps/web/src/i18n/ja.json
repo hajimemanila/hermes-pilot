@@ -1410,5 +1410,8 @@
   "annot.noteLabel": "ひとこと",
   "autopilot.remix.noteLabel": "アレンジのひとこと",
   "autopilot.nudge.label": "割り込み指示",
-  "autopilot.live.memoLabel": "作業メモ"
+  "autopilot.live.memoLabel": "作業メモ",
+  "app.skipToMain": "メインコンテンツへスキップ",
+  "app.primaryNav": "メインナビゲーション",
+  "notes.removeChecklistItem": "チェック項目を削除: {text}"
 }

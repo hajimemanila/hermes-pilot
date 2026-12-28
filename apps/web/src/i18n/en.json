@@ -1410,5 +1410,8 @@
   "annot.noteLabel": "Note",
   "autopilot.remix.noteLabel": "Remix note",
   "autopilot.nudge.label": "Live nudge",
-  "autopilot.live.memoLabel": "Build note"
+  "autopilot.live.memoLabel": "Build note",
+  "app.skipToMain": "Skip to main content",
+  "app.primaryNav": "Primary navigation",
+  "notes.removeChecklistItem": "Remove checklist item: {text}"
 }
