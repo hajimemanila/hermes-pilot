@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { Sheet } from '../components/Ui.jsx'
+import { FormField, Sheet } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { celebrate } from '../lib/vibe.js'
 import {
@@ -86,13 +86,15 @@ export function BrainstormSheet({ initialSeed = '', board = '', repo = null, onC
   return (
     <Sheet title={`🧠 ${t('brainstorm.title')}`} onClose={onClose}>
       <p className="seed-lead">{t('brainstorm.lead')}</p>
-      <textarea
-        rows={3}
-        className="seed-input"
-        value={seed}
-        placeholder={t('brainstorm.placeholder')}
-        onChange={(e) => setSeed(e.target.value)}
-      />
+      <FormField label={t('brainstorm.seedLabel')}>
+        <textarea
+          rows={3}
+          className="seed-input"
+          value={seed}
+          placeholder={t('brainstorm.placeholder')}
+          onChange={(e) => setSeed(e.target.value)}
+        />
+      </FormField>
       <div className="list-head" style={{ marginTop: 10 }}>
         {t('brainstorm.angles')}
       </div>

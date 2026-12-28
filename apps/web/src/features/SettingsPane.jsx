@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { useInstallState, swState } from '../lib/useInstallState.js'
 import { diagnosePwa } from '../lib/pwaDiagnose.js'
-import { RefreshButton, Sheet, Spinner, fmtBytes, fmtDateTime, relTime } from '../components/Ui.jsx'
+import { FormField, RefreshButton, Sheet, Spinner, fmtBytes, fmtDateTime, relTime } from '../components/Ui.jsx'
 import { haptic, isHapticEnabled, setHapticEnabled } from '../lib/haptic.js'
 import { getActiveVibe, onVibeChange } from '../lib/vibe.js'
 import { isSoundEnabled, playSound, setSoundEnabled } from '../lib/soundFx.js'
@@ -301,22 +301,29 @@ function SnippetsSection({ notify, lang }) {
       {edit ? (
         <div className="card" style={{ marginTop: 10 }}>
           <div className="row-sub" style={{ marginBottom: 8 }}>{t('settings.snippetEditTitle')}</div>
-          <input
-            className="inp"
-            placeholder={t('settings.snippetNamePlaceholder')}
-            maxLength={20}
-            value={edit.label}
-            onChange={(e) => setEdit({ ...edit, label: e.target.value })}
-          />
-          <textarea
-            className="inp"
-            placeholder={kind === 'term' ? t('settings.snippetCommandPlaceholder') : t('settings.snippetTextPlaceholder')}
-            rows={3}
-            maxLength={400}
-            value={edit.text}
-            onChange={(e) => setEdit({ ...edit, text: e.target.value })}
-            style={{ marginTop: 8, resize: 'vertical', fontFamily: 'inherit' }}
-          />
+          <FormField label={t('settings.snippetNameLabel')}>
+            <input
+              className="inp"
+              placeholder={t('settings.snippetNamePlaceholder')}
+              maxLength={20}
+              value={edit.label}
+              onChange={(e) => setEdit({ ...edit, label: e.target.value })}
+            />
+          </FormField>
+          <FormField
+            label={kind === 'term' ? t('settings.snippetCommandLabel') : t('settings.snippetTextLabel')}
+            style={{ marginTop: 8 }}
+          >
+            <textarea
+              className="inp"
+              placeholder={kind === 'term' ? t('settings.snippetCommandPlaceholder') : t('settings.snippetTextPlaceholder')}
+              rows={3}
+              maxLength={400}
+              value={edit.text}
+              onChange={(e) => setEdit({ ...edit, text: e.target.value })}
+              style={{ resize: 'vertical', fontFamily: 'inherit' }}
+            />
+          </FormField>
           <label className="row-sub" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
             <input type="checkbox" checked={edit.hot} onChange={(e) => setEdit({ ...edit, hot: e.target.checked })} />
             {t('settings.showInBar')}
@@ -340,22 +347,29 @@ function SnippetsSection({ notify, lang }) {
 
       <div className="card" style={{ marginTop: 10 }}>
         <div className="row-sub" style={{ marginBottom: 8 }}>{t('settings.snippetAddTitle')}</div>
-        <input
-          className="inp"
-          placeholder={t('settings.snippetNamePlaceholder')}
-          maxLength={20}
-          value={draft.label}
-          onChange={(e) => setDraft({ ...draft, label: e.target.value })}
-        />
-        <textarea
-          className="inp"
-          placeholder={kind === 'term' ? t('settings.snippetCommandPlaceholder') : t('settings.snippetTextPlaceholder')}
-          rows={3}
-          maxLength={400}
-          value={draft.text}
-          onChange={(e) => setDraft({ ...draft, text: e.target.value })}
-          style={{ marginTop: 8, resize: 'vertical', fontFamily: 'inherit' }}
-        />
+        <FormField label={t('settings.snippetNameLabel')}>
+          <input
+            className="inp"
+            placeholder={t('settings.snippetNamePlaceholder')}
+            maxLength={20}
+            value={draft.label}
+            onChange={(e) => setDraft({ ...draft, label: e.target.value })}
+          />
+        </FormField>
+        <FormField
+          label={kind === 'term' ? t('settings.snippetCommandLabel') : t('settings.snippetTextLabel')}
+          style={{ marginTop: 8 }}
+        >
+          <textarea
+            className="inp"
+            placeholder={kind === 'term' ? t('settings.snippetCommandPlaceholder') : t('settings.snippetTextPlaceholder')}
+            rows={3}
+            maxLength={400}
+            value={draft.text}
+            onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+            style={{ resize: 'vertical', fontFamily: 'inherit' }}
+          />
+        </FormField>
         <label className="row-sub" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
           <input type="checkbox" checked={draft.hot} onChange={(e) => setDraft({ ...draft, hot: e.target.checked })} />
           {t('settings.showInBar')}
@@ -827,14 +841,15 @@ export function SettingsPane({ overview, notify, refresh }) {
           {!scanDirs.length ? <div className="empty">{t('settings.scanDirsEmpty')}</div> : null}
         </div>
 
-        <input
-          className="inp"
-          style={{ marginTop: 10 }}
-          placeholder={t('settings.scanDirPlaceholder')}
-          maxLength={200}
-          value={scanDraft}
-          onChange={(e) => setScanDraft(e.target.value)}
-        />
+        <FormField label={t('settings.scanDirLabel')} style={{ marginTop: 10 }}>
+          <input
+            className="inp"
+            placeholder={t('settings.scanDirPlaceholder')}
+            maxLength={200}
+            value={scanDraft}
+            onChange={(e) => setScanDraft(e.target.value)}
+          />
+        </FormField>
         <button
           className="btn"
           disabled={repoBusy || !scanDraft.trim()}
@@ -846,14 +861,15 @@ export function SettingsPane({ overview, notify, refresh }) {
         >
           {t('settings.addScanDir')}
         </button>
-        <input
-          className="inp"
-          placeholder={t('settings.repoPathPlaceholder')}
-          maxLength={300}
-          value={pathDraft}
-          onChange={(e) => setPathDraft(e.target.value)}
-          style={{ marginTop: 8 }}
-        />
+        <FormField label={t('settings.repoPathLabel')} style={{ marginTop: 10 }}>
+          <input
+            className="inp"
+            placeholder={t('settings.repoPathPlaceholder')}
+            maxLength={300}
+            value={pathDraft}
+            onChange={(e) => setPathDraft(e.target.value)}
+          />
+        </FormField>
         <button
           className="btn"
           disabled={repoBusy || !pathDraft.trim()}

@@ -517,7 +517,12 @@ a.hp-url {
   line-height: 1.45;
 }
 
-.hp-add-row .hp-input {
+.hp-add-row {
+  align-items: flex-end;
+}
+
+.hp-add-row .hp-input,
+.hp-add-row .hp-field {
   flex: 1 1 180px;
 }
 
@@ -742,12 +747,13 @@ a.hp-url {
 
 .hp-custom-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.hp-custom-row .hp-input-sm {
+.hp-custom-row .hp-input-sm,
+.hp-custom-row .hp-field {
   flex: 1 1 130px;
 }
 

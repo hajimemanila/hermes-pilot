@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api.js'
-import { Icon, Loader, RefreshButton, Sheet } from '../components/Ui.jsx'
+import { FormField, Icon, Loader, RefreshButton, Sheet } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { haptic } from '../lib/haptic.js'
 import { draftSnapshot, hasDraftContent, isDraftDirty } from '../lib/memoDraft.js'
@@ -414,19 +414,21 @@ export function MemosPane({ notify, onOpenChat }) {
 
       {/* Keep 風クイック入力バー */}
       <div className="memos-quick-bar">
-        <input
-          type="text"
-          className="memos-quick-input"
-          value={quickText}
-          placeholder={t('notes.quickPlaceholder')}
-          onChange={(e) => setQuickText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent?.isComposing) {
-              e.preventDefault()
-              quickCreate()
-            }
-          }}
-        />
+        <FormField label={t('notes.quickLabel')} visuallyHiddenLabel>
+          <input
+            type="text"
+            className="memos-quick-input"
+            value={quickText}
+            placeholder={t('notes.quickPlaceholder')}
+            onChange={(e) => setQuickText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent?.isComposing) {
+                e.preventDefault()
+                quickCreate()
+              }
+            }}
+          />
+        </FormField>
         <button type="button" className="btn" disabled={!quickText.trim() || saving} onClick={quickCreate}>
           {t('notes.addChecklistBtn')}
         </button>
@@ -434,13 +436,9 @@ export function MemosPane({ notify, onOpenChat }) {
 
       {/* 検索バー（右端に 1 / 2 / ☰ の表示切替・Q2=A） */}
       <div className="memos-search-row">
-        <input
-          type="search"
-          className="memos-search-input"
-          value={query}
-          placeholder={t('notes.searchPlaceholder')}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <FormField label={t('notes.searchLabel')} visuallyHiddenLabel>
+          <input type="search" className="memos-search-input" value={query} placeholder={t('notes.searchPlaceholder')} onChange={(e) => setQuery(e.target.value)} />
+        </FormField>
         <div className="memos-view-seg" role="group" aria-label={t('notes.viewGroupAria')}>
           {VIEW_OPTIONS.map((opt) => (
             <button
@@ -697,36 +695,35 @@ export function MemosPane({ notify, onOpenChat }) {
               <div className="memo-editor-checks">
                 {editing.checklist.map((c) => (
                   <div key={c.id} className="memo-editor-check-item">
-                    <input
-                      type="checkbox"
-                      checked={c.done}
-                      onChange={() =>
-                        setEditing((cur) => ({
-                          ...cur,
-                          checklist: cur.checklist.map((x) => (x.id === c.id ? { ...x, done: !x.done } : x)),
-                        }))
-                      }
-                    />
-                    <span className={c.done ? 'done' : ''}>{c.text}</span>
+                    <label className="memo-editor-check-label">
+                      <input
+                        type="checkbox"
+                        checked={c.done}
+                        onChange={() =>
+                          setEditing((cur) => ({ ...cur, checklist: cur.checklist.map((x) => (x.id === c.id ? { ...x, done: !x.done } : x)) }))
+                        }
+                      />
+                      <span className={c.done ? 'done' : ''}>{c.text}</span>
+                    </label>
                     <button
                       type="button"
                       className="link"
-                      onClick={() =>
-                        setEditing((cur) => ({ ...cur, checklist: cur.checklist.filter((x) => x.id !== c.id) }))
-                      }
+                      onClick={() => setEditing((cur) => ({ ...cur, checklist: cur.checklist.filter((x) => x.id !== c.id) }))}
                     >
                       ✕
                     </button>
                   </div>
                 ))}
                 <div className="memo-check-add-row">
-                  <input
-                    type="text"
-                    className="memo-input"
-                    value={checkDraft}
-                    placeholder={t('notes.addChecklistPh')}
-                    onChange={(e) => setCheckDraft(e.target.value)}
-                  />
+                  <FormField label={t('notes.addChecklistLabel')}>
+                    <input
+                      type="text"
+                      className="memo-input"
+                      value={checkDraft}
+                      placeholder={t('notes.addChecklistPh')}
+                      onChange={(e) => setCheckDraft(e.target.value)}
+                    />
+                  </FormField>
                   <button
                     type="button"
                     className="btn"

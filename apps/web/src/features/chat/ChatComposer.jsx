@@ -11,7 +11,7 @@
  */
 
 import React from 'react'
-import { Icon } from '../../components/Ui.jsx'
+import { FormField, Icon } from '../../components/Ui.jsx'
 import { t } from '../../i18n/lang.js'
 import { shouldSendOnEnter } from '../../lib/composerKey.js'
 import { fitComposer } from './ChatParts.jsx'
@@ -78,31 +78,33 @@ export function ChatComposer({
         >
           <span aria-hidden="true">+</span>
         </button>
-        <textarea
-          ref={taRef}
-          rows={1}
-          value={text}
-          placeholder={t('chat.composerPlaceholder')}
-          onChange={(e) => {
-            setText(e.target.value)
-            fitComposer(e.target)
-          }}
-          onPaste={(e) => {
-            const files = [...(e.clipboardData?.items ?? [])]
-              .filter((i) => i.kind === 'file' && (i.type || '').startsWith('image/'))
-              .map((i) => i.getAsFile())
-              .filter(Boolean)
-            if (!files.length) return
-            e.preventDefault()
-            addFiles(files)
-          }}
-          onKeyDown={(e) => {
-            // Enter は改行。送信は丸ボタンと、物理キーボードの Shift+Enter だけ（レビュー enter-key-01）
-            if (!shouldSendOnEnter({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent?.isComposing })) return
-            e.preventDefault()
-            send()
-          }}
-        />
+        <FormField label={t('chat.composerLabel')} visuallyHiddenLabel>
+          <textarea
+            ref={taRef}
+            rows={1}
+            value={text}
+            placeholder={t('chat.composerPlaceholder')}
+            onChange={(e) => {
+              setText(e.target.value)
+              fitComposer(e.target)
+            }}
+            onPaste={(e) => {
+              const files = [...(e.clipboardData?.items ?? [])]
+                .filter((i) => i.kind === 'file' && (i.type || '').startsWith('image/'))
+                .map((i) => i.getAsFile())
+                .filter(Boolean)
+              if (!files.length) return
+              e.preventDefault()
+              addFiles(files)
+            }}
+            onKeyDown={(e) => {
+              // Enter は改行。送信は丸ボタンと、物理キーボードの Shift+Enter だけ（レビュー enter-key-01）
+              if (!shouldSendOnEnter({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent?.isComposing })) return
+              e.preventDefault()
+              send()
+            }}
+          />
+        </FormField>
         {streaming ? (
           <button className="send stop" onClick={onStop} aria-label={t('chat.interrupt')}>
             <Icon name="stop" size={18} />

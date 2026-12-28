@@ -14,7 +14,7 @@ import { SearchSheet } from './features/SearchSheet.jsx'
 import { UsageSheet } from './features/UsageSheet.jsx'
 import { LiveSheet } from './features/LiveSheet.jsx'
 import { MemosPane } from './features/MemosPane.jsx'
-import { Icon, Loader } from './components/Ui.jsx'
+import { FormField, Icon, Loader } from './components/Ui.jsx'
 import { FxLayer } from './components/FxLayer.jsx'
 import { haptic } from './lib/haptic.js'
 import { celebrate, getActiveVibe, initVibe } from './lib/vibe.js'
@@ -768,14 +768,16 @@ export function App() {
       <div className="login">
         <h1>Hermes Pilot</h1>
         <p>{t('app.loginPrompt')}</p>
-        <input
-          value={tokenInput}
-          onChange={(e) => setTokenInput(e.target.value)}
-          placeholder="~/.hermes/plugin-data/hermes-pilot/token"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-        />
+        <FormField label={t('app.loginTokenLabel')}>
+          <input
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            placeholder="~/.hermes/plugin-data/hermes-pilot/token"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+        </FormField>
         <button
           onClick={() => {
             const clean = tokenInput.trim()

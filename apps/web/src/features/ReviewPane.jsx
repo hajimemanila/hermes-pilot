@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { CloseActions } from '../components/CloseActions.jsx'
-import { Icon, Loader, RefreshButton, Sheet, fmtTime, relTime } from '../components/Ui.jsx'
+import { FormField, Icon, Loader, RefreshButton, Sheet, fmtTime, relTime } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { celebrate } from '../lib/vibe.js'
 import { readActiveChatId } from '../lib/chatReports.js'
@@ -501,15 +501,15 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
         )}
         {isWaiting(open) ? (
           <div className="ak-form">
-            <div className="row-sub">{t('review.closeReasonLabel')}</div>
-            <textarea
-              className="inp"
-              rows={2}
-              style={{ marginTop: 6 }}
-              value={closeNote}
-              onChange={(e) => setCloseNote(e.target.value.slice(0, 400))}
-              placeholder={t('review.closeReasonPlaceholder')}
-            />
+            <FormField label={t('review.closeReasonLabel')}>
+              <textarea
+                className="inp"
+                rows={2}
+                value={closeNote}
+                onChange={(e) => setCloseNote(e.target.value.slice(0, 400))}
+                placeholder={t('review.closeReasonPlaceholder')}
+              />
+            </FormField>
             <CloseActions
               board={open.board || state.board || 'mobile'}
               taskId={open.id}

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { Sheet } from '../../components/Ui.jsx'
+import { FormField, Sheet } from '../../components/Ui.jsx'
 import { useI18n } from '../../i18n/index.js'
 import { haptic } from '../../lib/haptic.js'
 import { formatElapsedClock } from '../../lib/autopilot/studio.js'
@@ -517,13 +517,15 @@ export function LiveStudioCard({
               }
             }}
           >
-            <input
-              type="text"
-              className="ap-remix-input"
-              value={memoText}
-              onChange={(e) => setMemoText(e.target.value)}
-              placeholder={onSendNudge ? t('autopilot.nudge.placeholder') : t('autopilot.live.memoPlaceholder')}
-            />
+            <FormField label={onSendNudge ? t('autopilot.nudge.label') : t('autopilot.live.memoLabel')}>
+              <input
+                type="text"
+                className="ap-remix-input"
+                value={memoText}
+                onChange={(e) => setMemoText(e.target.value)}
+                placeholder={onSendNudge ? t('autopilot.nudge.placeholder') : t('autopilot.live.memoPlaceholder')}
+              />
+            </FormField>
             <button type="submit" className="ap-remix-send">
               {onSendNudge ? t('autopilot.nudge.send') : t('autopilot.live.memoSend')}
             </button>

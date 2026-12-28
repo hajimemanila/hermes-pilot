@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { Sheet, Spinner } from '../components/Ui.jsx'
+import { FormField, Sheet, Spinner } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { useI18n } from '../i18n/index.js'
 import { localizeError } from '../i18n/lang.js'
@@ -116,21 +116,23 @@ export function CaptureSheet({ board, boards, defaultBoard, onClose, onCreated, 
       ) : null}
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-        <input
-          ref={titleRef}
-          className="inp"
-          value={title}
-          onChange={(e) => setTitle(e.target.value.slice(0, 200))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              submit()
-            }
-          }}
-          placeholder={t('capture.placeholder')}
-          enterKeyHint="done"
-          autoCapitalize="sentences"
-        />
+        <FormField label={t('capture.titleLabel')}>
+          <input
+            ref={titleRef}
+            className="inp"
+            value={title}
+            onChange={(e) => setTitle(e.target.value.slice(0, 200))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                submit()
+              }
+            }}
+            placeholder={t('capture.placeholder')}
+            enterKeyHint="done"
+            autoCapitalize="sentences"
+          />
+        </FormField>
       </div>
 
       {/* 音声は OS キーボードのマイクに一本化（自前の Web Speech API は削除した） */}
@@ -142,14 +144,16 @@ export function CaptureSheet({ board, boards, defaultBoard, onClose, onCreated, 
 
       {more ? (
         <div style={{ marginTop: 6 }}>
-          <textarea
-            className="inp"
-            rows={3}
-            value={body}
-            onChange={(e) => setBody(e.target.value.slice(0, 4000))}
-            placeholder={t('capture.bodyPlaceholder')}
-            style={{ resize: 'vertical', fontFamily: 'inherit' }}
-          />
+          <FormField label={t('capture.bodyLabel')}>
+            <textarea
+              className="inp"
+              rows={3}
+              value={body}
+              onChange={(e) => setBody(e.target.value.slice(0, 4000))}
+              placeholder={t('capture.bodyPlaceholder')}
+              style={{ resize: 'vertical', fontFamily: 'inherit' }}
+            />
+          </FormField>
           <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
             {[
               { v: 0, key: 'capture.priorityNone' },
@@ -166,16 +170,17 @@ export function CaptureSheet({ board, boards, defaultBoard, onClose, onCreated, 
               </button>
             ))}
           </div>
-          <input
-            className="inp"
-            style={{ marginTop: 10 }}
-            value={assignee}
-            onChange={(e) => setAssignee(e.target.value.slice(0, 64))}
-            placeholder={t('capture.assigneePlaceholder')}
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-          />
+          <FormField label={t('capture.assigneeLabel')} style={{ marginTop: 10 }}>
+            <input
+              className="inp"
+              value={assignee}
+              onChange={(e) => setAssignee(e.target.value.slice(0, 64))}
+              placeholder={t('capture.assigneePlaceholder')}
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </FormField>
         </div>
       ) : null}
 

@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, withLang } from '../../api.js'
-import { Spinner } from '../../components/Ui.jsx'
+import { FormField, Spinner } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { readActiveChatId } from '../../lib/chatReports.js'
 import { parsePastedReply } from '../../lib/reviewPaste.js'
@@ -116,12 +116,14 @@ export function StandardForm({ item, data, onSubmitted }) {
               )
             })}
           </div>
-          <input
-            className="ak-note"
-            value={answers[q.id]?.note || ''}
-            onChange={(e) => setNote(q.id, e.target.value)}
-            placeholder={t('review.notePlaceholder')}
-          />
+          <FormField label={t('review.noteLabel')} style={{ marginTop: 6 }}>
+            <input
+              className="ak-note"
+              value={answers[q.id]?.note || ''}
+              onChange={(e) => setNote(q.id, e.target.value)}
+              placeholder={t('review.notePlaceholder')}
+            />
+          </FormField>
         </section>
       ))}
       <section className="ak-q">
@@ -129,13 +131,15 @@ export function StandardForm({ item, data, onSubmitted }) {
           <span className="ak-q-no">{t('review.globalNo')}</span>
           <span className="ak-q-text">{t('review.globalTitle')}</span>
         </div>
-        <textarea
-          className="ak-global"
-          value={global}
-          onChange={(e) => setGlobal(e.target.value)}
-          placeholder={t('review.globalPlaceholder')}
-          rows={3}
-        />
+        <FormField label={t('review.globalLabel')}>
+          <textarea
+            className="ak-global"
+            value={global}
+            onChange={(e) => setGlobal(e.target.value)}
+            placeholder={t('review.globalPlaceholder')}
+            rows={3}
+          />
+        </FormField>
       </section>
       {error ? <div className="ak-error">{error}</div> : null}
       <div className="ak-actions">
@@ -240,12 +244,14 @@ export function IframeForm({ item, onSubmitted, notify }) {
       />
       <details className="ak-paste">
         <summary>{t('review.pasteSummary')}</summary>
-        <textarea
-          value={pasted}
-          onChange={(e) => setPasted(e.target.value)}
-          placeholder={t('review.pastePlaceholder')}
-          rows={6}
-        />
+        <FormField label={t('review.pasteLabel')}>
+          <textarea
+            value={pasted}
+            onChange={(e) => setPasted(e.target.value)}
+            placeholder={t('review.pastePlaceholder')}
+            rows={6}
+          />
+        </FormField>
         {error ? <div className="ak-error">{error}</div> : null}
         <button
           className="btn primary hm-btn-inner"

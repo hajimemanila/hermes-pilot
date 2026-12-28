@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { CloseActions } from '../components/CloseActions.jsx'
-import { Sheet, Spinner, relTime } from '../components/Ui.jsx'
+import { FormField, Sheet, Spinner, relTime } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { isAnswered } from '../lib/reviewView.js'
 import { localizeError } from '../i18n/lang.js'
@@ -139,14 +139,16 @@ export function InboxSheet({ onClose, notify, onChanged, focusTaskId = null }) {
         </div>
       ) : null}
 
-      <textarea
-        className="inp"
-        rows={2}
-        style={{ marginTop: 10, resize: 'vertical', fontFamily: 'inherit' }}
-        placeholder={done ? t('inbox.placeholderAnswered') : t('inbox.placeholder')}
-        value={drafts[it.id] ?? ''}
-        onChange={(e) => setDrafts((d) => ({ ...d, [it.id]: e.target.value.slice(0, 2000) }))}
-      />
+      <FormField label={t('inbox.commentLabel')} style={{ marginTop: 10 }}>
+        <textarea
+          className="inp"
+          rows={2}
+          style={{ resize: 'vertical', fontFamily: 'inherit' }}
+          placeholder={done ? t('inbox.placeholderAnswered') : t('inbox.placeholder')}
+          value={drafts[it.id] ?? ''}
+          onChange={(e) => setDrafts((d) => ({ ...d, [it.id]: e.target.value.slice(0, 2000) }))}
+        />
+      </FormField>
       <button
         className="btn hm-btn-inner"
         style={{ marginTop: 8, width: '100%' }}

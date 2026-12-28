@@ -599,18 +599,37 @@ button.memo-check-row {
   font-size: 13px;
 }
 
-.memo-editor-check-item > span {
+.memo-editor-check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.memo-editor-check-label > span {
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.memo-editor-check-item > span.done {
+.memo-editor-check-label > span.done {
   color: var(--muted);
   text-decoration: line-through;
 }
 
-.memo-check-add-row,
+.memo-check-add-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.memo-check-add-row .hm-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .memo-color-row,
 .memo-editor-actions {
   display: flex;
