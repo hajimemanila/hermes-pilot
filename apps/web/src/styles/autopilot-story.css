@@ -67,11 +67,19 @@
   pointer-events: none;
 }
 
-.ap-sandbox-toggle {
+.ap-stage-actions {
   position: absolute;
   right: 10px;
   bottom: 10px;
   z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ap-peek-toggle,
+.ap-sandbox-toggle {
+  position: relative;
   min-height: 36px;
   padding: 0 11px;
   border-radius: 999px;
@@ -83,6 +91,7 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
 }
 
+.ap-peek-toggle.active,
 .ap-sandbox-toggle.active {
   background: var(--accent);
   border-color: var(--accent);

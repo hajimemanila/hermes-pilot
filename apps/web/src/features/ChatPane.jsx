@@ -673,6 +673,7 @@ export function ChatPane({
       {/* 添付・定型文・Seed・MD・ドロワー・レシート・バブルメニュー（境界⑤ `chat/ChatSheets.jsx`） */}
       <ChatSheets
         composer={composer}
+        snippets={conn.snippets}
         seedOpen={seedOpen}
         seedBoard={chrome.seedBoard}
         repo={repo}

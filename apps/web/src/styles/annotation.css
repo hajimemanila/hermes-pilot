@@ -96,6 +96,9 @@
 .ak-anno-actions .hold-label {
   display: inline-block; font-size: 13px; font-weight: 700; text-align: center; white-space: nowrap;
 }
+.ak-anno-actions .hold.armed .hold-label {
+  display: block; white-space: normal;
+}
 .ak-anno-actions .hold-hint {
   position: relative; display: inline-block; margin-left: 5px; padding: 1px 5px;
   border-radius: 999px; border: 1px solid var(--danger-line); color: var(--muted);
@@ -104,7 +107,7 @@
 .ak-anno-actions .hold-fill { background: rgba(248, 113, 113, .45); }
 .ak-anno-actions .hold:disabled { opacity: .55; }
 .ak-anno.wide .ak-anno-actions { flex-direction: column; }
-.ak-anno.wide .ak-anno-actions > * { flex: 0 0 auto; width: 100%; }
+.ak-anno.wide .ak-anno-actions > *:not(.sr-only) { flex: 0 0 auto; width: 100%; }
 /* 幅が狭い操作列では見出しを落としてチップに幅を回す（一覧は「＋」から） */
 .ak-anno.wide .ak-anno-bar-title { display: none; }
 .ak-anno-canvas {

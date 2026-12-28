@@ -40,6 +40,7 @@ import { ChatBubbleMenu } from './ChatTimeline.jsx'
  */
 export function ChatSheets({
   composer,
+  snippets: snippetsProp,
   seedOpen,
   seedBoard,
   repo,
@@ -85,7 +86,7 @@ export function ChatSheets({
         setAttachSheet={setAttachSheet}
         snippetSheet={snippetSheet}
         setSnippetSheet={setSnippetSheet}
-        snippets={snippets}
+        snippets={snippetsProp ?? snippets ?? []}
         insertSnippet={insertSnippet}
         pasteFromClipboard={pasteFromClipboard}
         addFiles={addFiles}

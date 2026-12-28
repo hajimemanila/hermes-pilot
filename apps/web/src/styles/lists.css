@@ -383,6 +383,20 @@ label.row-sub {
   background: rgba(52, 211, 153, 0.22);
 }
 
+.hold.armed {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger-bg-strong);
+}
+
+.hold.safe.armed {
+  border-color: var(--good, #34d399);
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.28);
+}
+
+.hold.armed .hold-sub {
+  color: var(--text);
+}
+
 .hold-label {
   position: relative;
   display: block;

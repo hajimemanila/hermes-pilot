@@ -10,6 +10,7 @@
 
 import React from 'react'
 import { Icon, Sheet } from '../../components/Ui.jsx'
+import { isSnippetImmediateKey } from '../../lib/holdConfirm.js'
 import { t } from '../../i18n/lang.js'
 
 export function ChatAttachSheets({
@@ -17,7 +18,7 @@ export function ChatAttachSheets({
   setAttachSheet,
   snippetSheet,
   setSnippetSheet,
-  snippets,
+  snippets = [],
   insertSnippet,
   pasteFromClipboard,
   addFiles,
@@ -138,24 +139,56 @@ export function ChatAttachSheets({
       {snippetSheet ? (
         <Sheet title={t('chat.snippetsTitle')} onClose={() => setSnippetSheet(false)}>
           <div className="list">
-            {snippets.map((s) => (
-              <button key={s.id} className="list-item" onClick={() => insertSnippet(s)}>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span className="row-title" style={{ display: 'block' }}>
-                    {s.label}
-                    {s.hot ? <span className="pill" style={{ marginLeft: 8 }}>{t('chat.bar')}</span> : null}
-                    {s.custom ? <span className="pill" style={{ marginLeft: 6 }}>{t('chat.mine')}</span> : null}
+            {snippets.map((s) => {
+              const canSendNow = s?.action !== 'seed'
+              return (
+                <div
+                  key={s.id}
+                  className="list-item"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => insertSnippet(s)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return
+                    if (canSendNow && isSnippetImmediateKey(e)) {
+                      e.preventDefault()
+                      insertSnippet(s, true)
+                    } else if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      insertSnippet(s)
+                    }
+                  }}
+                >
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span className="row-title" style={{ display: 'block' }}>
+                      {s.label}
+                      {s.hot ? <span className="pill" style={{ marginLeft: 8 }}>{t('chat.bar')}</span> : null}
+                      {s.custom ? <span className="pill" style={{ marginLeft: 6 }}>{t('chat.mine')}</span> : null}
+                    </span>
+                    <span
+                      className="row-sub"
+                      style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                      {s.text.replace(/\n/g, ' ')}
+                    </span>
                   </span>
-                  <span
-                    className="row-sub"
-                    style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                  >
-                    {s.text.replace(/\n/g, ' ')}
-                  </span>
-                </span>
-                <Icon name="chevron" />
-              </button>
-            ))}
+                  {canSendNow ? (
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        insertSnippet(s, true)
+                      }}
+                    >
+                      {t('chat.send')}
+                    </button>
+                  ) : (
+                    <Icon name="chevron" />
+                  )}
+                </div>
+              )
+            })}
           </div>
           <div className="row-sub" style={{ padding: '12px 6px 18px', lineHeight: 1.7 }}>
             {t('chat.snippetNote')}

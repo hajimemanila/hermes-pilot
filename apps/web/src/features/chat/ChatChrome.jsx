@@ -19,6 +19,7 @@ import { refreshSync, setSyncState, subscribeSync, tickSync } from '../../lib/sy
 import { HM_EVENTS, emitHmEvent } from '../../contracts/events.js'
 import { celebrate } from '../../lib/vibe.js'
 import { haptic } from '../../lib/haptic.js'
+import { isSnippetImmediateKey } from '../../lib/holdConfirm.js'
 import { api } from '../../api.js'
 import { t } from '../../i18n/lang.js'
 
@@ -236,36 +237,54 @@ export function useChatChrome({
       {bars.chat && (hotSnippets.length || !readonly) ? (
         <div className="action-bar">
           <div className="chips-scroll">
-            {hotSnippets.map((s) => (
-              <button
-                key={s.id}
-                className={`snippet-chip${s.trigger ? ' trigger' : ''}`}
-                disabled={streaming}
-                title={s.text}
-                onPointerDown={() => {
-                  clearTimeout(pressRef.current?.timer)
-                  pressRef.current = { fired: false }
-                  pressRef.current.timer = setTimeout(() => {
-                    pressRef.current.fired = true
-                    insertSnippet(s, true)
-                  }, 550)
-                }}
-                onPointerUp={() => clearTimeout(pressRef.current?.timer)}
-                onPointerLeave={() => clearTimeout(pressRef.current?.timer)}
-                onPointerCancel={() => clearTimeout(pressRef.current?.timer)}
-                onClick={() => {
-                  if (pressRef.current?.fired) {
-                    pressRef.current.fired = false
-                    return
-                  }
-                  insertSnippet(s)
-                }}
-              >
-                {s.label}
-              </button>
-            ))}
+            {hotSnippets.map((s) => {
+              const canSendNow = s?.action !== 'seed'
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`snippet-chip${s.trigger ? ' trigger' : ''}`}
+                  disabled={streaming}
+                  title={canSendNow ? `${s.text}\n${t('chat.chipSendHint')}` : s.text}
+                  aria-keyshortcuts={canSendNow ? 'Shift+Enter' : undefined}
+                  onPointerDown={() => {
+                    clearTimeout(pressRef.current?.timer)
+                    pressRef.current = { fired: false }
+                    if (!canSendNow) return
+                    pressRef.current.timer = setTimeout(() => {
+                      pressRef.current.fired = true
+                      insertSnippet(s, true)
+                    }, 550)
+                  }}
+                  onPointerUp={() => clearTimeout(pressRef.current?.timer)}
+                  onPointerLeave={() => clearTimeout(pressRef.current?.timer)}
+                  onPointerCancel={() => clearTimeout(pressRef.current?.timer)}
+                  onKeyDown={(e) => {
+                    if (!streaming && canSendNow && isSnippetImmediateKey(e)) {
+                      e.preventDefault()
+                      clearTimeout(pressRef.current?.timer)
+                      insertSnippet(s, true)
+                    }
+                  }}
+                  onClick={() => {
+                    if (pressRef.current?.fired) {
+                      pressRef.current.fired = false
+                      return
+                    }
+                    insertSnippet(s)
+                  }}
+                >
+                  {s.label}
+                </button>
+              )
+            })}
           </div>
-          <button className="snippet-chip add" onClick={() => setSnippetSheet(true)} aria-label={t('chat.snippetListAria')}>
+          <button
+            type="button"
+            className="snippet-chip add"
+            onClick={() => setSnippetSheet(true)}
+            aria-label={t('chat.snippetListAria')}
+          >
             <span className="snippet-chip-add-glyph">+</span>
           </button>
         </div>

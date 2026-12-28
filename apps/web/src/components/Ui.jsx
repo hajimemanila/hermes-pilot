@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { haptic } from '../lib/haptic.js'
+import { resolveHoldClick, resolveHoldKeyDown, resolveHoldPointerComplete } from '../lib/holdConfirm.js'
 import { getTopModal, useModalDialog } from '../lib/useModalDialog.js'
 import { useI18n } from '../i18n/index.js'
 
@@ -308,17 +309,22 @@ export function Sheet({ title, onClose, children, historyKey }) {
 }
 
 /**
- * 長押しで確定するボタン（破壊的操作の誤爆防止）。
+ * 長押しまたは二段階キーボード／クリック確認で確定するボタン（破壊的操作の誤爆防止）。
+ * ポインター長押し中は `.hold-fill` が左から伸び、離す／外れると取り消せる（SC 2.5.2）。
+ * キーボード（Enter / Space）や単クリックでは確認待ち（armed）へ入り、2 回目の操作で確定、
+ * Escape またはフォーカス移動で安全に取り消す（SC 2.1.1）。
  * `hint` を渡すとラベル横に小さな操作方法のピル（例: 「長押し」）を出す。
- * 押下中は `.hold-fill` が左から伸びるので、押していることが見える。
  * @param {{onFire: Function, ms?: number, label: string, sub?: string, hint?: string,
  *          tone?: string, disabled?: boolean}} props
  */
 export function HoldButton({ onFire, ms = 1500, label, sub, hint, tone = 'danger', disabled }) {
+  const { t } = useI18n()
   const [progress, setProgress] = useState(0)
+  const [armed, setArmed] = useState(false)
   const timer = useRef(null)
   const raf = useRef(null)
   const startRef = useRef(0)
+  const pointerFiredRef = useRef(false)
 
   const stop = useCallback(() => {
     clearTimeout(timer.current)
@@ -326,43 +332,121 @@ export function HoldButton({ onFire, ms = 1500, label, sub, hint, tone = 'danger
     setProgress(0)
   }, [])
 
-  const start = useCallback(() => {
-    if (disabled) return
-    startRef.current = performance.now()
-    const tick = () => {
-      const p = Math.min(1, (performance.now() - startRef.current) / ms)
-      setProgress(p)
-      if (p < 1) raf.current = requestAnimationFrame(tick)
-    }
-    raf.current = requestAnimationFrame(tick)
-    timer.current = setTimeout(() => {
-      stop()
+  const start = useCallback(
+    (e) => {
+      if (disabled) return
+      if (e?.pointerType === 'mouse' && e.button !== 0) return
+      pointerFiredRef.current = false
+      startRef.current = performance.now()
+      const tick = () => {
+        const p = Math.min(1, (performance.now() - startRef.current) / ms)
+        setProgress(p)
+        if (p < 1) raf.current = requestAnimationFrame(tick)
+      }
+      raf.current = requestAnimationFrame(tick)
+      timer.current = setTimeout(() => {
+        stop()
+        const res = resolveHoldPointerComplete({ disabled })
+        pointerFiredRef.current = res.nextPointerFired
+        setArmed(res.nextArmed)
+        if (res.fired) {
+          haptic('heavy')
+          onFire()
+        }
+      }, ms)
+    },
+    [disabled, ms, onFire, stop],
+  )
+
+  const handleClick = useCallback(() => {
+    const res = resolveHoldClick({
+      armed,
+      disabled,
+      pointerFired: pointerFiredRef.current,
+    })
+    pointerFiredRef.current = res.nextPointerFired
+    setArmed(res.nextArmed)
+    if (res.action === 'arm') {
+      haptic('tap')
+    } else if (res.action === 'fire') {
       haptic('heavy')
       onFire()
-    }, ms)
-  }, [disabled, ms, onFire, stop])
+    }
+  }, [armed, disabled, onFire])
+
+  const handleKeyDown = useCallback(
+    (e) => {
+      const res = resolveHoldKeyDown({ key: e.key, armed })
+      if (res.cancelled) {
+        e.preventDefault()
+        e.stopPropagation()
+        setArmed(res.nextArmed)
+      }
+    },
+    [armed],
+  )
+
+  const handleBlur = useCallback(() => {
+    stop()
+    setArmed(false)
+  }, [stop])
+
+  useEffect(() => {
+    if (disabled) {
+      stop()
+      setArmed(false)
+      pointerFiredRef.current = false
+    }
+  }, [disabled, stop])
+
+  // Sheet などのモーダル内で armed 中に Escape を押したとき、モーダルを閉じる前に
+  // 先に確認待ちだけを解除する（useModalDialog の document capture より手前の window capture）。
+  useEffect(() => {
+    if (!armed || typeof window === 'undefined') return undefined
+    const onWindowKeyDown = (e) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setArmed(false)
+    }
+    window.addEventListener('keydown', onWindowKeyDown, true)
+    return () => window.removeEventListener('keydown', onWindowKeyDown, true)
+  }, [armed])
 
   useEffect(() => stop, [stop])
 
   // モバイルの長押しは「コンテキストメニュー（保存・共有）」に奪われると 1.5 秒に届かない。
   // 抑止しないと押下中に `pointercancel` が来て進捗が 0 に戻る（実機で途切れる）。
   return (
-    <button
-      type="button"
-      className={`hold ${tone}`}
-      disabled={disabled}
-      onPointerDown={start}
-      onPointerUp={stop}
-      onPointerLeave={stop}
-      onPointerCancel={stop}
-      onContextMenu={(e) => e.preventDefault()}
-      onDragStart={(e) => e.preventDefault()}
-    >
-      <span className="hold-fill" style={{ transform: `scaleX(${progress})` }} />
-      <span className="hold-label">{label}</span>
-      {hint ? <span className="hold-hint">{hint}</span> : null}
-      {sub ? <span className="hold-sub">{sub}</span> : null}
-    </button>
+    <>
+      <button
+        type="button"
+        className={`hold ${tone}${armed ? ' armed' : ''}`}
+        disabled={disabled}
+        aria-pressed={armed}
+        onPointerDown={start}
+        onPointerUp={stop}
+        onPointerLeave={stop}
+        onPointerCancel={stop}
+        onClick={handleClick}
+        onKeyDown={handleKeyDown}
+        onBlur={handleBlur}
+        onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
+      >
+        <span className="hold-fill" style={{ transform: `scaleX(${armed ? 1 : progress})` }} />
+        <span className="hold-label">{armed ? t('common.holdConfirmLabel', { label }) : label}</span>
+        {hint && !armed ? <span className="hold-hint">{hint}</span> : null}
+        {armed ? (
+          <span className="hold-sub">{t('common.holdConfirmHint')}</span>
+        ) : sub ? (
+          <span className="hold-sub">{sub}</span>
+        ) : null}
+      </button>
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {armed ? t('common.holdArmedAnnouncement', { label }) : ''}
+      </span>
+    </>
   )
 }
 

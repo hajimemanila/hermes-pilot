@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { currentOptionCard, nextOptionIndex, resolveStoryTapZone } from '../../lib/autopilotDeck.js'
 import { haptic } from '../../lib/haptic.js'
+import { togglePeekIndex } from '../../lib/holdConfirm.js'
 import { OptionMockPreview } from './AutopilotCards.jsx'
 
 const PEEK_HOLD_MS = 240
@@ -52,6 +53,26 @@ export function MockCompareStage({
       : shotUrl
 
   const canFlick = cardView.optionCount > 1 && !liveSandbox
+  const isPeeking = peekingIndex !== null
+  const nextPeekOption = canFlick
+    ? question?.options?.[nextOptionIndex(optIndex, cardView.optionCount, 1)] ?? null
+    : null
+
+  const handleTogglePeek = (e) => {
+    e.stopPropagation()
+    clearPeekTimer()
+    haptic('tap')
+    setPeekingIndex((prev) => togglePeekIndex(prev, optIndex, cardView.optionCount))
+  }
+
+  const handlePeekKeyDown = (e) => {
+    if (e.key === 'Escape' && peekingIndex !== null) {
+      e.preventDefault()
+      e.stopPropagation()
+      clearPeekTimer()
+      setPeekingIndex(null)
+    }
+  }
 
   const handleStagePointerDown = (e) => {
     if (!canFlick || e.button > 0) return
@@ -155,18 +176,40 @@ export function MockCompareStage({
         </span>
       )}
 
-      {mockUrl && (
-        <button
-          type="button"
-          className={`ap-sandbox-toggle ap-stage-ctl${liveSandbox ? ' active' : ''}`}
-          onClick={(e) => {
-            e.stopPropagation()
-            haptic('action')
-            onToggleSandbox?.()
-          }}
-        >
-          {liveSandbox ? `🖼 ${t('autopilot.sandbox.backToShot')}` : `▶ ${t('autopilot.sandbox.tryLive')}`}
-        </button>
+      {(canFlick || mockUrl) && (
+        <div className="ap-stage-actions">
+          {canFlick && (
+            <button
+              type="button"
+              className={`ap-peek-toggle ap-stage-ctl${isPeeking ? ' active' : ''}`}
+              aria-pressed={isPeeking}
+              aria-label={
+                nextPeekOption?.id
+                  ? t('autopilot.flick.compareAria', { id: nextPeekOption.id })
+                  : t('autopilot.flick.compareBtn')
+              }
+              onClick={handleTogglePeek}
+              onKeyDown={handlePeekKeyDown}
+            >
+              <span aria-hidden="true">👁</span> {t('autopilot.flick.compareBtn')}
+            </button>
+          )}
+
+          {mockUrl && (
+            <button
+              type="button"
+              className={`ap-sandbox-toggle ap-stage-ctl${liveSandbox ? ' active' : ''}`}
+              aria-pressed={liveSandbox}
+              onClick={(e) => {
+                e.stopPropagation()
+                haptic('action')
+                onToggleSandbox?.()
+              }}
+            >
+              {liveSandbox ? `🖼 ${t('autopilot.sandbox.backToShot')}` : `▶ ${t('autopilot.sandbox.tryLive')}`}
+            </button>
+          )}
+        </div>
       )}
     </div>
   )

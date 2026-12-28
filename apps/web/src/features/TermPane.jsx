@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css'
 import { api, openSocket } from '../api.js'
 import { Icon, Sheet } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
+import { isSnippetImmediateKey } from '../lib/holdConfirm.js'
 import { readSnippetBars, subscribeSnippetBars } from '../lib/snippetBars.js'
 import { termKeyBytes } from '../lib/termKey.js'
 import { reconnectDelay } from '../lib/termReconnect.js'
@@ -419,8 +420,10 @@ export function TermPane({ notify, active = true }) {
             {hot.map((s) => (
               <button
                 key={s.id}
+                type="button"
                 className={`snippet-chip${s.run ? '' : ' ro'}`}
-                title={`${s.note}\n${s.text}`}
+                title={s.run ? `${s.note}\n${s.text}\n${t('term.chipRunHint')}` : `${s.note}\n${s.text}`}
+                aria-keyshortcuts={s.run ? 'Shift+Enter' : undefined}
                 onPointerDown={() => {
                   clearTimeout(pressRef.current?.timer)
                   pressRef.current = { fired: false }
@@ -433,6 +436,13 @@ export function TermPane({ notify, active = true }) {
                 onPointerUp={() => clearTimeout(pressRef.current?.timer)}
                 onPointerLeave={() => clearTimeout(pressRef.current?.timer)}
                 onPointerCancel={() => clearTimeout(pressRef.current?.timer)}
+                onKeyDown={(e) => {
+                  if (s.run && isSnippetImmediateKey(e)) {
+                    e.preventDefault()
+                    clearTimeout(pressRef.current?.timer)
+                    useSnippet(s, true)
+                  }
+                }}
                 onClick={() => {
                   if (pressRef.current?.fired) {
                     pressRef.current.fired = false
@@ -462,7 +472,14 @@ export function TermPane({ notify, active = true }) {
                 tabIndex={0}
                 onClick={() => useSnippet(s, false)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') useSnippet(s, false)
+                  if (e.target !== e.currentTarget) return
+                  if (s.run && isSnippetImmediateKey(e)) {
+                    e.preventDefault()
+                    useSnippet(s, true)
+                  } else if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    useSnippet(s, false)
+                  }
                 }}
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
@@ -484,6 +501,7 @@ export function TermPane({ notify, active = true }) {
                 </span>
                 {s.run ? (
                   <button
+                    type="button"
                     className="link"
                     onClick={(e) => {
                       e.stopPropagation()
