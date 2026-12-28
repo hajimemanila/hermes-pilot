@@ -9,7 +9,7 @@
  * 行の key（`task.id` / `b.id`）・空状態の文言・スクロール位置は変えない。
  */
 import React from 'react'
-import { HoldButton, Icon, Loader, RefreshButton, relTime } from '../../components/Ui.jsx'
+import { DescribedButton, HoldButton, Icon, Loader, RefreshButton, relTime } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { ArchitectJobBar } from '../../components/ArchitectJobBar.jsx'
 import { CoherenceBanner } from '../../components/CoherenceBanner.jsx'
@@ -176,7 +176,7 @@ export function TaskListView({
 
       {/* 📝 Spec Seed ＋ 🧠 ブレスト ＋ 🛠 リファクタリング（同列エントリ） */}
       <div className="seed-entry">
-        <button
+        <DescribedButton
           type="button"
           className="snippet-chip trigger"
           onClick={() => {
@@ -184,10 +184,10 @@ export function TaskListView({
             setSeedInitial('')
             setSeedOpen(true)
           }}
-          aria-label={t('seed.openAria')}
+          description={t('seed.openAria')}
         >
-          📝 {t('seed.title')}
-        </button>
+          <span aria-hidden="true">📝</span> {t('seed.title')}
+        </DescribedButton>
         <button
           type="button"
           className="snippet-chip trigger"
@@ -215,14 +215,15 @@ export function TaskListView({
       {/* Spec Launchpad（SPEC §5.4）: ボードのリポジトリに SPEC があれば常設のバー。
           全バッチ完了後は「✅ 全バッチ完了」カードになり、タップで履歴（縦リスト）を開く（Q3=A） */}
       {currentSpec ? (
-        <button
+        <DescribedButton
           className={`spec-bar${specAllDone ? ' is-done' : ''}`}
           onClick={specAllDone ? openSpecHistory : openSpecSheet}
-          aria-label={t(specAllDone ? 'tasks.specHistoryAria' : 'tasks.specBarAria', { name: currentSpec.title })}
+          description={t(specAllDone ? 'tasks.specHistoryAria' : 'tasks.specBarAria', { name: currentSpec.title })}
         >
           <span className="spec-bar-main">
             <span className="spec-bar-title">
-              {specAllDone ? `✅ ${t('tasks.specAllDone')}` : `🚀 ${t('tasks.specLaunchpad')}`}
+              <span aria-hidden="true">{specAllDone ? '✅' : '🚀'}</span>{' '}
+              {specAllDone ? t('tasks.specAllDone') : t('tasks.specLaunchpad')}
             </span>
             <span className="spec-bar-name">{currentSpec.title}</span>
           </span>
@@ -230,7 +231,7 @@ export function TaskListView({
             {t('tasks.specBatchCount', { n: currentSpec.batches.length })}
             <Icon name="chevron" size={14} />
           </span>
-        </button>
+        </DescribedButton>
       ) : null}
 
       {/* 直近のパイプライン完走サマリ（SPEC-PILOT-V4 §3.3 ③ / D20③）。 */}
@@ -274,10 +275,10 @@ export function TaskListView({
           <span className="stat-k">{t('tasks.bridge')}</span>
           <span className="stat-v">{bridge ? (bridge.ok ? t('tasks.ok') : t('tasks.disconnected')) : '—'}</span>
         </div>
-        <button className="stat" onClick={() => setUsageOpen(true)} aria-label={t('tasks.usageAria')}>
+        <DescribedButton className="stat" onClick={() => setUsageOpen(true)} description={t('tasks.usageAria')}>
           <span className="stat-k">24h</span>
           <span className="stat-v">{usageData?.ok ? fmtCost(usageData.totals.cost) : '—'}</span>
-        </button>
+        </DescribedButton>
         <div className="stat">
           <span className="stat-k">{t('tasks.memory')}</span>
           <span className="stat-v">{mem ? `${mem.percent}%` : '—'}</span>
@@ -286,10 +287,10 @@ export function TaskListView({
           <span className="stat-k">{t('tasks.disk')}</span>
           <span className="stat-v">{disk ? `${disk.percent}%` : '—'}</span>
         </div>
-        <button
+        <DescribedButton
           className={`stat ${running || architectRunning ? 'warn' : ''}`}
           onClick={() => setLiveOpen(true)}
-          aria-label={t('tasks.liveAria')}
+          description={t('tasks.liveAria')}
         >
           <span className="stat-k">
             {t('tasks.runningLabel')}
@@ -302,7 +303,7 @@ export function TaskListView({
           </span>
           {/* Architect（仕様策定）の稼働分も「実行中」に数える（D43 後半）。 */}
           <span className="stat-v">{running + liveTurns + architectRunning}</span>
-        </button>
+        </DescribedButton>
       </div>
 
       {/*
@@ -310,10 +311,10 @@ export function TaskListView({
         常設は「いま選んでいるボード」1 行（.pick-item.on）。全件はこの行をタップして
         縦リストのシートで選ぶ（▾ の意味は変えない）。
       */}
-      <button
+      <DescribedButton
         className="pick-item board-now"
         onClick={() => setBoardSheetOpen(true)}
-        aria-label={t('tasks.boardOpenAria')}
+        description={t('tasks.boardOpenAria')}
         title={t('tasks.boardList')}
       >
         <span className="pick-main">
@@ -326,7 +327,7 @@ export function TaskListView({
           {t('tasks.boardCount', { n: boards.length })}
           <Icon name="chevron" size={14} />
         </span>
-      </button>
+      </DescribedButton>
 
       {reviewWaiting > 0 ? (
         <div className="ap-swipe-strip"><AutopilotSwipeLink count={reviewWaiting} /></div>

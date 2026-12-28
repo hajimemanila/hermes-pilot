@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { FormField, Sheet } from '../../components/Ui.jsx'
+import { DescribedButton, FormField, Sheet } from '../../components/Ui.jsx'
 import { useI18n } from '../../i18n/index.js'
 import { haptic } from '../../lib/haptic.js'
 import { formatElapsedClock } from '../../lib/autopilot/studio.js'
@@ -19,19 +19,19 @@ export function AutopilotProjectBar({ boards = [], board = null, preview = null,
   const label = active?.name || active?.label || board || t('autopilot.project.select')
   return (
     <div className="ap-project-bar">
-      <button
+      <DescribedButton
         type="button"
         className="ap-project-btn"
         onClick={() => {
           haptic('tap')
           onOpenPicker?.()
         }}
-        aria-label={t('autopilot.project.switchAria')}
+        description={t('autopilot.project.switchAria')}
       >
         <span aria-hidden="true">{active?.icon || '📁'}</span>
         <span className="ap-project-name">{label}</span>
         <span className="ap-project-caret" aria-hidden="true">▾</span>
-      </button>
+      </DescribedButton>
       {preview?.url && (
         <a
           href={preview.url}

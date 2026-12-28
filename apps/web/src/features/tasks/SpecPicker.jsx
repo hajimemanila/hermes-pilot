@@ -3,6 +3,7 @@
  * `TasksPane.jsx` から分割した（挙動は変えない）。
  */
 import React from 'react'
+import { DescribedButton } from '../../components/Ui.jsx'
 import { relTime } from '../../lib/format.js'
 import { haptic } from '../../lib/haptic.js'
 
@@ -66,11 +67,11 @@ export function SpecPicker({
       .join(' · ')
   return (
     <>
-      <button
+      <DescribedButton
         type="button"
         className="pick-item spec-now"
         aria-expanded={canExpand ? open : undefined}
-        aria-label={t('tasks.specNowAria', { name: currentSpec.title })}
+        description={t('tasks.specNowAria', { name: currentSpec.title })}
         onClick={() => {
           haptic('tap')
           onToggle()
@@ -86,7 +87,7 @@ export function SpecPicker({
           {canExpand ? t('tasks.specCountOf', { n: specList.length }) : null}
           {canExpand ? <span aria-hidden="true">{open ? '▴' : '▾'}</span> : null}
         </span>
-      </button>
+      </DescribedButton>
       {open && canExpand ? (
         <div className="pick-list spec-accordion">
           {others.map((s) => (
