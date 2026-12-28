@@ -632,7 +632,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
 .ap-act-btn, .ap-var-pill, .ap-copy-more-btn, .ap-pill-ghost, .ap-launcher-submit,
 .ap-step-btn, .ap-undo-btn, .ap-remix-chip, .ap-remix-send, .ap-lens-btn,
 .ap-swipe-link, .ap-project-btn, .ap-recipe-card, .ap-gacha-btn, .ap-gacha-chip,
-.ap-sandbox-toggle, .ap-radar-stat-btn, .ap-radar-feed-row, .ap-timelapse-btn,
+.ap-peek-toggle, .ap-sandbox-toggle, .ap-radar-stat-btn, .ap-radar-feed-row, .ap-timelapse-btn,
 .ap-deliverable-btn.cmd {
   cursor: pointer;
   font-family: inherit;
@@ -651,6 +651,7 @@ html[data-vibe='dopamine'] .ap-copy-more-btn:not(:disabled),
 html[data-vibe='dopamine'] .ap-var-pill:not(.active):not(:disabled),
 html[data-vibe='dopamine'] .ap-gacha-btn:not(.active):not(:disabled),
 html[data-vibe='dopamine'] .ap-gacha-chip:not(:disabled),
+html[data-vibe='dopamine'] .ap-peek-toggle:not(.active):not(:disabled),
 html[data-vibe='dopamine'] .ap-sandbox-toggle:not(.active):not(:disabled),
 html[data-vibe='dopamine'] .ap-timelapse-btn:not(.active):not(:disabled),
 html[data-vibe='dopamine'] .ap-undo-btn:not(:disabled) {
@@ -664,6 +665,7 @@ html[data-vibe='dopamine'] .ap-launcher-submit:not(:disabled),
 html[data-vibe='dopamine'] .ap-lens-btn.active,
 html[data-vibe='dopamine'] .ap-var-pill.active,
 html[data-vibe='dopamine'] .ap-timelapse-btn.active,
+html[data-vibe='dopamine'] .ap-peek-toggle.active,
 html[data-vibe='dopamine'] .ap-sandbox-toggle.active {
   background: var(--vibe-primary-bg);
   color: var(--vibe-primary-fg);
@@ -705,6 +707,7 @@ html[data-vibe='dopamine'] .ap-step-node.inspected .ap-step-btn {
   html[data-vibe='dopamine'] .ap-remix-chip:not(:disabled),
   html[data-vibe='dopamine'] .ap-remix-send:not(:disabled),
   html[data-vibe='dopamine'] .ap-undo-btn:not(:disabled),
+  html[data-vibe='dopamine'] .ap-peek-toggle:not(:disabled),
   html[data-vibe='dopamine'] .ap-sandbox-toggle:not(:disabled),
   html[data-vibe='dopamine'] .ap-step-btn:not(:disabled),
   html[data-vibe='dopamine'] .ap-timelapse-btn:not(:disabled) {
@@ -727,6 +730,7 @@ html[data-vibe='dopamine'] .ap-step-node.inspected .ap-step-btn {
   html[data-vibe='dopamine'] .ap-remix-chip:not(:disabled):active,
   html[data-vibe='dopamine'] .ap-remix-send:not(:disabled):active,
   html[data-vibe='dopamine'] .ap-undo-btn:not(:disabled):active,
+  html[data-vibe='dopamine'] .ap-peek-toggle:not(:disabled):active,
   html[data-vibe='dopamine'] .ap-sandbox-toggle:not(:disabled):active,
   html[data-vibe='dopamine'] .ap-step-btn:not(:disabled):active,
   html[data-vibe='dopamine'] .ap-timelapse-btn:not(:disabled):active {
