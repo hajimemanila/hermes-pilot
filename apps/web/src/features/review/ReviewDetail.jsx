@@ -9,6 +9,7 @@ import { api } from '../../api.js'
 import { FormField, Spinner, relTime } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { answerRows, repoLabel, reviewChipKey } from '../../lib/reviewView.js'
+import { useModalDialog } from '../../lib/useModalDialog.js'
 import { useI18n } from '../../i18n/index.js'
 import { Chip } from './Chip.jsx'
 
@@ -65,6 +66,10 @@ export function ReadOnlyDetail({ item, data, answer, notify, onStartAnnotation, 
   const imgSrc = ak.image
     ? `/api/review/${item.id}/image${showBefore ? '?compare=1' : '?annotated=1'}`
     : null
+  const { dialogRef: zoomDialogRef } = useModalDialog({
+    open: Boolean(zoomImg && imgSrc),
+    onClose: () => setZoomImg(false),
+  })
 
   return (
     <div className="ak-form">
@@ -194,10 +199,12 @@ export function ReadOnlyDetail({ item, data, answer, notify, onStartAnnotation, 
       {zoomImg && imgSrc
         ? createPortal(
             <div
+              ref={zoomDialogRef}
               className="ak-zoom"
               role="dialog"
               aria-modal="true"
               aria-label={t('review.zoomAria')}
+              tabIndex={-1}
               onClick={() => setZoomImg(false)}
             >
               <figure onClick={(e) => e.stopPropagation()}>

@@ -12,6 +12,7 @@ import { haptic } from '../../lib/haptic.js'
 import { readActiveChatId } from '../../lib/chatReports.js'
 import { parsePastedReply } from '../../lib/reviewPaste.js'
 import { thumbCaption } from '../../lib/reviewView.js'
+import { useModalDialog } from '../../lib/useModalDialog.js'
 import { useI18n } from '../../i18n/index.js'
 import { Chip } from './Chip.jsx'
 
@@ -37,6 +38,10 @@ export function StandardForm({ item, data, onSubmitted }) {
   const [error, setError] = useState(null)
   // 挿絵は 72px 固定だと判断できない（レビュー回答の全体メモ）。タップで原寸表示する。
   const [zoom, setZoom] = useState(null)
+  const { dialogRef: zoomDialogRef } = useModalDialog({
+    open: Boolean(zoom),
+    onClose: () => setZoom(null),
+  })
 
   const setChoice = (qid, value) =>
     setAnswers((prev) => ({ ...prev, [qid]: { ...prev[qid], choice: value } }))
@@ -161,10 +166,12 @@ export function StandardForm({ item, data, onSubmitted }) {
       {zoom
         ? createPortal(
             <div
+              ref={zoomDialogRef}
               className="ak-zoom"
               role="dialog"
               aria-modal="true"
               aria-label={t('review.thumbAlt', { head: zoom.head })}
+              tabIndex={-1}
               onClick={() => setZoom(null)}
             >
               <figure onClick={(e) => e.stopPropagation()}>
