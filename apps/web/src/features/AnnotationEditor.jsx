@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { HoldButton, Sheet } from '../components/Ui.jsx'
+import { FormField, HoldButton, Sheet } from '../components/Ui.jsx'
 import {
   STAMPS,
   applyStampToStrokes,
@@ -486,13 +486,15 @@ export function AnnotationEditor({
                 <span aria-hidden="true">🏷️</span>
               </button>
             ) : null}
-            <input
-              className="ak-anno-note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={t('annot.notePlaceholder')}
-              maxLength={200}
-            />
+            <FormField label={t('annot.noteLabel')}>
+              <input
+                className="ak-anno-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={t('annot.notePlaceholder')}
+                maxLength={200}
+              />
+            </FormField>
           </div>
 
           {/* 最下部の判断バー: ✅ 完了（検収 OK）/ 📂 アーカイブ の 2 つだけ */}

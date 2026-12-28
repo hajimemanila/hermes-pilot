@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { Sheet, Spinner, relTime } from '../components/Ui.jsx'
+import { FormField, Sheet, Spinner, relTime } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { localizeError } from '../i18n/lang.js'
 import { useI18n } from '../i18n/index.js'
@@ -58,18 +58,20 @@ export function SearchSheet({ onClose, onOpenSession, notify }) {
 
   return (
     <Sheet title={t('search.title')} onClose={onClose}>
-      <input
-        ref={inputRef}
-        className="inp"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder={t('search.placeholder')}
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        inputMode="search"
-        enterKeyHint="search"
-      />
+      <FormField label={t('search.label')} visuallyHiddenLabel>
+        <input
+          ref={inputRef}
+          className="inp"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('search.placeholder')}
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          inputMode="search"
+          enterKeyHint="search"
+        />
+      </FormField>
 
       <div className="row-sub" style={{ padding: '8px 4px 4px', display: 'flex', alignItems: 'center', gap: 6 }}>
         {busy ? (

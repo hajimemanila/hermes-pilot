@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { haptic } from '../lib/haptic.js'
 import { useI18n } from '../i18n/index.js'
 
@@ -321,6 +321,50 @@ export function HoldButton({ onFire, ms = 1500, label, sub, hint, tone = 'danger
       {hint ? <span className="hold-hint">{hint}</span> : null}
       {sub ? <span className="hold-sub">{sub}</span> : null}
     </button>
+  )
+}
+
+/**
+ * ラベルと入力コントロールを `htmlFor` + `useId()` で紐づける共通ラッパー。
+ * `visuallyHiddenLabel` が true のときは `.sr-only` ラベルを Fragment で並べ、
+ * コンパクトなツールバー（チャット入力・検索バー等）のフレックス配置を崩さない。
+ * @param {{
+ *   label: string,
+ *   id?: string,
+ *   visuallyHiddenLabel?: boolean,
+ *   className?: string,
+ *   style?: React.CSSProperties,
+ *   children: React.ReactElement | ((id: string) => React.ReactNode),
+ * }} props
+ */
+export function FormField({ label, id, visuallyHiddenLabel = false, className = '', style, children }) {
+  const autoId = useId()
+  const resolvedId = id || (React.isValidElement(children) ? children.props?.id : undefined) || autoId
+  const control =
+    typeof children === 'function'
+      ? children(resolvedId)
+      : React.isValidElement(children)
+        ? React.cloneElement(children, { id: resolvedId })
+        : children
+
+  if (visuallyHiddenLabel) {
+    return (
+      <>
+        <label htmlFor={resolvedId} className="sr-only">
+          {label}
+        </label>
+        {control}
+      </>
+    )
+  }
+
+  return (
+    <div className={`hm-field${className ? ` ${className}` : ''}`} style={style}>
+      <label htmlFor={resolvedId} className="hm-field-label">
+        {label}
+      </label>
+      {control}
+    </div>
   )
 }
 

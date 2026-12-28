@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../../api.js'
-import { Spinner, relTime } from '../../components/Ui.jsx'
+import { FormField, Spinner, relTime } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { answerRows, repoLabel, reviewChipKey } from '../../lib/reviewView.js'
 import { useI18n } from '../../i18n/index.js'
@@ -166,13 +166,15 @@ export function ReadOnlyDetail({ item, data, answer, notify, onStartAnnotation, 
       {item.status === 'done' ? (
         <details className="ak-reopen">
           <summary>{t('review.reopenSummary')}</summary>
-          <textarea
-            className="inp"
-            rows={2}
-            value={reopenReason}
-            onChange={(e) => setReopenReason(e.target.value.slice(0, 400))}
-            placeholder={t('review.reopenPlaceholder')}
-          />
+          <FormField label={t('review.reopenLabel')}>
+            <textarea
+              className="inp"
+              rows={2}
+              value={reopenReason}
+              onChange={(e) => setReopenReason(e.target.value.slice(0, 400))}
+              placeholder={t('review.reopenPlaceholder')}
+            />
+          </FormField>
           <button
             type="button"
             className="btn hm-btn-inner"

@@ -1,4 +1,5 @@
 import React from 'react'
+import { FormField } from '../../components/Ui.jsx'
 import { REMIX_CHIPS } from '../../lib/autopilotDeck.js'
 import { StyleGachaBar } from './StyleGachaBar.jsx'
 
@@ -29,13 +30,15 @@ export function DeckRemixBar({
             onSubmitNote(noteText)
           }}
         >
-          <input
-            type="text"
-            className="ap-remix-input"
-            value={noteText}
-            onChange={(e) => onNoteText(e.target.value)}
-            placeholder={t('autopilot.remix.note')}
-          />
+          <FormField label={t('autopilot.remix.noteLabel')} visuallyHiddenLabel>
+            <input
+              type="text"
+              className="ap-remix-input"
+              value={noteText}
+              onChange={(e) => onNoteText(e.target.value)}
+              placeholder={t('autopilot.remix.note')}
+            />
+          </FormField>
           <button type="submit" className="ap-remix-send">{t('autopilot.btn.go')}</button>
         </form>
       ) : (

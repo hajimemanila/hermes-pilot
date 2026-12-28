@@ -30,6 +30,8 @@
   var useEffect = SDK.hooks.useEffect;
   var useCallback = SDK.hooks.useCallback;
   var useRef = SDK.hooks.useRef || React.useRef;
+  var useId = SDK.hooks.useId || React.useId;
+  var fieldSeq = 0;
 
   var API = "/api/plugins/hermes-pilot";
   /** The QR is rendered at 1:1 so a phone camera sees square modules. */
@@ -93,6 +95,7 @@
       reposTitle: "Repositories",
       reposLead: "The working directories the PWA can open. Add, hide, pin — or give one a board.",
       repoAdd: "Add",
+      repoAddLabel: "Repository path",
       repoAddPlaceholder: "~/Projects/repo or /absolute/path",
       pin: "Pin",
       unpin: "Unpin",
@@ -118,6 +121,7 @@
       snippetNew: "Add snippet",
       snippetLabel: "Label",
       snippetText: "Text",
+      snippetCommandLabel: "Command",
       snippetRun: "Executes a command",
       saveSnippets: "Save snippets",
       resetSnippets: "Reset",
@@ -228,6 +232,7 @@
       reposTitle: "リポジトリ",
       reposLead: "PWA から開ける作業ディレクトリ。追加・非表示・ピン留め・ボード作成。",
       repoAdd: "追加",
+      repoAddLabel: "リポジトリのパス",
       repoAddPlaceholder: "~/Projects/repo か絶対パス",
       pin: "ピン",
       unpin: "外す",
@@ -253,6 +258,7 @@
       snippetNew: "スニペットを追加",
       snippetLabel: "ラベル",
       snippetText: "本文",
+      snippetCommandLabel: "コマンド",
       snippetRun: "コマンドを実行する",
       saveSnippets: "スニペットを保存",
       resetSnippets: "既定に戻す",
@@ -550,6 +556,26 @@
           option.label
         );
       })
+    );
+  }
+
+  /** Labeled form field helper associating <label htmlFor> with its child control. */
+  function Field(props) {
+    var autoId = useId ? useId() : null;
+    var fallbackRef = useRef(null);
+    if (!autoId && !fallbackRef.current) fallbackRef.current = "hp-field-" + (++fieldSeq);
+    var id = props.id || autoId || fallbackRef.current;
+    var control =
+      typeof props.children === "function"
+        ? props.children(id)
+        : React.isValidElement(props.children)
+          ? React.cloneElement(props.children, { id: id })
+          : props.children;
+    return h(
+      "div",
+      { className: "hp-field" + (props.className ? " " + props.className : "") },
+      h("label", { htmlFor: id, className: "hp-field-label" }, props.label),
+      control
     );
   }
 
@@ -1197,16 +1223,20 @@
       h(
         "div",
         { className: "hp-actions hp-add-row" },
-        h("input", {
-          className: "hp-input",
-          type: "text",
-          placeholder: t.repoAddPlaceholder,
-          value: path,
-          spellCheck: false,
-          onChange: function (e) {
-            setPath(e.target.value);
-          }
-        }),
+        h(
+          Field,
+          { label: t.repoAddLabel },
+          h("input", {
+            className: "hp-input",
+            type: "text",
+            placeholder: t.repoAddPlaceholder,
+            value: path,
+            spellCheck: false,
+            onChange: function (e) {
+              setPath(e.target.value);
+            }
+          })
+        ),
         h(
           "button",
           {
@@ -1572,15 +1602,19 @@
             h(
               "div",
               { className: "hp-custom-row" },
-              h("input", {
-                className: "hp-input hp-input-sm",
-                type: "text",
-                placeholder: t.snippetLabel,
-                value: item.label || "",
-                onChange: function (e) {
-                  editCustom(index, { label: e.target.value });
-                }
-              }),
+              h(
+                Field,
+                { label: t.snippetLabel },
+                h("input", {
+                  className: "hp-input hp-input-sm",
+                  type: "text",
+                  placeholder: t.snippetLabel,
+                  value: item.label || "",
+                  onChange: function (e) {
+                    editCustom(index, { label: e.target.value });
+                  }
+                })
+              ),
               h(Toggle, {
                 label: t.hot,
                 on: Boolean(item.hot),
@@ -1613,15 +1647,19 @@
                 t.remove
               )
             ),
-            h("textarea", {
-              className: "hp-input hp-textarea",
-              rows: 2,
-              value: item.text || "",
-              placeholder: t.snippetText,
-              onChange: function (e) {
-                editCustom(index, { text: e.target.value });
-              }
-            })
+            h(
+              Field,
+              { label: kind === "term" ? t.snippetCommandLabel : t.snippetText },
+              h("textarea", {
+                className: "hp-input hp-textarea",
+                rows: 2,
+                value: item.text || "",
+                placeholder: t.snippetText,
+                onChange: function (e) {
+                  editCustom(index, { text: e.target.value });
+                }
+              })
+            )
           );
         }),
         h(
