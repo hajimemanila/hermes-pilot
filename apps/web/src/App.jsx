@@ -14,7 +14,7 @@ import { SearchSheet } from './features/SearchSheet.jsx'
 import { UsageSheet } from './features/UsageSheet.jsx'
 import { LiveSheet } from './features/LiveSheet.jsx'
 import { MemosPane } from './features/MemosPane.jsx'
-import { DescribedButton, FormField, Icon, Loader } from './components/Ui.jsx'
+import { DescribedButton, FormField, Icon, LiveAnnouncer, Loader, SkipLink } from './components/Ui.jsx'
 import { FxLayer } from './components/FxLayer.jsx'
 import { haptic } from './lib/haptic.js'
 import { celebrate, getActiveVibe, initVibe } from './lib/vibe.js'
@@ -791,8 +791,18 @@ export function App() {
     )
   }
 
+  const connLabel =
+    conn === 'ready'
+      ? t('app.connected')
+      : conn === 'offline' || conn === 'auth'
+        ? t('app.disconnected')
+        : t('app.connRecovering')
+  const activeTabItem = TABS.find((item) => item.id === tab) ?? TABS[0]
+  const activeViewTitle = lens === 'autopilot' ? t('autopilot.lens.autopilot') : t(activeTabItem.key)
+
   return (
     <div className="app" data-transport={conn}>
+      <SkipLink />
       <header className="topbar">
         <span
           className="brand"
@@ -814,9 +824,10 @@ export function App() {
           <button className="icon-btn" aria-label={t('app.search')} onClick={() => { haptic('tap'); setSearchOpen(true) }}><Icon name="search" size={18} /></button>
           <span
             className={`conn ${conn === 'ready' ? 'ok' : conn === 'offline' ? 'offline' : 'error'}`}
-            title={conn === 'ready' ? t('app.connected') : conn === 'offline' || conn === 'auth' ? t('app.disconnected') : t('app.connRecovering')}
+            title={connLabel}
           >
-            {conn === 'ready' ? '●' : '○'}
+            <span aria-hidden="true">{conn === 'ready' ? '●' : '○'}</span>
+            <span className="sr-only">{connLabel}</span>
           </span>
         </span>
       </header>
@@ -826,7 +837,7 @@ export function App() {
         ボトルネックへ飛べるようにする: GW / 判断待ち / 稼働 / キャッシュ燃費。
         数字は 0 のとき出さない（0 のピルは「何かある」と誤読させる）。
       */}
-      <div className="telemetry" role="status" aria-live="polite">
+      <div className="telemetry">
         <DescribedButton
           className={`t-pill gw ${gw}`}
           onClick={() => {
@@ -890,7 +901,7 @@ export function App() {
       </div>
 
       {shouldShowBanner(httpConn) ? (
-        <div className="banner">
+        <div className="banner" role="alert">
           {t('app.bridgeOffline')}
           <button
             onClick={() => {
@@ -903,7 +914,8 @@ export function App() {
         </div>
       ) : null}
 
-      <main className="panes" tabIndex={-1}>
+      <main className="panes" id="main-content" tabIndex={-1}>
+        <h1 className="sr-only">{activeViewTitle}</h1>
         {booting ? <Loader label={t('common.loading')} /> : lens === 'autopilot' ? <AutopilotView overview={overview} notify={notify} onSwitchCockpit={(e) => switchLens('cockpit', e)} /> : (
           <>
             {mountedTabs.tasks ? (
@@ -992,7 +1004,7 @@ export function App() {
         )}
       </main>
 
-      <nav className="nav" ref={navRef}>
+      <nav className="nav" ref={navRef} aria-label={t('app.primaryNav')}>
         {TABS.map((item) => {
           // 丸バッジはタスクタブ（承認待ち）とレビュータブ（判断待ち）にだけ出す。
           // タブ内の表示とは別物で、ここは下部ナビのアイコン右上の小さな丸。
@@ -1047,7 +1059,12 @@ export function App() {
       </nav>
 
       {/* トーストの位置はタブで変える（チャット/端末は下端に入力欄とスニペット帯がある・SPEC P5） */}
-      {toast ? <div className={`toast ${tab}`}>{toast.msg}</div> : null}
+      {toast ? (
+        <div className={`toast ${tab}`} aria-hidden="true">
+          {toast.msg}
+        </div>
+      ) : null}
+      <LiveAnnouncer polite={toast?.msg ?? ''} />
 
       {searchOpen ? (
         <SearchSheet

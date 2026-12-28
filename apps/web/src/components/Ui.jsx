@@ -254,7 +254,7 @@ export function Sheet({ title, onClose, children, historyKey }) {
     <div className="sheet-wrap" onClick={handleClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
-          <span>{title}</span>
+          <h2 className="sheet-title">{title}</h2>
           <button className="icon-btn" onClick={handleClose} aria-label={t('common.close')}>
             <Icon name="close" size={18} />
           </button>
@@ -400,6 +400,48 @@ export const DescribedButton = React.forwardRef(function DescribedButton(
     </>
   )
 })
+
+/**
+ * キーボード利用者がヘッダーや計器盤を 1 回の Tab + Enter で飛び越えて
+ * メイン領域へ移動するためのスキップリンク（WCAG 2.2 SC 2.4.1 / G1）。
+ * @param {{href?: string, label?: string, className?: string}} props
+ */
+export function SkipLink({ href = '#main-content', label, className = '' }) {
+  const { t } = useI18n()
+  const text = label ?? t('app.skipToMain')
+  const handleClick = (e) => {
+    if (typeof document === 'undefined' || !href.startsWith('#')) return
+    const target = document.getElementById(href.slice(1))
+    if (target && typeof target.focus === 'function') {
+      e.preventDefault()
+      target.focus()
+    }
+  }
+  return (
+    <a href={href} className={`skip-link${className ? ` ${className}` : ''}`} onClick={handleClick}>
+      {text}
+    </a>
+  )
+}
+
+/**
+ * 常時マウントされた ARIA ライブリージョン（WCAG 2.2 SC 4.1.3 / ARIA19, ARIA22）。
+ * トースト等を都度マウントすると VoiceOver / NVDA が初回読み上げを落とすため、
+ * polite / assertive の両コンテナを殻のルートに常駐させる。
+ * @param {{polite?: string, assertive?: string}} props
+ */
+export function LiveAnnouncer({ polite = '', assertive = '' }) {
+  return (
+    <>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {polite}
+      </div>
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">
+        {assertive}
+      </div>
+    </>
+  )
+}
 
 /**
  * バイト数・相対時刻・日時は `lib/format.js`（Intl 言語連動・SPEC §6）に移した。
