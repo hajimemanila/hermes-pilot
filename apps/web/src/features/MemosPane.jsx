@@ -450,7 +450,7 @@ export function MemosPane({ notify, onOpenChat }) {
               title={t(opt.labelKey)}
               onClick={() => changeView(opt.view)}
             >
-              {opt.glyph}
+              <span aria-hidden="true">{opt.glyph}</span>
             </button>
           ))}
         </div>

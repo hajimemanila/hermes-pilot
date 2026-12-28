@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { FormField, Sheet, Spinner } from '../components/Ui.jsx'
+import { DescribedButton, FormField, Sheet, Spinner } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { useI18n } from '../i18n/index.js'
 import { localizeError } from '../i18n/lang.js'
@@ -75,14 +75,14 @@ export function CaptureSheet({ board, boards, defaultBoard, onClose, onCreated, 
     <Sheet title={t('capture.title')} onClose={onClose}>
       {/* 起票先ボードは増えうる一覧なので縦リスト（Q1=B / Q2=A）。
           既定は選択中の 1 行だけ表示し、タップで同じシート内に全件を縦に開く。 */}
-      <button
+      <DescribedButton
         className="pick-item board-now"
         onClick={() => {
           haptic('tap')
           setPickOpen((v) => !v)
         }}
         aria-expanded={pickOpen}
-        aria-label={t('capture.boardAria')}
+        description={t('capture.boardAria')}
       >
         <span aria-hidden="true">{(boards ?? []).find((b) => b.slug === targetBoard)?.icon ?? '🗂'}</span>
         <span className="pick-main">
@@ -91,8 +91,8 @@ export function CaptureSheet({ board, boards, defaultBoard, onClose, onCreated, 
           </span>
           <span className="pick-sub">{t('capture.boardPick')}</span>
         </span>
-        <span className="pick-meta">{pickOpen ? '▴' : '▾'}</span>
-      </button>
+        <span className="pick-meta" aria-hidden="true">{pickOpen ? '▴' : '▾'}</span>
+      </DescribedButton>
 
       {pickOpen ? (
         <div className="pick-list" style={{ marginBottom: 8 }}>

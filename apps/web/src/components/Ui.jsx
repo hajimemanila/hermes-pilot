@@ -369,6 +369,39 @@ export function FormField({ label, id, visuallyHiddenLabel = false, className = 
 }
 
 /**
+ * 可視ラベルをアクセシブルネーム（WCAG 2.2 SC 2.5.3 / G211）のまま保ちつつ、
+ * 補足説明を `aria-describedby` + `.sr-only`（ARIA1）で紐づける共通ボタン。
+ * `description` が空のときは余計な要素を出さず通常の `<button>` として振る舞う。
+ * @param {{
+ *   description?: string|null,
+ *   'aria-describedby'?: string,
+ *   type?: 'button'|'submit'|'reset',
+ *   children?: React.ReactNode,
+ * } & React.ButtonHTMLAttributes<HTMLButtonElement>} props
+ */
+export const DescribedButton = React.forwardRef(function DescribedButton(
+  { description, 'aria-describedby': describedBy, type = 'button', children, ...rest },
+  ref,
+) {
+  const autoId = useId()
+  const descId = description ? autoId : undefined
+  const mergedDescribedBy = [describedBy, descId].filter(Boolean).join(' ') || undefined
+
+  return (
+    <>
+      <button ref={ref} type={type} aria-describedby={mergedDescribedBy} {...rest}>
+        {children}
+      </button>
+      {description ? (
+        <span id={descId} className="sr-only">
+          {description}
+        </span>
+      ) : null}
+    </>
+  )
+})
+
+/**
  * バイト数・相対時刻・日時は `lib/format.js`（Intl 言語連動・SPEC §6）に移した。
  * 既存の import 元（20 箇所以上）を壊さないよう、ここから再エクスポートする。
  */

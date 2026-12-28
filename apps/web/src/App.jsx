@@ -14,7 +14,7 @@ import { SearchSheet } from './features/SearchSheet.jsx'
 import { UsageSheet } from './features/UsageSheet.jsx'
 import { LiveSheet } from './features/LiveSheet.jsx'
 import { MemosPane } from './features/MemosPane.jsx'
-import { FormField, Icon, Loader } from './components/Ui.jsx'
+import { DescribedButton, FormField, Icon, Loader } from './components/Ui.jsx'
 import { FxLayer } from './components/FxLayer.jsx'
 import { haptic } from './lib/haptic.js'
 import { celebrate, getActiveVibe, initVibe } from './lib/vibe.js'
@@ -827,13 +827,13 @@ export function App() {
         数字は 0 のとき出さない（0 のピルは「何かある」と誤読させる）。
       */}
       <div className="telemetry" role="status" aria-live="polite">
-        <button
+        <DescribedButton
           className={`t-pill gw ${gw}`}
           onClick={() => {
             haptic('tap')
             resyncAll()
           }}
-          aria-label={gw === 'ok' ? t('app.gwOkAria') : t('app.gwDownAria')}
+          description={gw === 'ok' ? t('app.gwOkAria') : t('app.gwDownAria')}
           title={gw === 'ok' ? t('app.connected') : t('app.bridgeOffline')}
         >
           {gw === 'ok' ? (
@@ -846,26 +846,33 @@ export function App() {
               {t('status.gw')} · {gw === 'offline' ? t('status.offline') : t('app.gwError')}
             </span>
           )}
-        </button>
+        </DescribedButton>
 
         {waitingTotal > 0 ? (
-          <button className="t-pill warn pill-warn-pulse" onClick={jumpToWaiting} aria-label={t('app.jumpWaitingAria', { n: waitingTotal })}>
-            🔔 {t('status.reviewWaiting', { n: waitingTotal })}
-          </button>
+          <DescribedButton
+            className="t-pill warn pill-warn-pulse"
+            onClick={jumpToWaiting}
+            description={t('app.jumpWaitingAria', { n: waitingTotal })}
+          >
+            <i aria-hidden="true" style={{ fontStyle: 'normal' }}>🔔</i>
+            {t('status.reviewWaiting', { n: waitingTotal })}
+          </DescribedButton>
         ) : null}
 
         {running > 0 ? (
-          <button
+          <DescribedButton
             className="t-pill run"
             onClick={() => {
               haptic('tap')
               setLiveOpen(true)
             }}
-            aria-label={t('app.jumpRunningAria', { n: running })}
+            description={t('app.jumpRunningAria', { n: running })}
           >
-            <i className="t-dot live" aria-hidden="true" />⚡ {t('status.running', { n: running })}
+            <i className="t-dot live" aria-hidden="true" />
+            <i aria-hidden="true" style={{ fontStyle: 'normal' }}>⚡</i>
+            {t('status.running', { n: running })}
             {lastTool ? <span className="t-tool"> · {lastTool}</span> : null}
-          </button>
+          </DescribedButton>
         ) : null}
 
         {cachePct !== null ? (
@@ -1014,17 +1021,17 @@ export function App() {
                 ? t(item.id === 'review' ? 'app.navReflecting' : 'app.navRunning', { label })
                 : undefined
           return (
-            <button
+            <DescribedButton
               key={item.id}
               className={`nav-item${tab === item.id ? ' on' : ''}`}
               aria-current={tab === item.id ? 'page' : undefined}
-              aria-label={aria}
+              description={aria}
               onClick={() => {
                 if (tab !== item.id) haptic('tap')
                 setTab(item.id)
               }}
             >
-              <span className="nav-icon">
+              <span className="nav-icon" aria-hidden="true">
                 <Icon name={item.icon} />
                 {badge ? (
                   <span className="nav-badge" aria-hidden="true">
@@ -1034,7 +1041,7 @@ export function App() {
                 {dot ? <span className={`nav-dot ${dot}`} aria-hidden="true" /> : null}
               </span>
               <span>{label}</span>
-            </button>
+            </DescribedButton>
           )
         })}
       </nav>
