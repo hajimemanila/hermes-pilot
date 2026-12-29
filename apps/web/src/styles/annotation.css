@@ -39,6 +39,7 @@
 }
 /* 画像は「使える領域」いっぱいに contain（layout() はこの要素の clientWidth/Height を見る） */
 .ak-anno-stage {
+  position: relative;
   flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
   min-height: 0; width: 100%;
 }
@@ -114,6 +115,63 @@
   touch-action: none;            /* スクロール・ズームを止めて描画に専念させる */
   border-radius: 8px; background: #000;
   box-shadow: 0 10px 30px -18px rgba(0,0,0,.9);
+}
+.ak-anno-canvas:focus-visible {
+  outline: var(--focus-ring-width, 2px) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset, 2px);
+}
+.ak-anno-overlay {
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
+}
+.ak-anno-preview-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.ak-anno-reticle {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 2px rgba(5, 19, 25, 0.85), 0 0 0 4px var(--focus-ring);
+}
+.ak-anno-reticle::before,
+.ak-anno-reticle::after {
+  content: '';
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 2px rgba(5, 19, 25, 0.9);
+}
+.ak-anno-reticle::before {
+  left: 50%;
+  top: -7px;
+  bottom: -7px;
+  width: 2px;
+  transform: translateX(-50%);
+}
+.ak-anno-reticle::after {
+  top: 50%;
+  left: -7px;
+  right: -7px;
+  height: 2px;
+  transform: translateY(-50%);
+}
+.ak-anno-anchor {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #e11d48;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 2px rgba(5, 19, 25, 0.85);
 }
 .ak-anno-error { margin: 0 2px; }
 .ak-anno-tools {
