@@ -63,6 +63,9 @@
   --focus-ring: #5eead4;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+  --target-min: 24px;
+  --target-touch: 44px;
+  --target-gap: 8px;
   color-scheme: dark;
   --nav-h: 58px;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -132,6 +135,9 @@ html[data-theme='light'] {
   --focus-ring: #0b6e66;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+  --target-min: 24px;
+  --target-touch: 44px;
+  --target-gap: 8px;
   color-scheme: light;
 }
 

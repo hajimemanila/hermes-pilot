@@ -11,33 +11,46 @@
 
 .ap-story-bars {
   position: absolute;
-  top: 8px;
+  top: 4px;
   left: 10px;
   right: 10px;
   z-index: 4;
   display: flex;
-  gap: 5px;
+  gap: var(--target-gap);
 }
 
 .ap-story-seg {
+  position: relative;
   flex: 1 1 0;
-  height: 4px;
-  min-height: 4px;
+  min-width: var(--target-min);
+  height: var(--target-min);
+  min-height: var(--target-min);
   padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.35);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  background: transparent;
+  display: flex;
+  align-items: center;
   cursor: pointer;
 }
 
-.ap-story-seg.active {
+.ap-story-seg::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.ap-story-seg.active::after {
   background: var(--accent);
 }
 
 .ap-peek-badge {
   position: absolute;
-  top: 20px;
+  top: 28px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;

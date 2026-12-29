@@ -113,18 +113,22 @@
   border: 1px solid var(--line-strong); border-radius: 9px; padding: 8px 10px; font-size: 13px; font: inherit;
 }
 .ak-note:focus, .ak-global:focus { border-color: var(--accent); }
-.ak-actions { display: flex; flex-direction: column; gap: 6px; }
+.ak-actions { display: flex; flex-direction: column; gap: var(--target-gap); }
 .ak-actions .btn.primary { width: 100%; padding: 14px; font-size: 15px; border-radius: 12px; }
 .ak-actions .ak-link {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: var(--target-min); min-height: var(--target-min);
   text-align: center; font-size: 12px; color: var(--muted); text-decoration: underline;
-  padding: 4px; background: none; border: 0;
+  padding: 4px 8px; background: none; border: 0;
 }
 /* ドロワー先頭の「シート全体を開く」。設問が増えてもスクロールで隠れない位置に固定する。 */
-.ak-sheetlink { display: flex; justify-content: flex-end; margin: -2px 0 8px; }
+.ak-sheetlink { display: flex; justify-content: flex-end; margin: 0 0 var(--target-gap); }
 .ak-sheetlink .ak-link {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: var(--target-min); min-height: var(--target-min);
   font-size: 12px; color: var(--accent); text-decoration: none;
   border: 1px solid var(--accent); border-radius: 999px;
-  padding: 3px 10px; background: var(--rec-bg);
+  padding: 4px 10px; background: var(--rec-bg);
 }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
 .ak-hint { font-size: 11px; color: var(--muted); line-height: 1.6; }
