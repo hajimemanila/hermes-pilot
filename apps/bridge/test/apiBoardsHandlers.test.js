@@ -212,3 +212,142 @@ test('handleBoards の更新系と handleReview の各エンドポイントが�
   assert.equal((await run(h.api.handleReview, 'POST', '/api/review/annotation/new', {})).status, 201)
   assert.equal(h.nudges, 9)
 })
+
+test('GET /api/boards/:slug/tasks は boardWorkdir と forTasks を使い kanban.boards() を呼ばない', async () => {
+  let boardsCalls = 0
+  let workdirCalls = 0
+  let forTasksCalls = 0
+  let entryForCalls = 0
+  let forTaskCalls = 0
+
+  const ctx = {
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: () => {} },
+    kanban: {
+      boards: () => {
+        boardsCalls += 1
+        throw new Error('kanban.boards() must not be called when boardWorkdir exists')
+      },
+      boardWorkdir: (slug) => {
+        workdirCalls += 1
+        assert.equal(slug, 'mobile')
+        return '/tmp/mobile-repo'
+      },
+      tasks: () => [
+        { id: 't_1', status: 'done', title: 'Matched task' },
+        { id: 't_2', status: 'done', title: 'Plain task' },
+      ],
+      statusCounts: () => ({ counts: { done: 2, archived: 3 }, archivedCount: 3 }),
+    },
+    discord: {
+      forAnchor: (anchor) => (anchor ? { url: `https://discord.example/${anchor.message_id}` } : null),
+    },
+    gitinfo: {
+      entryFor: () => {
+        entryForCalls += 1
+        return null
+      },
+      forTask: async () => {
+        forTaskCalls += 1
+        return null
+      },
+      forTasks: async (tasks, opts) => {
+        forTasksCalls += 1
+        assert.equal(tasks.length, 2)
+        assert.equal(opts.board, 'mobile')
+        assert.equal(opts.boardWorkdir, '/tmp/mobile-repo')
+        return new Map([
+          [
+            't_1',
+            {
+              git: { repo: '/tmp/mobile-repo', branch: 'main', head: 'abc1234', dirty: false, changedCount: 0, subject: 'feat: one' },
+              anchor: { message_id: 'm42' },
+            },
+          ],
+          ['t_2', { git: null, anchor: null }],
+        ])
+      },
+    },
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async () => ({}),
+    langOf,
+    writeAllowed: () => true,
+    BULK_ARCHIVE_MAX: 50,
+    TASK_ID_RE: /^t_[0-9a-z]+$/i,
+    sendOutcome: (res, out) => sendJson(res, 200, out),
+    getPilotProfile: () => 'mobile',
+    ensureWatchersFresh: async () => {},
+    nudgeWatchers: () => {},
+  }
+
+  const api = createBoardsApi(ctx)
+  const url = new URL('http://127.0.0.1/api/boards/mobile/tasks?limit=60')
+  const res = mockRes()
+  await api.handleBoards({ method: 'GET', headers: {} }, res, url, ['api', 'boards', 'mobile', 'tasks'])
+
+  assert.equal(res.status, 200)
+  assert.equal(boardsCalls, 0)
+  assert.equal(workdirCalls, 1)
+  assert.equal(forTasksCalls, 1)
+  assert.equal(entryForCalls, 0)
+  assert.equal(forTaskCalls, 0)
+
+  const body = res.json()
+  assert.equal(body.archivedCount, 3)
+  assert.equal(body.tasks.length, 2)
+  assert.equal(body.tasks[0].git.head, 'abc1234')
+  assert.equal(body.tasks[0].discord.url, 'https://discord.example/m42')
+  assert.equal('git' in body.tasks[1], false)
+  assert.equal('discord' in body.tasks[1], false)
+})
+
+test('GET /api/boards/:slug/tasks は boardWorkdir / forTasks が無いモックへフォールバックする', async () => {
+  const ctx = {
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: () => {} },
+    kanban: {
+      boards: () => [{ slug: 'mobile', workdir: '/tmp/fallback-repo' }],
+      tasks: () => [{ id: 't_1', status: 'done', title: 'Fallback task' }],
+      statusCounts: () => ({ counts: { done: 1 }, archivedCount: 0 }),
+    },
+    discord: {
+      forAnchor: (a) => (a ? { id: a.message_id } : null),
+    },
+    gitinfo: {
+      entryFor: (id) => (id === 't_1' ? { anchor: { message_id: 'm9' } } : null),
+      forTask: async (_id, opts) => ({
+        repo: opts.boardWorkdir,
+        branch: 'main',
+        head: 'def5678',
+        dirty: false,
+        changedCount: 0,
+        subject: 'fallback',
+      }),
+    },
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async () => ({}),
+    langOf,
+    writeAllowed: () => true,
+    BULK_ARCHIVE_MAX: 50,
+    TASK_ID_RE: /^t_[0-9a-z]+$/i,
+    sendOutcome: (res, out) => sendJson(res, 200, out),
+    getPilotProfile: () => 'mobile',
+    ensureWatchersFresh: async () => {},
+    nudgeWatchers: () => {},
+  }
+
+  const api = createBoardsApi(ctx)
+  const url = new URL('http://127.0.0.1/api/boards/mobile/tasks?limit=60')
+  const res = mockRes()
+  await api.handleBoards({ method: 'GET', headers: {} }, res, url, ['api', 'boards', 'mobile', 'tasks'])
+
+  assert.equal(res.status, 200)
+  const body = res.json()
+  assert.equal(body.tasks[0].git.repo, '/tmp/fallback-repo')
+  assert.equal(body.tasks[0].git.head, 'def5678')
+  assert.equal(body.tasks[0].discord.id, 'm9')
+})
