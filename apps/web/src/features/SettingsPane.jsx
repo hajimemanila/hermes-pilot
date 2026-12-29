@@ -5,6 +5,7 @@ import { diagnosePwa } from '../lib/pwaDiagnose.js'
 import { FormField, RefreshButton, Sheet, Spinner, fmtBytes, fmtDateTime, relTime } from '../components/Ui.jsx'
 import { haptic, isHapticEnabled, setHapticEnabled } from '../lib/haptic.js'
 import { getActiveVibe, onVibeChange } from '../lib/vibe.js'
+import { getActiveMotion, onMotionChange, setMotion } from '../lib/motion.js'
 import { isSoundEnabled, playSound, setSoundEnabled } from '../lib/soundFx.js'
 import { switchThemeWithTransition, switchVibeWithTransition } from '../lib/modeTransition.js'
 import { foldAudit } from '../lib/auditFold.js'
@@ -436,10 +437,13 @@ export function SettingsPane({ overview, notify, refresh }) {
   const [hapticOn, setHapticOn] = useState(() => isHapticEnabled())
   // Vibe Mode と効果音（SPEC-PILOT-V5 §3.1 / D24）。切替はその場で `<html data-vibe>` に効く
   const [vibeMode, setVibeMode] = useState(() => getActiveVibe())
+  const [motionMode, setMotionMode] = useState(() => getActiveMotion())
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled())
   // 帯の表示トグル（SPEC-PILOT-V7 §3.4 / V7-4）。既定は全 ON、切替は保存＋即時反映
   const [bars, setBars] = useState(() => readSnippetBars())
   useEffect(() => onVibeChange(setVibeMode), [])
+  useEffect(() => onMotionChange(setMotionMode), [])
+  const motionReduced = motionMode === 'reduced'
 
   // リポジトリ（自動スキャン先・追加・非表示）。SPEC §5.1
   const [repoList, setRepoList] = useState([])
@@ -659,6 +663,28 @@ export function SettingsPane({ overview, notify, refresh }) {
         <p className="row-sub" style={{ marginBottom: 8, lineHeight: 1.6 }}>
           {t('settings.vibeHint')}
         </p>
+
+        <div className="kv" style={{ alignItems: 'center', marginBottom: 8 }}>
+          <span>
+            {t('settings.reduceMotion')}
+            <span className="row-sub" style={{ display: 'block', lineHeight: 1.5, marginTop: 2 }}>
+              {t('settings.reduceMotionHint')}
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={motionReduced}
+            aria-label={t('settings.reduceMotion')}
+            className={`hm-switch${motionReduced ? ' on' : ''}`}
+            onClick={() => {
+              haptic('tap')
+              setMotion(motionReduced ? 'full' : 'reduced')
+            }}
+          >
+            <span className="hm-switch-knob" />
+          </button>
+        </div>
 
         <div className="kv" style={{ alignItems: 'center' }}>
           <span>{t('settings.haptics')}</span>

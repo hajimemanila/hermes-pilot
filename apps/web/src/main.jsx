@@ -3,14 +3,16 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App.jsx'
 import { I18nProvider } from './i18n/index.js'
 import { initTheme } from './lib/theme.js'
+import { initMotion } from './lib/motion.js'
 import { installViewportVars } from './lib/viewport.js'
 import './styles.css'
 // コヒーレンス・スイープのシート（SPEC-COHERENCE §3.6）は肥大化した styles.css に足さず別ファイルへ
 import './styles/coherence.css'
 import { HM_STORAGE } from './contracts/storage.js'
 
-// 最初の描画より前にテーマを当てる（React の effect を待つと Dark が一瞬見える）
+// 最初の描画より前にテーマ・モーション設定を当てる（React の effect を待つと一瞬ずれる）
 initTheme()
+initMotion()
 // ソフトキーボードの高さを `--kb-inset` に入れる（fixed の下端要素がキーボードの裏に隠れるのを防ぐ）
 installViewportVars()
 

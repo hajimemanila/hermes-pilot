@@ -718,6 +718,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   .ap-radar-eye-lid,
   .ap-radar-ping,
   .ap-radar-you-pulse,
+  .ap-radar-nudge-pin,
   .ap-timelapse-layer-after-fade.playing {
     animation: none !important;
   }
@@ -725,4 +726,19 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   .ap-radar-iris-arc {
     transition: none;
   }
+}
+
+html[data-motion='reduced'] .ap-radar-sweep,
+html[data-motion='reduced'] .ap-radar-pulse-line,
+html[data-motion='reduced'] .ap-radar-eye-lid,
+html[data-motion='reduced'] .ap-radar-ping,
+html[data-motion='reduced'] .ap-radar-you-pulse,
+html[data-motion='reduced'] .ap-radar-nudge-pin,
+html[data-motion='reduced'] .ap-timelapse-layer-after-fade.playing {
+  animation: none !important;
+}
+
+html[data-motion='reduced'] .ap-radar-pupil-track,
+html[data-motion='reduced'] .ap-radar-iris-arc {
+  transition: none;
 }

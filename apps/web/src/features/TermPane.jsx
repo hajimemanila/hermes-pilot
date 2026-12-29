@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css'
 import { api, openSocket } from '../api.js'
 import { Icon, Sheet } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
+import { isMotionReduced, onMotionChange } from '../lib/motion.js'
 import { isSnippetImmediateKey } from '../lib/holdConfirm.js'
 import { readSnippetBars, subscribeSnippetBars } from '../lib/snippetBars.js'
 import { termKeyBytes } from '../lib/termKey.js'
@@ -83,7 +84,7 @@ export function TermPane({ notify, active = true }) {
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
       fontSize: 13,
       lineHeight: 1.25,
-      cursorBlink: true,
+      cursorBlink: !isMotionReduced(),
       theme: {
         background: '#07171b',
         foreground: '#dff3ef',
@@ -238,6 +239,9 @@ export function TermPane({ notify, active = true }) {
     }
     const onOnline = () => reconnectNow(true)
     const offWake = onHmEvent(HM_EVENTS.WAKE_SYNC, reconnectNow)
+    const offMotion = onMotionChange((mode) => {
+      term.options.cursorBlink = mode !== 'reduced'
+    })
     window.addEventListener('resize', onResize)
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('pageshow', onVisible)
@@ -251,6 +255,7 @@ export function TermPane({ notify, active = true }) {
       disposed = true
       connectRef.current = null
       offWake()
+      offMotion()
       clearTimeout(focusTimer)
       clearTimeout(reconnectTimer.current)
       clearTimeout(handshakeTimer)

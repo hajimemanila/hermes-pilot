@@ -1,0 +1,198 @@
+/*
+ * Global vibe-independent motion suppression & static visual cues
+ * (WCAG 2.2 SC 2.2.2 Pause, Stop, Hide & SC 2.3.3 Animation from Interactions).
+ *
+ * Loaded last in styles.css so both `@media (prefers-reduced-motion: reduce)`
+ * and user-activated `html[data-motion='reduced']` halt every infinite loop
+ * regardless of `data-vibe` (`dopamine` or `serotonin`) while keeping finite
+ * focus indicator transitions intact.
+ */
+
+/* Header pause button active state */
+.motion-toggle-btn[aria-pressed='true'] {
+  color: var(--accent-2);
+}
+
+.motion-toggle-btn[aria-pressed='true']::before {
+  border: 1px solid var(--accent);
+  background: var(--rec-bg, var(--surface-2));
+}
+
+/* User-paused motion (`html[data-motion='reduced']`) — vibe-independent */
+html[data-motion='reduced'] .pill-warn-pulse,
+html[data-motion='reduced'] .live-dot,
+html[data-motion='reduced'] .t-dot.live,
+html[data-motion='reduced'] .t-pill.gw .t-dot.ok,
+html[data-motion='reduced'] .working-dot,
+html[data-motion='reduced'] .working-shimmer,
+html[data-motion='reduced'] .hm-spin,
+html[data-motion='reduced'] .tool-spin,
+html[data-motion='reduced'] .ap-live-dot,
+html[data-motion='reduced'] .ap-lens-live-dot,
+html[data-motion='reduced'] .ap-radar-sweep,
+html[data-motion='reduced'] .ap-radar-pulse-line,
+html[data-motion='reduced'] .ap-radar-eye-lid,
+html[data-motion='reduced'] .ap-radar-ping,
+html[data-motion='reduced'] .ap-radar-you-pulse,
+html[data-motion='reduced'] .ap-radar-nudge-pin,
+html[data-motion='reduced'] .ap-timelapse-layer-after-fade.playing,
+html[data-motion='reduced'] .fx-particle,
+html[data-motion='reduced'] .fx-combo-pill,
+html[data-motion='reduced'] .fx-allclear-card,
+html[data-motion='reduced'] .fx-scan-sweep,
+html[data-motion='reduced'] .pane-host:not(.is-hidden),
+html[data-motion='reduced'] .vibe-chip.on,
+html[data-motion='reduced'] details.history-row[open] > .history-body,
+html[data-motion='reduced'] .btn.fast-track,
+html[data-motion='reduced'] .thinking-card,
+html[data-motion='reduced'] .thinking-card::before,
+html[data-motion='reduced'] .thinking-card::after,
+html[data-motion='reduced'] .chat-live-card.running,
+html[data-motion='reduced'] .chat-live-card.running::before,
+html[data-motion='reduced'] .chat-live-card.running::after,
+html[data-motion='reduced'] .job-bar:not(.failed):not(.stalled):not(.queued):not(.review),
+html[data-motion='reduced'] .job-bar:not(.failed):not(.stalled):not(.queued):not(.review)::before,
+html[data-motion='reduced'] .job-bar:not(.failed):not(.stalled):not(.queued):not(.review)::after,
+html[data-motion='reduced'] .ap-studio-card,
+html[data-motion='reduced'] .ap-studio-card::before,
+html[data-motion='reduced'] .ap-studio-card::after,
+html[data-motion='reduced'] .ap-card-front::after,
+html[data-motion='reduced'] .ap-starter-hero::after,
+html[data-motion='reduced'] .ap-recipe-card::after,
+html[data-motion='reduced'] .ap-complete-card::after,
+html[data-motion='reduced'] .vibe-settle-flash,
+html[data-motion='reduced'] .fx-sakuga-pop,
+html[data-motion='reduced'] .fx-sakuga-lite,
+html[data-motion='reduced'] .topbar,
+html[data-motion='reduced'] .brand b,
+html[data-motion='reduced'] .conn.ok,
+html[data-motion='reduced'] .nav-dot.running,
+html[data-motion='reduced'] .nav-dot.done,
+html[data-motion='reduced'] .row-dot.running,
+html[data-motion='reduced'] .row-dot.done,
+html[data-motion='reduced'] .nav-badge,
+html[data-motion='reduced'] .drawer-btn-badge,
+html[data-motion='reduced'] .composer:focus-within::before,
+html[data-motion='reduced'] .composer .send:not(.stop):not(:disabled),
+html[data-motion='reduced'] .chat-jump-bottom.active,
+html[data-motion='reduced'] .ak-allclear::after,
+html[data-motion='reduced'] .ak-empty-card::after {
+  animation: none !important;
+}
+
+/* Static visual cues when user pauses motion */
+html[data-motion='reduced'] .pill-warn-pulse {
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.7);
+  opacity: 1;
+}
+
+html[data-motion='reduced'] .live-dot,
+html[data-motion='reduced'] .t-dot.live,
+html[data-motion='reduced'] .ap-live-dot,
+html[data-motion='reduced'] .ap-lens-live-dot {
+  opacity: 1;
+}
+
+html[data-motion='reduced'] .working-dot {
+  box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.35);
+}
+
+html[data-motion='reduced'] .working-shimmer {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: var(--accent-2);
+  color: var(--accent-2);
+}
+
+html[data-motion='reduced'] .fx-layer {
+  display: none;
+}
+
+/* OS `prefers-reduced-motion: reduce` — vibe-independent */
+@media (prefers-reduced-motion: reduce) {
+  .pill-warn-pulse,
+  .live-dot,
+  .t-dot.live,
+  .t-pill.gw .t-dot.ok,
+  .working-dot,
+  .working-shimmer,
+  .hm-spin,
+  .tool-spin,
+  .ap-live-dot,
+  .ap-lens-live-dot,
+  .ap-radar-sweep,
+  .ap-radar-pulse-line,
+  .ap-radar-eye-lid,
+  .ap-radar-ping,
+  .ap-radar-you-pulse,
+  .ap-radar-nudge-pin,
+  .ap-timelapse-layer-after-fade.playing,
+  .fx-particle,
+  .fx-combo-pill,
+  .fx-allclear-card,
+  .fx-scan-sweep,
+  .pane-host:not(.is-hidden),
+  .vibe-chip.on,
+  details.history-row[open] > .history-body,
+  .btn.fast-track,
+  .thinking-card,
+  .thinking-card::before,
+  .thinking-card::after,
+  .chat-live-card.running,
+  .chat-live-card.running::before,
+  .chat-live-card.running::after,
+  .job-bar:not(.failed):not(.stalled):not(.queued):not(.review),
+  .job-bar:not(.failed):not(.stalled):not(.queued):not(.review)::before,
+  .job-bar:not(.failed):not(.stalled):not(.queued):not(.review)::after,
+  .ap-studio-card,
+  .ap-studio-card::before,
+  .ap-studio-card::after,
+  .ap-card-front::after,
+  .ap-starter-hero::after,
+  .ap-recipe-card::after,
+  .ap-complete-card::after,
+  .vibe-settle-flash,
+  .fx-sakuga-pop,
+  .fx-sakuga-lite,
+  .topbar,
+  .brand b,
+  .conn.ok,
+  .nav-dot.running,
+  .nav-dot.done,
+  .row-dot.running,
+  .row-dot.done,
+  .nav-badge,
+  .drawer-btn-badge,
+  .composer:focus-within::before,
+  .composer .send:not(.stop):not(:disabled),
+  .chat-jump-bottom.active,
+  .ak-allclear::after,
+  .ak-empty-card::after {
+    animation: none !important;
+  }
+
+  .pill-warn-pulse {
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.7);
+    opacity: 1;
+  }
+
+  .live-dot,
+  .t-dot.live,
+  .ap-live-dot,
+  .ap-lens-live-dot {
+    opacity: 1;
+  }
+
+  .working-dot {
+    box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.35);
+  }
+
+  .working-shimmer {
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    -webkit-text-fill-color: var(--accent-2);
+    color: var(--accent-2);
+  }
+}

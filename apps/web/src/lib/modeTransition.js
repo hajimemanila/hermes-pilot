@@ -1,5 +1,6 @@
 import { playSound } from './soundFx.js'
 import { getResolvedTheme } from './theme.js'
+import { isMotionReduced } from './motion.js'
 import { celebrate, getActiveVibe, prefersReducedMotion, setVibe } from './vibe.js'
 
 let activeShellAnim = null
@@ -69,7 +70,7 @@ function animateShell(keyframes, options, doc = globalThis.document) {
  */
 export function switchVibeWithTransition(nextMode, event) {
   const prev = getActiveVibe()
-  if (prev === nextMode || prefersReducedMotion() || typeof document === 'undefined') {
+  if (prev === nextMode || isMotionReduced() || prefersReducedMotion() || typeof document === 'undefined') {
     return setVibe(nextMode)
   }
 
@@ -137,7 +138,7 @@ export function switchVibeWithTransition(nextMode, event) {
 export function switchThemeWithTransition(pref, applyFn, event) {
   if (typeof applyFn !== 'function') return
   const prevResolved = getResolvedTheme()
-  if (prefersReducedMotion() || typeof document === 'undefined') {
+  if (isMotionReduced() || prefersReducedMotion() || typeof document === 'undefined') {
     applyFn(pref)
     return
   }
@@ -203,7 +204,7 @@ function routeLensFocus(doc = globalThis.document) {
  */
 export function switchLensWithTransition(nextLens, prevLens, applyFn, event) {
   if (typeof applyFn !== 'function' || nextLens === prevLens) return prevLens
-  if (getActiveVibe() !== 'dopamine' || prefersReducedMotion() || typeof document === 'undefined') {
+  if (getActiveVibe() !== 'dopamine' || isMotionReduced() || prefersReducedMotion() || typeof document === 'undefined') {
     applyFn(nextLens)
     routeLensFocus()
     return nextLens
