@@ -29,3 +29,4 @@
 @import './styles/spec-launchpad.css'; /* 582 lines — 44px tap targets, architect bar, SPEC selector, MD preview */
 @import './styles/memos.css'; /* 663 lines — new-SPEC banner, memos view */
 @import './styles/autopilot.css'; /* Autopilot swipe deck + action bar */
+@import './styles/motion.css'; /* Global reduced-motion & pause-control overrides */

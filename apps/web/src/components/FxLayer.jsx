@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { COMBO_WINDOW_MS, FX_EVENT, REDUCED_MOTION_QUERY, getActiveVibe, onVibeChange } from '../lib/vibe.js'
+import { isMotionReduced, onMotionChange } from '../lib/motion.js'
 import { haptic } from '../lib/haptic.js'
 import { useI18n } from '../i18n/index.js'
 
@@ -57,6 +58,7 @@ const SFX_KEY_BY_KIND = {
 }
 
 function isReducedMotion() {
+  if (isMotionReduced()) return true
   try {
     return Boolean(globalThis.window?.matchMedia?.(REDUCED_MOTION_QUERY)?.matches)
   } catch {
@@ -410,6 +412,19 @@ export function FxLayer() {
   }
 
   useEffect(() => onVibeChange(setVibeState), [])
+  useEffect(
+    () =>
+      onMotionChange((mode) => {
+        if (mode === 'reduced') {
+          stopCanvasLoop()
+          setBursts([])
+          setCombo(null)
+          setFlash(null)
+          setScanSweep(null)
+        }
+      }),
+    [],
+  )
 
   useEffect(() => {
     const onBurst = (e) => {

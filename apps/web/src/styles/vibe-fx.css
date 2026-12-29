@@ -762,3 +762,26 @@ html[data-vibe='dopamine'] .vibe-chip.on {
   }
 }
 
+html[data-motion='reduced'] .btn:not(:disabled):active,
+html[data-motion='reduced'] .btn.fast-track:not(:disabled):active,
+html[data-motion='reduced'] .chip:not(:disabled):active,
+html[data-motion='reduced'] .hm-switch:not(:disabled):active,
+html[data-motion='reduced'] .report-card-btn:not(:disabled):active,
+html[data-motion='reduced'] .composer .plus:not(:disabled):active,
+html[data-motion='reduced'] .composer .send:not(:disabled):active,
+html[data-motion='reduced'] .chat-report-btn:not(:disabled):active,
+html[data-motion='reduced'] .pill-btn:not(:disabled):active,
+html[data-motion='reduced'] .ak-btn:not(:disabled):active,
+html[data-motion='reduced'] .ak-empty-btn:not(:disabled):active,
+html[data-motion='reduced'] .ak-thumb-btn:not(:disabled):active,
+html[data-motion='reduced'] .ak-anno-preview-btn:not(:disabled):active,
+html[data-motion='reduced'] .icon-btn:not(:disabled):active,
+html[data-motion='reduced'] .prof-chip:not(:disabled):active,
+html[data-motion='reduced'] .snippet-chip:not(:disabled):active,
+html[data-motion='reduced'] .settings-nav-chip:not(:disabled):active,
+html[data-motion='reduced'] .pick-item:not(:disabled):active,
+html[data-motion='reduced'] button.t-pill:not(:disabled):active,
+html[data-motion='reduced'] .nav-item:not(:disabled):active {
+  transform: none;
+}
+

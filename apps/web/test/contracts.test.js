@@ -22,6 +22,7 @@ import { HM_EVENTS, HM_EVENT_META, emitHmEvent, onHmEvent, requiredKeys } from '
 import { HM_STORAGE } from '../src/contracts/storage.js'
 
 import { FX_EVENT, VIBE_EVENT, VIBE_KEY } from '../src/lib/vibe.js'
+import { MOTION_KEY } from '../src/lib/motion.js'
 import { SNIPPET_BARS_EVENT, SNIPPET_BARS_KEY } from '../src/lib/snippetBars.js'
 import { THEME_KEY } from '../src/lib/theme.js'
 import { HAPTIC_KEY } from '../src/lib/haptic.js'
@@ -340,21 +341,22 @@ test('detail: null のイベントは required を持たず、素通りが維持
   }
 })
 
-test('HM_STORAGE は 24 種で、値がすべて一意な hm. キー', () => {
+test('HM_STORAGE は 25 種で、値がすべて一意な hm. キー', () => {
   const values = Object.values(HM_STORAGE)
-  assert.equal(values.length, 24)
-  assert.equal(new Set(values).size, 24, '同じキーが 2 回定義されている')
+  assert.equal(values.length, 25)
+  assert.equal(new Set(values).size, 25, '同じキーが 2 回定義されている')
   for (const key of values) assert.match(key, /^hm\.[A-Za-z0-9.]+$/)
   assert.ok(Object.isFrozen(HM_STORAGE))
 })
 
-test('HM_STORAGE は既存 21 キーと Coherence / Autopilot 系キーを集約している', () => {
+test('HM_STORAGE は既存 21 キーと Coherence / Autopilot / Motion 系キーを集約している', () => {
   const expected = [
     'hm.board',
     'hm.storedSid',
     'hm.lastStoredSid',
     'hm.lang',
     'hm.vibe',
+    'hm.motion',
     'hm.sound',
     'hm.theme',
     'hm.reviewSeenAt',
@@ -384,6 +386,7 @@ test('既存の定数名は契約モジュールの再エクスポートにな�
   assert.equal(SNIPPET_BARS_EVENT, HM_EVENTS.SNIPPET_BARS)
 
   assert.equal(VIBE_KEY, HM_STORAGE.VIBE)
+  assert.equal(MOTION_KEY, HM_STORAGE.MOTION)
   assert.equal(SNIPPET_BARS_KEY, HM_STORAGE.SNIPPET_BARS)
   assert.equal(THEME_KEY, HM_STORAGE.THEME)
   assert.equal(HAPTIC_KEY, HM_STORAGE.HAPTIC)

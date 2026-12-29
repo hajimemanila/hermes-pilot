@@ -20,6 +20,8 @@ export const HM_STORAGE = Object.freeze({
   LANG: 'hm.lang',
   /** Vibe モード（`dopamine` / `serotonin`）。 */
   VIBE: 'hm.vibe',
+  /** モーション設定（`full` / `reduced`）。 */
+  MOTION: 'hm.motion',
   /** 効果音の ON/OFF。 */
   SOUND: 'hm.sound',
   /** テーマ（`dark` / `light` / `system`）。 */

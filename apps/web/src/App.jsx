@@ -17,6 +17,7 @@ import { MemosPane } from './features/MemosPane.jsx'
 import { DescribedButton, FormField, Icon, LiveAnnouncer, Loader, SkipLink } from './components/Ui.jsx'
 import { FxLayer } from './components/FxLayer.jsx'
 import { haptic } from './lib/haptic.js'
+import { getActiveMotion, initMotion, onMotionChange, toggleMotion } from './lib/motion.js'
 import { celebrate, getActiveVibe, initVibe } from './lib/vibe.js'
 import { useI18n } from './i18n/index.js'
 import { t as tGlobal } from './i18n/lang.js'
@@ -178,7 +179,11 @@ export function App() {
    */
   useEffect(() => {
     initVibe()
+    initMotion()
   }, [])
+  const [motionMode, setMotionMode] = useState(() => getActiveMotion())
+  useEffect(() => onMotionChange(setMotionMode), [])
+  const motionReduced = motionMode === 'reduced'
 
   const [tab, setTab] = useState(
     deepLink?.open === 'inbox' || deepLink?.open === 'tasks' ? 'tasks' : deepLink?.open === 'chat' ? 'chat' : 'tasks',
@@ -821,6 +826,19 @@ export function App() {
         </span>
         <AutopilotLensToggle lens={lens} onChange={switchLens} waitingCount={waitingTotal} runningCount={running} />
         <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <button
+            type="button"
+            className="icon-btn motion-toggle-btn"
+            aria-pressed={motionReduced}
+            aria-label={motionReduced ? t('app.resumeMotion') : t('app.pauseMotion')}
+            title={motionReduced ? t('app.resumeMotion') : t('app.pauseMotion')}
+            onClick={() => {
+              haptic('tap')
+              toggleMotion()
+            }}
+          >
+            <Icon name={motionReduced ? 'play' : 'pause'} size={18} />
+          </button>
           <button className="icon-btn" aria-label={t('app.search')} onClick={() => { haptic('tap'); setSearchOpen(true) }}><Icon name="search" size={18} /></button>
           <span
             className={`conn ${conn === 'ready' ? 'ok' : conn === 'offline' ? 'offline' : 'error'}`}
