@@ -12,13 +12,14 @@
 .hp-root {
   --hp-surface: var(--color-card, #10201f);
   --hp-surface-2: var(--color-popover, #0c1a19);
-  --hp-border: var(--color-border, rgba(255, 255, 255, 0.1));
+  --hp-border: var(--color-border, rgba(255, 255, 255, 0.36));
   --hp-text: var(--color-card-foreground, #e6f2f0);
   --hp-muted: var(--color-muted-foreground, #8aa5a1);
   --hp-primary: var(--color-primary, #14b8a6);
-  --hp-warn: #f59e0b;
-  --hp-bad: #f43f5e;
-  --hp-ok: #22c55e;
+  --hp-on-primary: var(--color-primary-foreground, #04201d);
+  --hp-warn: var(--color-warning, #f59e0b);
+  --hp-bad: var(--color-destructive, #fb7185);
+  --hp-ok: var(--color-success, #34d399);
   --hp-radius: var(--radius, 12px);
 
   display: flex;
@@ -27,6 +28,21 @@
   padding: 20px 24px 40px;
   color: var(--hp-text);
   min-height: 100%;
+}
+
+html[data-theme='light'] .hp-root,
+[data-theme='light'] .hp-root,
+.light .hp-root {
+  --hp-surface: var(--color-card, #ffffff);
+  --hp-surface-2: var(--color-popover, #f4f7f8);
+  --hp-border: var(--color-border, rgba(15, 45, 55, 0.52));
+  --hp-text: var(--color-card-foreground, #0f242a);
+  --hp-muted: var(--color-muted-foreground, #526d75);
+  --hp-primary: var(--color-primary, #0b6e66);
+  --hp-on-primary: var(--color-primary-foreground, #ffffff);
+  --hp-warn: var(--color-warning, #92400e);
+  --hp-bad: var(--color-destructive, #b91c1c);
+  --hp-ok: var(--color-success, #047857);
 }
 
 .hp-root :where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
@@ -104,7 +120,7 @@
 .hp-lang-active,
 .hp-lang-active:hover {
   background: var(--hp-primary);
-  color: #04231f;
+  color: var(--hp-on-primary);
 }
 
 /* --------------------------------------------------------- section jumps */
@@ -442,7 +458,7 @@ a.hp-url {
 .hp-btn-primary {
   background: var(--hp-primary);
   border-color: var(--hp-primary);
-  color: #04201d;
+  color: var(--hp-on-primary);
   font-weight: 600;
 }
 
@@ -653,7 +669,7 @@ a.hp-url {
 .hp-tab-active {
   background: var(--hp-primary);
   border-color: var(--hp-primary);
-  color: #04201d;
+  color: var(--hp-on-primary);
   font-weight: 600;
 }
 

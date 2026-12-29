@@ -23,7 +23,7 @@
   /* --- 派生トークン（Dark） --- */
   --bg-2: var(--bg-elev);
   --surface-2: #123543;
-  --line-strong: rgba(120, 190, 205, 0.34);
+  --line-strong: rgba(120, 190, 205, 0.58);
   --text-dim: #9fb3b0;
   --accent-2: #5eead4;
   --good: #34d399;
@@ -40,7 +40,7 @@
   --danger-bg: rgba(120, 35, 25, 0.35);
   --danger-bg-strong: rgba(80, 25, 20, 0.5);
   --good-bg: rgba(52, 211, 153, 0.14);
-  --good-line: rgba(52, 211, 153, 0.35);
+  --good-line: rgba(52, 211, 153, 0.56);
   --good-fg: #b8f5d8;
   --rec-bg: rgba(45, 212, 191, 0.16);
   --rec-fg: #c9fff8;
@@ -48,7 +48,7 @@
   /* .hold.danger / .ak-error などの破壊的アクセントの枠線。以前は自己参照
      （var(--danger-line)）で値が無効になり、border-color が currentColor
      ＝白文字色に落ちて「白枠のボタン」になっていた（Dark のみ）。 */
-  --danger-line: rgba(248, 113, 113, 0.42);
+  --danger-line: rgba(248, 113, 113, 0.74);
   --dot-done: #3f6b6a;
   /* ナビの点・数字バッジの縁取り。ナビ面の色で塗るので、Light では白が正しい
      （Dark の rgba(6,22,26,.96) 直書きだと Light で黒いリングになる・実測） */
@@ -91,15 +91,15 @@ html[data-theme='light'] {
   --text: #0f242a;
   --muted: #526d75;
   --line: rgba(15, 45, 55, 0.12);
-  --accent: #0d9488;
-  --warn: #d97706;
-  --bad: #dc2626;
+  --accent: #0b6e66;
+  --warn: #92400e;
+  --bad: #b91c1c;
 
   --bg-2: var(--bg-elev);
   --surface-2: #e2ebee;
-  --line-strong: rgba(15, 45, 55, 0.24);
+  --line-strong: rgba(15, 45, 55, 0.54);
   --text-dim: #3f5b63;
-  --accent-2: #0f766e;
+  --accent-2: #095c55;
   --good: #047857;
   --bg-grad-top: #e7eff1;
   --glass: rgba(255, 255, 255, 0.92);
@@ -108,28 +108,28 @@ html[data-theme='light'] {
   --scrim: rgba(238, 243, 245, 0.94);
   --zoom-scrim: rgba(232, 240, 242, 0.96);
   --code-bg: #eef3f5;
-  --on-accent: #04211f;
-  --on-warn: #1d1300;
+  --on-accent: #ffffff;
+  --on-warn: #ffffff;
   --danger-fg: #8c1d12;
   --danger-bg: rgba(220, 38, 38, 0.1);
   --danger-bg-strong: rgba(220, 38, 38, 0.08);
   --good-bg: rgba(5, 150, 105, 0.12);
-  --good-line: rgba(5, 150, 105, 0.32);
+  --good-line: rgba(4, 120, 87, 0.78);
   --good-fg: #065f46;
   --rec-bg: rgba(13, 148, 136, 0.12);
   --rec-fg: #0f5f58;
   --discord: #4752c4;
-  --danger-line: rgba(220, 38, 38, 0.35);
+  --danger-line: rgba(185, 28, 28, 0.64);
   --dot-done: #6d8785;
   --badge-ring: rgba(255, 255, 255, 0.96);
-  --glint: #0f766e;
-  --user-bubble: linear-gradient(180deg, #0d9488, #0f766e);
+  --glint: #095c55;
+  --user-bubble: linear-gradient(180deg, #0b6e66, #095c55);
   --bubble-fg: #ffffff;
   --on-good: #ffffff;
-  --danger-grad: linear-gradient(180deg, #dc2626, #b91c1c);
+  --danger-grad: linear-gradient(180deg, #b91c1c, #991b1b);
   --sheet-scrim: rgba(15, 36, 42, 0.32);
-  --accent-grad: linear-gradient(180deg, #0d9488, #0f766e);
-  --focus-ring: #0f766e;
+  --accent-grad: linear-gradient(180deg, #0b6e66, #095c55);
+  --focus-ring: #0b6e66;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   color-scheme: light;

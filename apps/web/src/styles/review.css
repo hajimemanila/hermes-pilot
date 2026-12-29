@@ -34,7 +34,7 @@
 .ak-group-title { font-size: 11px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; padding: 6px 2px; }
 .ak-row {
   width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px;
   padding: 10px 12px; margin-bottom: 8px; color: var(--text); cursor: pointer;
 }
 .ak-row:active { background: var(--surface-2); }
@@ -59,7 +59,7 @@
 .ak-opts { display: flex; flex-direction: column; gap: 6px; }
 .ak-opt {
   display: flex; flex-direction: column; gap: 3px; text-align: left; min-width: 0;
-  background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: 10px;
   padding: 9px 11px; color: var(--text); cursor: pointer;
 }
 .ak-opt.on {
@@ -110,7 +110,7 @@
 }
 .ak-note, .ak-global {
   width: 100%; margin-top: 8px; background: var(--bg-2); color: var(--text);
-  border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; font-size: 13px; font: inherit;
+  border: 1px solid var(--line-strong); border-radius: 9px; padding: 8px 10px; font-size: 13px; font: inherit;
 }
 .ak-note:focus, .ak-global:focus { border-color: var(--accent); }
 .ak-actions { display: flex; flex-direction: column; gap: 6px; }
@@ -123,8 +123,8 @@
 .ak-sheetlink { display: flex; justify-content: flex-end; margin: -2px 0 8px; }
 .ak-sheetlink .ak-link {
   font-size: 12px; color: var(--accent); text-decoration: none;
-  border: 1px solid rgba(45, 212, 191, .35); border-radius: 999px;
-  padding: 3px 10px; background: rgba(45, 212, 191, .08);
+  border: 1px solid var(--accent); border-radius: 999px;
+  padding: 3px 10px; background: var(--rec-bg);
 }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
 .ak-hint { font-size: 11px; color: var(--muted); line-height: 1.6; }
@@ -143,7 +143,7 @@
 .ak-paste { margin-top: 10px; font-size: 12px; color: var(--muted); }
 .ak-paste textarea {
   width: 100%; margin-top: 8px; background: var(--bg-2); color: var(--text);
-  border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; font: inherit; font-size: 12.5px;
+  border: 1px solid var(--line-strong); border-radius: 9px; padding: 8px 10px; font: inherit; font-size: 12.5px;
 }
 .ak-paste .btn { margin-top: 8px; }
 /* 判断待ち・承認待ちを閉じる（完了 / 取消）。カードでもシートでも同じ見た目にする */

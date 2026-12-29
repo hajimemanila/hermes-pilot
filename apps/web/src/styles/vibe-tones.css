@@ -191,7 +191,7 @@
 }
 
 .receipt-sheet.is-dopamine .receipt-kpi-value {
-  color: #ffd98a;
+  color: var(--warn);
 }
 
 /* Serotonin: 端正なモノスペース調の監査サマリ */
