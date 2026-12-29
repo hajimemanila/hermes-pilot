@@ -1465,3 +1465,195 @@ test('sheetHtml は lang を受けて .json から en / ja の HTML を返す', 
   const raw = api.sheetHtml('t_test1')
   assert.equal(raw.generated, undefined)
 })
+
+test('list は複数ボード・複数項目でも board.json 読取と targets 参照をループ外に括り出し、ルート優先順を保つ', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'review-hoist-list-'))
+  const kanbanRoot = path.join(root, 'kanban')
+  const pluginDataDir = path.join(root, 'plugin-data', 'hermes-pilot')
+  const repoA = path.join(root, 'repos', 'alpha')
+  const repoB = path.join(root, 'repos', 'beta')
+  const repoC = path.join(root, 'repos', 'gamma')
+  for (const dir of [repoA, repoB, repoC]) {
+    fs.mkdirSync(path.join(dir, '.git'), { recursive: true })
+  }
+  fs.mkdirSync(path.join(pluginDataDir, 'review', 'sheets'), { recursive: true })
+  // repoA には review/ サブディレクトリを作らない（不在ルートが null キャッシュされて後続ルートを止めないことの確認）
+  // repoB には同名シートを置き、タスク固有の extraRoots (r._workdir) が他ボードより優先されることを確認
+  fs.mkdirSync(path.join(repoB, 'sheets'), { recursive: true })
+  fs.mkdirSync(path.join(repoC, 'sheets'), { recursive: true })
+  fs.writeFileSync(
+    path.join(repoB, 'sheets', 'shared-1.json'),
+    JSON.stringify({ label: 'shared', round: 1, title: 'From Beta', questions: [{ id: 'q1' }] }),
+  )
+  fs.writeFileSync(
+    path.join(repoC, 'sheets', 'shared-1.json'),
+    JSON.stringify({ label: 'shared', round: 1, title: 'From Gamma', questions: [{ id: 'q1' }, { id: 'q2' }] }),
+  )
+
+  const boards = [
+    { slug: 'mobile', workdir: repoA },
+    { slug: 'beta', workdir: repoB },
+    { slug: 'gamma', workdir: repoC },
+  ]
+  const now = Math.floor(Date.now() / 1000)
+  for (let b = 0; b < boards.length; b++) {
+    const { slug, workdir } = boards[b]
+    const bDir = path.join(kanbanRoot, 'boards', slug)
+    fs.mkdirSync(bDir, { recursive: true })
+    fs.writeFileSync(path.join(bDir, 'board.json'), JSON.stringify({ slug, default_workdir: workdir }))
+    const db = new DatabaseSync(path.join(bDir, 'kanban.db'))
+    db.exec(`CREATE TABLE tasks (
+      id TEXT PRIMARY KEY, title TEXT, body TEXT, status TEXT NOT NULL, assignee TEXT,
+      priority INTEGER DEFAULT 0, created_at INTEGER, started_at INTEGER, completed_at INTEGER, result TEXT,
+      last_heartbeat_at INTEGER)`)
+    const ins = db.prepare('INSERT INTO tasks (id,title,body,status,assignee,created_at) VALUES (?,?,?,?,?,?)')
+    for (let i = 0; i < 4; i++) {
+      const id = `t_${slug}_${i}`
+      const sheetRel = b === 2 && i === 0 ? 'sheets/shared-1.json' : `sheets/${slug}-${i}-1.json`
+      if (!(b === 2 && i === 0)) {
+        fs.writeFileSync(
+          path.join(pluginDataDir, 'review', sheetRel),
+          JSON.stringify({ label: `${slug}-${i}`, round: 1, title: `${slug}-${i}`, questions: [{ id: 'q1' }] }),
+        )
+      }
+      ins.run(
+        id,
+        `Task ${slug}-${i}`,
+        `[review] label=${slug}-${i} round=1 mode=standard sheet=${sheetRel} target=${workdir}`,
+        'blocked',
+        'mobile',
+        now - b * 10 - i,
+      )
+    }
+    db.close()
+  }
+
+  let targetCalls = 0
+  const api = createReview(
+    { kanbanRoot, pluginDataDir },
+    {
+      targets: () => {
+        targetCalls += 1
+        return [
+          { id: 'alpha', label: 'Alpha', path: repoA },
+          { id: 'beta', label: 'Beta', path: repoB },
+          { id: 'gamma', label: 'Gamma', path: repoC },
+        ]
+      },
+    },
+  )
+
+  let boardJsonReads = 0
+  const origReadFileSync = fs.readFileSync
+  fs.readFileSync = function (...args) {
+    if (typeof args[0] === 'string' && args[0].endsWith('board.json')) boardJsonReads += 1
+    return origReadFileSync.apply(this, args)
+  }
+  let items
+  try {
+    items = api.list(80)
+  } finally {
+    fs.readFileSync = origReadFileSync
+  }
+
+  assert.equal(items.length, 12)
+  assert.equal(targetCalls, 1, 'opts.targets は 1 リクエストにつき 1 回だけ呼ばれる')
+  assert.ok(boardJsonReads <= boards.length + 1, `board.json 読取は O(B) に収まるべき (actual=${boardJsonReads})`)
+  const gammaShared = items.find((x) => x.id === 't_gamma_0')
+  assert.equal(gammaShared.review.title, 'From Gamma', 'タスク自身の board workdir が他ボードより優先される')
+  assert.equal(gammaShared.review.repo?.id, 'gamma')
+})
+
+test('library は slice 後に targets を最大 1 回だけ引き、未一致・空時は targets を呼ばない', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'review-hoist-lib-'))
+  const kanbanRoot = path.join(root, 'kanban')
+  const pluginDataDir = path.join(root, 'plugin-data', 'hermes-pilot')
+  const repoA = path.join(root, 'repos', 'alpha')
+  const repoB = path.join(root, 'repos', 'beta')
+  fs.mkdirSync(path.join(repoA, '.git'), { recursive: true })
+  fs.mkdirSync(path.join(repoB, '.git'), { recursive: true })
+  const libDir = path.join(pluginDataDir, 'review', 'library')
+  fs.mkdirSync(libDir, { recursive: true })
+
+  const boards = [
+    { slug: 'mobile', workdir: repoA },
+    { slug: 'beta', workdir: repoB },
+  ]
+  const nowSec = Math.floor(Date.now() / 1000)
+  for (const { slug, workdir } of boards) {
+    const bDir = path.join(kanbanRoot, 'boards', slug)
+    fs.mkdirSync(bDir, { recursive: true })
+    fs.writeFileSync(path.join(bDir, 'board.json'), JSON.stringify({ slug, default_workdir: workdir }))
+    const db = new DatabaseSync(path.join(bDir, 'kanban.db'))
+    db.exec(`CREATE TABLE tasks (
+      id TEXT PRIMARY KEY, title TEXT, body TEXT, status TEXT NOT NULL, assignee TEXT,
+      priority INTEGER DEFAULT 0, created_at INTEGER, started_at INTEGER, completed_at INTEGER, result TEXT,
+      last_heartbeat_at INTEGER)`)
+    db.prepare('INSERT INTO tasks (id,title,body,status,assignee,created_at) VALUES (?,?,?,?,?,?)').run(
+      `t_${slug}`,
+      slug,
+      `[review] label=screen-${slug} round=1 image=library/screen-${slug}-1.png target=${workdir}`,
+      'blocked',
+      'mobile',
+      nowSec,
+    )
+    db.close()
+  }
+
+  let targetCalls = 0
+  const api = createReview(
+    { kanbanRoot, pluginDataDir },
+    {
+      targets: () => {
+        targetCalls += 1
+        return [
+          { id: 'alpha', label: 'Alpha', path: repoA },
+          { id: 'beta', label: 'Beta', path: repoB },
+        ]
+      },
+    },
+  )
+
+  // 1) ファイルが 0 件のときは targets() を呼ばない
+  assert.deepEqual(api.library(10), [])
+  assert.equal(targetCalls, 0, '画像 0 件では targets を呼ばない')
+
+  // 2) 上位 limit 件がすべて未一致のときは repo: null / target: null を返し targets() を呼ばない
+  const writeImg = (name, mtimeSec) => {
+    const abs = path.join(libDir, name)
+    fs.writeFileSync(abs, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const d = new Date(mtimeSec * 1000)
+    fs.utimesSync(abs, d, d)
+  }
+  writeImg('unmatched-new-1.png', nowSec + 100)
+  writeImg('unmatched-new-2.png', nowSec + 99)
+  writeImg('screen-mobile-1.png', nowSec + 50)
+  writeImg('screen-beta-1.png', nowSec + 49)
+  writeImg('screen-mobile-2.png', nowSec + 48)
+  writeImg('screen-beta-2.png', nowSec + 47)
+
+  const topUnmatched = api.library(2)
+  assert.equal(topUnmatched.length, 2)
+  assert.equal(topUnmatched[0].repo, null)
+  assert.equal(topUnmatched[0].target, null)
+  assert.equal(targetCalls, 0, '上位 limit 件に一致 target が無ければ targets を呼ばない')
+
+  // 3) 複数件が target に一致しても board.json 読取は O(B)、targets() は 1 回だけ
+  let boardJsonReads = 0
+  const origReadFileSync = fs.readFileSync
+  fs.readFileSync = function (...args) {
+    if (typeof args[0] === 'string' && args[0].endsWith('board.json')) boardJsonReads += 1
+    return origReadFileSync.apply(this, args)
+  }
+  let matched
+  try {
+    matched = api.library(6)
+  } finally {
+    fs.readFileSync = origReadFileSync
+  }
+  assert.equal(matched.length, 6)
+  assert.equal(targetCalls, 1, '複数画像が一致しても targets は 1 回だけ呼ばれる')
+  assert.ok(boardJsonReads <= boards.length + 1, `board.json 読取は O(B) に収まるべき (actual=${boardJsonReads})`)
+  assert.equal(matched.find((x) => x.name === 'screen-mobile-1.png')?.repo?.id, 'alpha')
+  assert.equal(matched.find((x) => x.name === 'screen-beta-1.png')?.repo?.id, 'beta')
+})

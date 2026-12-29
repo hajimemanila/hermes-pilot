@@ -373,3 +373,37 @@ test('dedupeScanDirs / defaultReposConfig: 同一 inode（macOS 大小文字違�
   assert.deepEqual(dedupeScanDirs([path.join(fakeHome, 'projects'), '~/projects'], fakeHome), ['~/projects'])
   assert.deepEqual(dedupeScanDirs(['~/projects', '~/work'], fakeHome), ['~/projects', '~/work'])
 })
+
+test('createRepos.targets: 30 秒キャッシュが温かい間は boards() を呼ばずに list() と同じ {id,label,path} を返す', () => {
+  const scanRoot = tempDir('hm-targets-cache-')
+  makeRepo(scanRoot, 'alpha')
+  makeRepo(scanRoot, 'beta')
+  const boardDir = makeRepo(tempDir('hm-targets-b-'), 'board-only')
+  let boardCalls = 0
+  let clock = 1_000_000
+  const { repos } = makeRepos({
+    scanRoot,
+    now: () => clock,
+    boards: () => {
+      boardCalls += 1
+      return [{ slug: 'board-only', name: 'Board Only', workdir: boardDir, counts: {} }]
+    },
+  })
+
+  // 初回の targets() は candidates() キャッシュ構築のため boards() を 1 回だけ呼ぶ
+  const first = repos.targets()
+  assert.equal(boardCalls, 1)
+
+  // TTL 内は何度 targets() を呼んでも boards() を追加で呼ばない
+  clock += 1_000
+  const second = repos.targets()
+  clock += 1_000
+  const third = repos.targets()
+  assert.equal(boardCalls, 1, 'キャッシュが温かい間は targets() が boards() を呼ばない')
+  assert.deepEqual(second, first)
+  assert.deepEqual(third, first)
+
+  // list() が返す { id, label, path } と完全一致する
+  const fromList = repos.list().map(({ id, label, path: p }) => ({ id, label, path: p }))
+  assert.deepEqual(second, fromList)
+})

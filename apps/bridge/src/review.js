@@ -144,12 +144,12 @@ export function createReview(cfg, opts = {}) {
     return new DatabaseSync(dbPath, { readOnly: true, timeout: 3000 })
   }
 
-  function rows(limit = 80) {
-    return queryReviewRows(cfg.kanbanRoot, board, explicitBoard, limit)
+  function rows(limit = 80, boardEntries = null) {
+    return queryReviewRows(cfg.kanbanRoot, board, explicitBoard, limit, boardEntries)
   }
 
-  function lastEvents(ids) {
-    return queryLastEvents(cfg.kanbanRoot, board, explicitBoard, ids)
+  function lastEvents(ids, boardEntries = null) {
+    return queryLastEvents(cfg.kanbanRoot, board, explicitBoard, ids, boardEntries)
   }
 
   function bodyOf(id) {
@@ -170,16 +170,17 @@ export function createReview(cfg, opts = {}) {
     return board
   }
 
-  function siblingIndex() {
-    return querySiblingIndex(cfg.kanbanRoot, board, explicitBoard, parseReviewLine)
+  function siblingIndex(boardEntries = null) {
+    return querySiblingIndex(cfg.kanbanRoot, board, explicitBoard, parseReviewLine, boardEntries)
   }
 
-  function compareRelOf(id, ak, index, extraRoots = []) {
+  function compareRelOf(id, ak, index, extraRoots = [], resolve = null) {
     if (!ak?.image) return null
     const others = (index?.get(ak.label) || []).filter((o) => o.id !== id)
     const cands = compareCandidates({ image: ak.image, round: Number(ak.round ?? 1), others })
+    const resolveFn = resolve ?? ((rel) => resolveInside(rel, extraRoots))
     for (const rel of cands) {
-      if (resolveInside(rel, extraRoots)) return rel
+      if (resolveFn(rel)) return rel
     }
     return null
   }
@@ -188,39 +189,73 @@ export function createReview(cfg, opts = {}) {
     return querySessionId(cfg.kanbanRoot, board, explicitBoard, id)
   }
 
+  /**
+   * リクエスト単位で候補ルートと `fs.realpathSync(root)` 結果を共有するパス解決器を作る。
+   * ルートの優先順位とファイル単位の `fs.realpathSync(abs)` シンボリックリンク検証は維持する。
+   */
+  function createPathResolver({ boardEntries, defaultWorkdir } = {}) {
+    const entries = Array.isArray(boardEntries) ? boardEntries : listBoardDbs(cfg.kanbanRoot, board, explicitBoard)
+    const wd = defaultWorkdir !== undefined ? defaultWorkdir : workdir()
+    const basePrefix = [opts.root ? path.resolve(expandHome(opts.root)) : null, reviewRoot()]
+    const baseSuffix = [wd]
+    for (const e of entries) {
+      if (e.workdir) baseSuffix.push(e.workdir, path.join(e.workdir, 'review'))
+    }
+    const realRootCache = new Map()
+    const getRealRoot = (normRoot) => {
+      if (realRootCache.has(normRoot)) return realRootCache.get(normRoot)
+      let real = null
+      try {
+        real = fs.realpathSync(normRoot)
+      } catch {
+        real = null
+      }
+      realRootCache.set(normRoot, real)
+      return real
+    }
+
+    function resolveWithRoot(rel, extraRoots = []) {
+      if (!isSafeRel(rel)) return null
+      const cands = [...basePrefix]
+      for (const r of extraRoots) {
+        if (!r) continue
+        const absR = path.resolve(expandHome(r))
+        cands.push(absR, path.join(absR, 'review'))
+      }
+      cands.push(...baseSuffix)
+      const seen = new Set()
+      for (const root of cands) {
+        if (!root) continue
+        const normRoot = path.resolve(root)
+        if (seen.has(normRoot)) continue
+        seen.add(normRoot)
+        const abs = path.resolve(normRoot, rel)
+        const relToRoot = path.relative(normRoot, abs)
+        if (relToRoot.startsWith('..') || path.isAbsolute(relToRoot)) continue
+        const realRoot = getRealRoot(normRoot)
+        if (!realRoot) continue
+        try {
+          const realAbs = fs.realpathSync(abs)
+          const relReal = path.relative(realRoot, realAbs)
+          if (relReal.startsWith('..') || path.isAbsolute(relReal)) continue
+          return { abs: realAbs, root: normRoot }
+        } catch {
+          /* try next root */
+        }
+      }
+      return null
+    }
+
+    return {
+      resolveWithRoot,
+      resolve: (rel, extraRoots = []) => resolveWithRoot(rel, extraRoots)?.abs ?? null,
+    }
+  }
+
   /** 相対パスが許可ルート配下に実在することを realpath で確かめ、`{ abs, root }` を返す。 */
   function resolveInsideWithRoot(rel, extraRoots = []) {
     if (!isSafeRel(rel)) return null
-    const cands = [opts.root ? path.resolve(expandHome(opts.root)) : null, reviewRoot()]
-    for (const r of extraRoots) {
-      if (!r) continue
-      const absR = path.resolve(expandHome(r))
-      cands.push(absR, path.join(absR, 'review'))
-    }
-    cands.push(workdir())
-    for (const e of listBoardDbs(cfg.kanbanRoot, board, explicitBoard)) {
-      if (e.workdir) cands.push(e.workdir, path.join(e.workdir, 'review'))
-    }
-    const seen = new Set()
-    for (const root of cands) {
-      if (!root) continue
-      const normRoot = path.resolve(root)
-      if (seen.has(normRoot)) continue
-      seen.add(normRoot)
-      const abs = path.resolve(normRoot, rel)
-      const relToRoot = path.relative(normRoot, abs)
-      if (relToRoot.startsWith('..') || path.isAbsolute(relToRoot)) continue
-      try {
-        const realRoot = fs.realpathSync(normRoot)
-        const realAbs = fs.realpathSync(abs)
-        const relReal = path.relative(realRoot, realAbs)
-        if (relReal.startsWith('..') || path.isAbsolute(relReal)) continue
-        return { abs: realAbs, root: normRoot }
-      } catch {
-        /* try next root */
-      }
-    }
-    return null
+    return createPathResolver().resolveWithRoot(rel, extraRoots)
   }
 
   function resolveInside(rel, extraRoots = []) {
@@ -245,15 +280,22 @@ export function createReview(cfg, opts = {}) {
   /** 一覧（PWA のレビュータブ）。 */
   function list(limit = 80) {
     const out = []
-    const base = rows(limit)
-    const events = lastEvents(base.map((r) => r.id))
+    const boardEntries = listBoardDbs(cfg.kanbanRoot, board, explicitBoard)
+    const defaultWorkdir = workdir()
+    const targetList = targets()
+    const resolver = createPathResolver({ boardEntries, defaultWorkdir })
+    const base = rows(limit, boardEntries)
+    const events = lastEvents(
+      base.map((r) => r.id),
+      boardEntries,
+    )
     const taskChats = readTaskChats()
-    const siblings = siblingIndex()
+    const siblings = siblingIndex(boardEntries)
     for (const r of base) {
       const ak = parseReviewLine(r.body)
       if (!ak) continue
       const extras = r._workdir ? [r._workdir] : []
-      const res = (p) => resolveInside(p, extras)
+      const res = (p) => resolver.resolve(p, extras)
       const sheetAbs = ak.sheet ? res(ak.sheet) : null
       const paths = ak.sheet ? sheetPaths(ak.sheet) : null
       const dataAbs = paths?.dataRel ? res(paths.dataRel) : null
@@ -278,9 +320,9 @@ export function createReview(cfg, opts = {}) {
           label: ak.label ?? null,
           image: ak.image ?? null,
           // 比較用（Before=前回の赤入れ）画像があるか。UI はこれでトグルを出す
-          hasCompare: Boolean(compareRelOf(r.id, ak, siblings, extras)),
+          hasCompare: Boolean(compareRelOf(r.id, ak, siblings, extras, res)),
           target: ak.target ?? null,
-          repo: repoForTarget(ak.target),
+          repo: repoForTarget(ak.target, targetList),
           chat: sanitizeChatId(ak.chat) || taskChats[r.id] || null,
           mode: ak.mode ?? 'standard',
           round: Number(ak.round ?? 1),
