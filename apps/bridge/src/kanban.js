@@ -96,6 +96,21 @@ export function createKanban(cfg, deps = {}) {
   }
 
   /**
+   * 単一ボードの既定作業ディレクトリだけを `board.json` から読む（SQLite は開かない）。
+   * @param {string} slug ボード
+   * @returns {string|null} default_workdir（無ければ null）
+   */
+  function boardWorkdir(slug) {
+    if (!slug) return null
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(boardsRoot, String(slug), 'board.json'), 'utf8'))
+      return meta?.default_workdir ?? null
+    } catch {
+      return null
+    }
+  }
+
+  /**
    * ステータス別件数と最終活動時刻。
    * 最終活動は tasks の completed_at / started_at / created_at の最大（epoch 秒）。
    */
@@ -499,5 +514,5 @@ export function createKanban(cfg, deps = {}) {
     }
   }
 
-  return { boards, tasks, task, taskSession, abort, runningTasks, statusCounts }
+  return { boards, boardWorkdir, tasks, task, taskSession, abort, runningTasks, statusCounts }
 }

@@ -114,3 +114,26 @@ test('taskSession は手掛かりが無ければ null（古い板でも落ちな
   assert.equal(kanban.taskSession('plain', 'plain-0'), null)
   assert.equal(kanban.task('plain', 'plain-0').sessionId, null)
 })
+
+test('boardWorkdir は SQLite を開かずに board.json の default_workdir だけを返す', () => {
+  const dir = tmp('hm-board-workdir-')
+  const root = path.join(dir, 'kanban')
+  const alphaDir = path.join(root, 'boards', 'alpha')
+  fs.mkdirSync(alphaDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(alphaDir, 'board.json'),
+    JSON.stringify({ slug: 'alpha', name: 'Alpha', default_workdir: '/tmp/work/alpha' }),
+  )
+  // SQLite が壊れていても boardWorkdir 自体は読める
+  fs.writeFileSync(path.join(alphaDir, 'kanban.db'), 'not-a-sqlite-db')
+
+  const noWdDir = path.join(root, 'boards', 'nowd')
+  fs.mkdirSync(noWdDir, { recursive: true })
+  fs.writeFileSync(path.join(noWdDir, 'board.json'), JSON.stringify({ slug: 'nowd', name: 'NoWD' }))
+
+  const kanban = createKanban(cfgFor(dir))
+  assert.equal(kanban.boardWorkdir('alpha'), '/tmp/work/alpha')
+  assert.equal(kanban.boardWorkdir('nowd'), null)
+  assert.equal(kanban.boardWorkdir('missing-board'), null)
+  assert.equal(kanban.boardWorkdir(''), null)
+})

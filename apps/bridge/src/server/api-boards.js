@@ -93,16 +93,32 @@ export function createBoardsApi(ctx = {}) {
       const archivedCount = kanban.statusCounts(b).archivedCount
       // Git 記録（履歴または Kanban ネイティブ解決）と Discord アンカーを添える
       const boardWorkdir =
-        typeof kanban.boards === 'function' ? kanban.boards().find((x) => x && x.slug === b)?.workdir ?? null : null
-      const enriched = await Promise.all(
-        list.map(async (t) => {
-          const entry = gitinfo.entryFor(t.id)
-          const g = await gitinfo.forTask(t.id, { board: b, task: t, boardWorkdir })
-          const dc = entry?.anchor ? discord.forAnchor(entry.anchor) : null
+        typeof kanban.boardWorkdir === 'function'
+          ? kanban.boardWorkdir(b)
+          : typeof kanban.boards === 'function'
+            ? kanban.boards().find((x) => x && x.slug === b)?.workdir ?? null
+            : null
+      let enriched
+      if (typeof gitinfo.forTasks === 'function') {
+        const resolved = await gitinfo.forTasks(list, { board: b, boardWorkdir })
+        enriched = list.map((t) => {
+          const item = resolved.get(String(t.id))
+          const g = item?.git ?? null
+          const dc = item?.anchor ? discord.forAnchor(item.anchor) : null
           if (!g && !dc) return t
           return { ...t, ...(g ? { git: g } : {}), ...(dc ? { discord: dc } : {}) }
-        }),
-      )
+        })
+      } else {
+        enriched = await Promise.all(
+          list.map(async (t) => {
+            const entry = gitinfo.entryFor(t.id)
+            const g = await gitinfo.forTask(t.id, { board: b, task: t, boardWorkdir })
+            const dc = entry?.anchor ? discord.forAnchor(entry.anchor) : null
+            if (!g && !dc) return t
+            return { ...t, ...(g ? { git: g } : {}), ...(dc ? { discord: dc } : {}) }
+          }),
+        )
+      }
       return sendJson(res, 200, { tasks: enriched, archivedCount })
     }
     // POST /api/boards/:slug/tasks/bulk-archive { taskIds: [1..50], reason?, by? }
