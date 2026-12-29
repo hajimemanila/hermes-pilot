@@ -272,12 +272,12 @@ export function createReviewMedia(ctx = {}) {
    * が混在している）。`~/.hermes` のような広いリポジトリがあるため、短い一致で
    * 打ち切らず最長一致を採る。
    */
-  function repoForTarget(target) {
+  function repoForTarget(target, targetList = null) {
     const raw = String(target || '')
     if (!raw || !(raw.startsWith('/') || raw.startsWith('~'))) return null
     const abs = path.resolve(raw.replace(/^~/, os.homedir())).toLowerCase()
     let best = null
-    for (const t of targets()) {
+    for (const t of Array.isArray(targetList) ? targetList : targets()) {
       const p = t.path.toLowerCase()
       if (abs !== p && !abs.startsWith(p + path.sep)) continue
       if (!best || p.length > best.p.length) best = { id: t.id, label: t.label, p }
@@ -293,10 +293,11 @@ export function createReviewMedia(ctx = {}) {
    * `image=` の完全一致 → `label=` の前方一致の順で当てる。撮影名は
    * `<label>-<stamp>-<round>.<kind>.png`（実測 33 枚中 27 枚がこれで解決）。
    */
-  function imageRepos() {
+  function imageRepos(boardEntries = null) {
     const byImage = new Map()
     const byLabel = new Map()
-    const rs = typeof queryReviewBodies === 'function' ? queryReviewBodies(cfg.kanbanRoot, board, explicitBoard) : []
+    const rs =
+      typeof queryReviewBodies === 'function' ? queryReviewBodies(cfg.kanbanRoot, board, explicitBoard, boardEntries) : []
     for (const r of rs) {
       const ak = parseReviewLine(r.body)
       if (!ak?.target) continue
@@ -340,15 +341,16 @@ export function createReviewMedia(ctx = {}) {
 
   /** 注釈の下地にできる画像（library/** と shots/*.png|jpg、注釈済みは除く）。 */
   function library(limit = 60) {
+    const boardEntries =
+      typeof listBoardDbs === 'function' ? listBoardDbs(cfg.kanbanRoot, board, explicitBoard) : null
     const roots = [opts.root ? path.resolve(opts.root) : null, reviewRoot(), workdir()].filter(Boolean)
-    if (typeof listBoardDbs === 'function') {
-      for (const e of listBoardDbs(cfg.kanbanRoot, board, explicitBoard)) {
+    if (boardEntries) {
+      for (const e of boardEntries) {
         if (e.workdir && !fs.existsSync(path.join(e.workdir, '.git'))) roots.push(e.workdir)
       }
     }
     const items = []
     const seen = new Set()
-    const { byImage, labels } = imageRepos()
     const exts = new Set(['.png', '.jpg', '.jpeg', '.webp'])
     const walk = (root, dir, source) => {
       let ents = []
@@ -374,15 +376,14 @@ export function createReviewMedia(ctx = {}) {
         const rel = path.relative(root, abs).split(path.sep).join('/')
         if (seen.has(rel)) continue
         seen.add(rel)
-        const target = byImage.get(rel) || labelTarget(e.name, labels)
         items.push({
           path: rel,
           source: source || (rel.startsWith('shots') ? 'capture' : 'library'),
           name: e.name,
           bytes: st.size,
           mtime: Math.round(st.mtimeMs),
-          repo: repoForTarget(target),
-          target: target || null,
+          repo: null,
+          target: null,
         })
       }
     }
@@ -395,7 +396,20 @@ export function createReviewMedia(ctx = {}) {
       walk(root, path.join(root, 'shots'), 'capture')
     }
     items.sort((a, b) => b.mtime - a.mtime)
-    return items.slice(0, limit)
+    const sliced = items.slice(0, limit)
+    if (!sliced.length) return sliced
+    const { byImage, labels } = imageRepos(boardEntries)
+    let targetList = null
+    for (const item of sliced) {
+      const target = byImage.get(item.path) || labelTarget(item.name, labels)
+      item.target = target || null
+      const raw = String(target || '')
+      if (raw.startsWith('/') || raw.startsWith('~')) {
+        if (targetList === null) targetList = targets()
+        item.repo = repoForTarget(target, targetList)
+      }
+    }
+    return sliced
   }
 
   /**

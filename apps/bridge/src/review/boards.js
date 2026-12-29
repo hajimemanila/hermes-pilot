@@ -102,10 +102,11 @@ const STATUS_RANK = { review: 0, ready: 1, running: 2, blocked: 3 }
 /**
  * 全（または指定）ボードからレビュー対象タスク行を集めて並び替えて返す。
  */
-export function queryReviewRows(kanbanRoot, preferredBoard = 'mobile', onlyBoard = null, limit = 80) {
+export function queryReviewRows(kanbanRoot, preferredBoard = 'mobile', onlyBoard = null, limit = 80, boardEntries = null) {
   const collected = []
   const seen = new Set()
-  for (const entry of listBoardDbs(kanbanRoot, preferredBoard, onlyBoard)) {
+  const entries = Array.isArray(boardEntries) ? boardEntries : listBoardDbs(kanbanRoot, preferredBoard, onlyBoard)
+  for (const entry of entries) {
     const db = openReadOnly(entry.dbPath, 'review.rows.openDb')
     if (!db) continue
     try {
@@ -144,11 +145,12 @@ export function queryReviewRows(kanbanRoot, preferredBoard = 'mobile', onlyBoard
 }
 
 /** 複数ボードにまたがるタスクの最新イベントを集約する。 */
-export function queryLastEvents(kanbanRoot, preferredBoard = 'mobile', onlyBoard = null, ids = []) {
+export function queryLastEvents(kanbanRoot, preferredBoard = 'mobile', onlyBoard = null, ids = [], boardEntries = null) {
   if (!ids.length) return {}
   const out = {}
   const pending = new Set(ids)
-  for (const entry of listBoardDbs(kanbanRoot, preferredBoard, onlyBoard)) {
+  const entries = Array.isArray(boardEntries) ? boardEntries : listBoardDbs(kanbanRoot, preferredBoard, onlyBoard)
+  for (const entry of entries) {
     if (!pending.size) break
     const db = openReadOnly(entry.dbPath, 'review.lastEvents.openDb')
     if (!db) continue
@@ -192,9 +194,10 @@ export function findTaskBoard(kanbanRoot, id, preferredBoard = 'mobile', onlyBoa
 }
 
 /** 全（または指定）ボードから比較用（Before）候補の `[review]` 索引を作る。 */
-export function querySiblingIndex(kanbanRoot, preferredBoard = 'mobile', onlyBoard = null, parseReviewLine) {
+export function querySiblingIndex(kanbanRoot, preferredBoard = 'mobile', onlyBoard = null, parseReviewLine, boardEntries = null) {
   const byLabel = new Map()
-  for (const entry of listBoardDbs(kanbanRoot, preferredBoard, onlyBoard)) {
+  const entries = Array.isArray(boardEntries) ? boardEntries : listBoardDbs(kanbanRoot, preferredBoard, onlyBoard)
+  for (const entry of entries) {
     const db = openReadOnly(entry.dbPath, 'review.siblings.openDb')
     if (!db) continue
     try {
@@ -261,9 +264,10 @@ export function querySessionId(kanbanRoot, preferredBoard = 'mobile', onlyBoard 
 }
 
 /** media.imageRepos() 用: 全ボードから `[review]` と移行前の旧タグの `body` 文字列を集める。 */
-export function queryReviewBodies(kanbanRoot, preferredBoard = 'mobile', onlyBoard = null) {
+export function queryReviewBodies(kanbanRoot, preferredBoard = 'mobile', onlyBoard = null, boardEntries = null) {
   const out = []
-  for (const entry of listBoardDbs(kanbanRoot, preferredBoard, onlyBoard)) {
+  const entries = Array.isArray(boardEntries) ? boardEntries : listBoardDbs(kanbanRoot, preferredBoard, onlyBoard)
+  for (const entry of entries) {
     const db = openReadOnly(entry.dbPath, 'review.media.openDb')
     if (!db) continue
     try {

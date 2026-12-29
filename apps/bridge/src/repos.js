@@ -509,7 +509,17 @@ export function createRepos(cfg = {}, deps = {}) {
 
   /** `review` など他モジュール向けの最小形（`id` / `label` / `path`）。 */
   function targets() {
-    return list().map(({ id, label, path }) => ({ id, label, path }))
+    const { rows } = candidates()
+    const out = []
+    const seen = new Set()
+    for (const r of rows) {
+      const id = String(r?.id ?? '').trim()
+      const abs = String(r?.path ?? '').trim()
+      if (!id || !abs || seen.has(id)) continue
+      seen.add(id)
+      out.push({ id, label: String(r.label ?? id), path: abs })
+    }
+    return out
   }
 
   /**
