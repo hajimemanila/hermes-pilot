@@ -358,3 +358,182 @@ test('XR-1: live snapshot extracts filePath, added/removed diff counts, command,
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('batched turnsFrom preserves multi-turn parity (window >32, duplicate leases, X-Ray, and missing messages table)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-live-batch-parity-'))
+  try {
+    const dbPath = path.join(dir, 'state.db')
+    const db = new DatabaseSync(dbPath)
+    db.exec(`
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, source TEXT, chat_type TEXT,
+        last_activity_description TEXT, started_at REAL, last_activity_at REAL,
+        input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, estimated_cost_usd REAL);
+      CREATE TABLE session_turn_leases (conversation_id TEXT, holder TEXT, acquired_at REAL, expires_at REAL);
+      CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT,
+        tool_name TEXT, tool_calls TEXT, tool_call_id TEXT, timestamp REAL);
+    `)
+    const now = Date.now() / 1000
+    const insSess = db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    const insLease = db.prepare('INSERT INTO session_turn_leases VALUES (?,?,?,?)')
+    const insMsg = db.prepare(
+      'INSERT INTO messages (session_id, role, content, tool_name, tool_calls, tool_call_id, timestamp) VALUES (?,?,?,?,?,?,?)',
+    )
+
+    insSess.run('s_a', 'Session A', 'cli', '', 'editing', now - 200, now - 1, 5000, 1000, 2000, 0.02)
+    insSess.run('s_b', 'Session B', 'cli', '', 'searching', now - 100, now - 1, 3000, 500, 1000, 0.01)
+    // Duplicate lease for s_a plus distinct lease for s_b
+    insLease.run('s_a', 'pid=1:turn=t1:platform=local', now - 180, now + 200)
+    insLease.run('s_a', 'pid=2:turn=t2:platform=local', now - 150, now + 200)
+    insLease.run('s_b', 'pid=3:turn=t3:platform=local', now - 90, now + 200)
+
+    // 35 older tool messages for s_a (beyond the 32-row window) + 3 recent ones with X-Ray & failure
+    for (let i = 0; i < 35; i += 1) {
+      insMsg.run('s_a', 'tool', `old ${i}`, 'read_file', null, null, now - 100 + i)
+    }
+    const calls = JSON.stringify([
+      {
+        id: 'call_e1',
+        name: 'edit_file',
+        arguments: { Path: '/repo/src/app.js', Target: 'const a = 1', Replacement: 'const a = 2\nconst b = 3' },
+      },
+    ])
+    insMsg.run('s_a', 'assistant', '', null, calls, null, now - 20)
+    insMsg.run('s_a', 'tool', 'ok', 'edit_file', null, 'call_e1', now - 18)
+    insMsg.run('s_a', 'tool', 'Error: boom\nexit code 1', 'terminal', null, null, now - 12)
+    insMsg.run('s_a', 'tool', 'done', 'render_mocks', null, null, now - 10)
+
+    // Distinct messages for s_b
+    insMsg.run('s_b', 'tool', 'found', 'grep_search', null, null, now - 15)
+    insMsg.run('s_b', 'tool', 'written', 'write_file', null, null, now - 8)
+    db.close()
+
+    const live = createLive({ home: '/nonexistent', stateDb: dbPath }, { boards: () => [], tasks: () => [] })
+    const snap = live.snapshot()
+    assert.equal(snap.ok, true)
+    assert.equal(snap.turns.length, 3)
+
+    const turnsA = snap.turns.filter((t) => t.sessionId === 's_a')
+    assert.equal(turnsA.length, 2)
+    for (const ta of turnsA) {
+      assert.equal(ta.toolCount, 38, 'toolCount counts all tool messages across the session, not just last 32')
+      assert.equal(ta.recentTools.length, RECENT_TOOLS_LIMIT)
+      assert.equal(ta.recentTools[0].name, 'render_mocks')
+      assert.equal(ta.recentTools[1].name, 'terminal')
+      assert.equal(ta.recentTools[1].failed, true)
+      assert.equal(ta.recentTools[1].durationMs, 2000)
+      assert.equal(ta.recentTools[2].name, 'edit_file')
+      assert.equal(ta.recentTools[2].filePath, 'src/app.js')
+      assert.equal(ta.recentTools[2].addedLines, 2)
+      assert.equal(ta.recentTools[2].removedLines, 1)
+    }
+
+    const turnB = snap.turns.find((t) => t.sessionId === 's_b')
+    assert.equal(turnB.toolCount, 2)
+    assert.deepEqual(
+      turnB.recentTools.map((t) => t.name),
+      ['write_file', 'grep_search'],
+    )
+
+    // Missing messages table fallback
+    const noMsgPath = path.join(dir, 'no-messages.db')
+    const noMsgDb = new DatabaseSync(noMsgPath)
+    noMsgDb.exec(`
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, source TEXT, chat_type TEXT,
+        last_activity_description TEXT, last_activity_at REAL);
+      CREATE TABLE session_turn_leases (conversation_id TEXT, holder TEXT, acquired_at REAL, expires_at REAL);
+    `)
+    noMsgDb.prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?)').run('s_x', 'No Msg', 'cli', '', null, now)
+    noMsgDb.prepare('INSERT INTO session_turn_leases VALUES (?,?,?,?)').run('s_x', 'pid=9:platform=local', now - 10, now + 200)
+    noMsgDb.close()
+
+    const noMsgSnap = createLive({ home: '/nonexistent', stateDb: noMsgPath }, { boards: () => [], tasks: () => [] }).snapshot()
+    assert.equal(noMsgSnap.ok, true)
+    assert.equal(noMsgSnap.turns.length, 1)
+    assert.deepEqual(noMsgSnap.turns[0].recentTools, [])
+    assert.equal(noMsgSnap.turns[0].toolCount, 0)
+    assert.equal(noMsgSnap.turns[0].lastTool, null)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('regression: live snapshot batches messages queries (no N+1 per active turn) and skips messages when idle', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-live-qcount-'))
+  try {
+    const dbPath = path.join(dir, 'state.db')
+    const db = new DatabaseSync(dbPath)
+    db.exec(`
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, source TEXT, chat_type TEXT,
+        last_activity_description TEXT, last_activity_at REAL);
+      CREATE TABLE session_turn_leases (conversation_id TEXT, holder TEXT, acquired_at REAL, expires_at REAL);
+      CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT,
+        tool_name TEXT, timestamp REAL);
+    `)
+    const now = Date.now() / 1000
+    const insSess = db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?)')
+    const insLease = db.prepare('INSERT INTO session_turn_leases VALUES (?,?,?,?)')
+    const insMsg = db.prepare('INSERT INTO messages (session_id, role, content, tool_name, timestamp) VALUES (?,?,?,?,?)')
+    for (let i = 0; i < 10; i += 1) {
+      const sid = `s_${i}`
+      insSess.run(sid, `Turn ${i}`, 'cli', '', 'running', now)
+      insLease.run(sid, `pid=${i}:platform=local`, now - 50 - i, now + 250)
+      for (let m = 0; m < 5; m += 1) {
+        insMsg.run(sid, 'tool', `ok ${m}`, 'terminal', now - 20 + m)
+      }
+    }
+    db.close()
+
+    const live = createLive({ home: '/nonexistent', stateDb: dbPath }, { boards: () => [], tasks: () => [] })
+    const countQueries = () => {
+      let total = 0
+      let messageDataQueries = 0
+      let messagePragmaQueries = 0
+      const origPrepare = DatabaseSync.prototype.prepare
+      DatabaseSync.prototype.prepare = function patchedPrepare(sql) {
+        const stmt = origPrepare.call(this, sql)
+        const s = String(sql)
+        const bump = () => {
+          total += 1
+          if (/FROM\s+messages\b/i.test(s)) messageDataQueries += 1
+          if (/PRAGMA\s+table_info\(messages\)/i.test(s)) messagePragmaQueries += 1
+        }
+        const origAll = stmt.all.bind(stmt)
+        const origGet = stmt.get.bind(stmt)
+        stmt.all = (...args) => {
+          bump()
+          return origAll(...args)
+        }
+        stmt.get = (...args) => {
+          bump()
+          return origGet(...args)
+        }
+        return stmt
+      }
+      try {
+        const snap = live.snapshot()
+        return { snap, total, messageDataQueries, messagePragmaQueries }
+      } finally {
+        DatabaseSync.prototype.prepare = origPrepare
+      }
+    }
+
+    const active = countQueries()
+    assert.equal(active.snap.turns.length, 10)
+    assert.equal(active.messageDataQueries, 2, '10 active turns must run exactly 2 batched messages queries, not N+1')
+    assert.equal(active.messagePragmaQueries, 1)
+    assert.equal(active.total, 5)
+
+    // Idle state (no active leases): skip PRAGMA table_info(messages) and messages queries entirely
+    const clearDb = new DatabaseSync(dbPath)
+    clearDb.exec('DELETE FROM session_turn_leases')
+    clearDb.close()
+
+    const idle = countQueries()
+    assert.equal(idle.snap.turns.length, 0)
+    assert.equal(idle.messageDataQueries, 0)
+    assert.equal(idle.messagePragmaQueries, 0)
+    assert.equal(idle.total, 2)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

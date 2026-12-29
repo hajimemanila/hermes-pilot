@@ -22,6 +22,7 @@ export function platformOf(holder) {
 /** `recentTools` 配列に積む直近ツール履歴の上限。 */
 export const RECENT_TOOLS_LIMIT = 6
 const TOOL_SAMPLE_LIMIT = 12
+const SESSION_ID_CHUNK = 200
 const TELEMETRY_HISTORY_LIMIT = 24
 const MAX_TOOL_DURATION_MS = 600_000
 const DEFAULT_CONTEXT_WINDOW = 200_000
@@ -267,8 +268,9 @@ export function createLive(cfg, kanban, deps = {}) {
       db = new DatabaseSync(target.path, { readOnly: true, timeout: 3000 })
       const sinceTotals = querySinceTotals(db, sinceMs)
       const sessCols = tableCols(db, 'sessions')
-      const msgCols = tableCols(db, 'messages')
       const rows = queryLeaseRows(db, at / 1000 - LEASE_GRACE_SEC, sessCols)
+      if (rows.length === 0) return { turns: [], sinceTotals }
+      const msgCols = tableCols(db, 'messages')
       const hasContent = msgCols.has('content')
       const hasToolCalls = msgCols.has('tool_calls')
       const hasToolCallId = msgCols.has('tool_call_id')
@@ -279,20 +281,66 @@ export function createLive(cfg, kanban, deps = {}) {
         hasToolCalls ? 'tool_calls' : 'NULL AS tool_calls',
         hasToolCallId ? 'tool_call_id' : 'NULL AS tool_call_id',
       ].join(', ')
-      const timelineStmt = db.prepare(
-        `SELECT ${selectCols} FROM messages
-          WHERE session_id = ?
-          ORDER BY id DESC LIMIT 32`,
-      )
-      const toolCountStmt = db.prepare(
-        `SELECT COUNT(*) AS n FROM messages
-          WHERE session_id = ? AND tool_name IS NOT NULL`,
-      )
+      const sessionIds = [...new Set(rows.map((r) => r.conversation_id).filter((id) => id != null))]
+      const timelinesBySession = new Map()
+      if (sessionIds.length > 0) {
+        try {
+          for (let offset = 0; offset < sessionIds.length; offset += SESSION_ID_CHUNK) {
+            const chunk = sessionIds.slice(offset, offset + SESSION_ID_CHUNK)
+            const placeholders = chunk.map(() => '?').join(', ')
+            const chunkRows = db
+              .prepare(
+                `SELECT session_id, tool_name, timestamp, content, tool_calls, tool_call_id
+                   FROM (
+                     SELECT session_id, ${selectCols},
+                            ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY id DESC) AS rn
+                       FROM messages
+                      WHERE session_id IN (${placeholders})
+                   )
+                  WHERE rn <= 32
+                  ORDER BY session_id, rn ASC`,
+              )
+              .all(...chunk)
+            for (const msg of chunkRows) {
+              let list = timelinesBySession.get(msg.session_id)
+              if (!list) {
+                list = []
+                timelinesBySession.set(msg.session_id, list)
+              }
+              list.push(msg)
+            }
+          }
+        } catch (err) {
+          void err
+          timelinesBySession.clear()
+        }
+      }
+      const toolCountsBySession = new Map()
+      if (sessionIds.length > 0) {
+        try {
+          for (let offset = 0; offset < sessionIds.length; offset += SESSION_ID_CHUNK) {
+            const chunk = sessionIds.slice(offset, offset + SESSION_ID_CHUNK)
+            const placeholders = chunk.map(() => '?').join(', ')
+            const countRows = db
+              .prepare(
+                `SELECT session_id, COUNT(*) AS n FROM messages
+                  WHERE session_id IN (${placeholders}) AND tool_name IS NOT NULL
+                  GROUP BY session_id`,
+              )
+              .all(...chunk)
+            for (const cnt of countRows) {
+              toolCountsBySession.set(cnt.session_id, Number(cnt.n) || 0)
+            }
+          }
+        } catch (err) {
+          void err
+          toolCountsBySession.clear()
+        }
+      }
       const turns = rows.map((r) => {
         let toolSamples = []
-        let toolCount = 0
         try {
-          const timeline = timelineStmt.all(r.conversation_id)
+          const timeline = timelinesBySession.get(r.conversation_id) ?? []
           const callArgsById = new Map()
           const callArgsByName = new Map()
           for (const msg of timeline) {
@@ -330,13 +378,8 @@ export function createLive(cfg, kanban, deps = {}) {
           toolSamples = []
         }
         const recentTools = toolSamples.slice(0, RECENT_TOOLS_LIMIT)
-        try {
-          const cnt = toolCountStmt.get(r.conversation_id)
-          toolCount = Number(cnt?.n ?? recentTools.length) || recentTools.length
-        } catch (err) {
-          void err
-          toolCount = recentTools.length
-        }
+        const rawCount = toolCountsBySession.get(r.conversation_id)
+        const toolCount = Number(rawCount ?? recentTools.length) || recentTools.length
         const lastTool = recentTools[0] ?? null
         const acquired = Math.round(Number(r.acquired_at ?? 0) * 1000)
         const expires = Math.round(Number(r.expires_at ?? 0) * 1000)
@@ -493,17 +536,36 @@ export function createLive(cfg, kanban, deps = {}) {
     // 実行中タスク（ボード横断）
     try {
       const runs = []
-      for (const b of kanban.boards()) {
-        for (const t of kanban.tasks(b.slug, { limit: 80 })) {
-          if (t.status !== 'running') continue
+      if (typeof kanban?.runningTasks === 'function') {
+        for (const t of kanban.runningTasks({ includeArchivedBoards: true, limit: 80 })) {
           runs.push({
             id: t.id,
             title: t.title,
-            board: b.slug,
-            boardName: b.name,
-            elapsedSec: t.elapsedSec,
-            workerPid: t.workerPid,
+            board: t.board,
+            boardName: t.boardName ?? t.board,
+            elapsedSec: t.elapsedSec ?? null,
+            workerPid: t.workerPid ?? null,
           })
+        }
+      } else {
+        for (const b of kanban.boards()) {
+          if (b.counts && Number(b.counts.running ?? 0) <= 0) continue
+          for (const t of kanban.tasks(b.slug, {
+            limit: 80,
+            status: 'running',
+            includeArchived: false,
+            withBody: false,
+          })) {
+            if (t.status !== 'running') continue
+            runs.push({
+              id: t.id,
+              title: t.title,
+              board: b.slug,
+              boardName: b.name,
+              elapsedSec: t.elapsedSec,
+              workerPid: t.workerPid,
+            })
+          }
         }
       }
       out.tasks = runs.sort((a, b) => (b.elapsedSec ?? 0) - (a.elapsedSec ?? 0))
