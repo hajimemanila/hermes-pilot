@@ -66,8 +66,18 @@
   --target-min: 24px;
   --target-touch: 44px;
   --target-gap: 8px;
+  /* --- タイポグラフィトークン（16px 基準の rem スケール・WCAG 2.2 SC 1.4.4） --- */
+  --fs-2xs: 0.625rem;
+  --fs-xs: 0.6875rem;
+  --fs-sm: 0.75rem;
+  --fs-md: 0.8125rem;
+  --fs-base: 0.875rem;
+  --fs-body: 0.9375rem;
+  --fs-lg: 1rem;
+  --fs-xl: 1.125rem;
+  --fs-2xl: 1.375rem;
   color-scheme: dark;
-  --nav-h: 58px;
+  --nav-h: 3.625rem;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
   /*
@@ -167,7 +177,7 @@ body {
   background: radial-gradient(120% 80% at 50% 0%, var(--bg-grad-top) 0%, var(--bg) 55%);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
-  font-size: 15px;
+  font-size: var(--fs-body);
   overscroll-behavior-y: none;
 }
 
@@ -191,20 +201,21 @@ body {
 
 .topbar {
   flex: none;
-  height: 46px;
+  min-height: 2.875rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
-  padding: 0 14px;
+  padding: 0.25rem 0.875rem;
   border-bottom: 1px solid var(--line);
   background: var(--glass);
   backdrop-filter: blur(8px);
 }
 
 .brand {
-  font-size: 14px;
+  font-size: var(--fs-base);
   letter-spacing: 0.02em;
   color: var(--muted);
   white-space: nowrap;
@@ -217,8 +228,8 @@ body {
 }
 
 @media (max-width: 430px) {
-  .topbar { padding: 0 8px; gap: 4px; }
-  .brand { font-size: 12px; }
+  .topbar { padding: 0.25rem 0.5rem; gap: 4px; }
+  .brand { font-size: var(--fs-sm); }
 }
 
 .conn.ok {
@@ -235,7 +246,7 @@ body {
   align-items: center;
   gap: 10px;
   padding: 8px 14px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--danger-fg);
   background: var(--danger-bg);
   border-bottom: 1px solid var(--danger-line);
@@ -248,7 +259,7 @@ body {
   border: 1px solid var(--danger-line);
   background: transparent;
   color: var(--danger-fg);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .panes {
@@ -325,10 +336,56 @@ html[data-vibe='dopamine'] .pane-host:not(.is-hidden) {
 }
 
 .hm-field-label {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.35;
   color: var(--muted);
+}
+
+/* Narrow (<=360px, e.g. 400% zoom on 1280px) or short (<=500px) viewports:
+   relax fixed chrome and allow vertical scrolling so .pane-host retains usable reading space (WCAG 2.2 SC 1.4.10 / C34). */
+@media (max-width: 360px), (max-height: 500px) {
+  html,
+  body,
+  #root {
+    height: auto;
+    min-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .app {
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .topbar {
+    min-height: 2.25rem;
+  }
+
+  .panes {
+    flex: 1 0 auto;
+    min-height: 55dvh;
+    overflow: visible;
+  }
+
+  .pane-host {
+    height: auto;
+    min-height: 55dvh;
+  }
+
+  .pane {
+    height: auto;
+    min-height: 55dvh;
+  }
+
+  .pane.chat {
+    height: auto;
+    min-height: 55dvh;
+    overflow: visible;
+  }
 }
 
 

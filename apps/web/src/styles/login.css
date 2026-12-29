@@ -13,14 +13,14 @@
 }
 
 .login h1 {
-  font-size: 18px;
+  font-size: var(--fs-xl);
   margin: 0;
 }
 
 .login p {
   margin: 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .login input {
@@ -30,7 +30,7 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--fs-body);
 }
 
 .login button {
@@ -40,12 +40,12 @@
   background: var(--accent-grad);
   color: #fff;
   font: inherit;
-  font-size: 15px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
 .login .hint {
   margin-top: 6px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 }
 

@@ -213,11 +213,11 @@ test('隣接コントロール（seed-seg / receipt / spec-banner ghost）に同
   }
 })
 
-test('ArchitectJobBar のボタンは 1 行に収まり、再試行・対処ラベルも簡潔', () => {
+test('ArchitectJobBar のボタンは狭幅・200% 拡大でも折り返して切れず、再試行・対処ラベルも簡潔', () => {
   const btn = rule('.job-bar-btn')
-  assert.equal(decl(btn.body, 'white-space'), 'nowrap')
-  assert.equal(decl(btn.body, 'overflow'), 'hidden')
-  assert.equal(decl(btn.body, 'text-overflow'), 'ellipsis')
+  assert.equal(decl(btn.body, 'white-space'), 'normal')
+  assert.equal(decl(btn.body, 'overflow'), 'visible')
+  assert.equal(decl(btn.body, 'overflow-wrap'), 'anywhere')
 
   const ja = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../src/i18n/ja.json'), 'utf8'))
   const en = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../src/i18n/en.json'), 'utf8'))
