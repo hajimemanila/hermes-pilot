@@ -378,3 +378,123 @@ test('Layer 2 CLI: --json contract, exit code and English-only output', () => {
   const source = fs.readFileSync(CHECKER, 'utf8')
   assert.equal(cjk.test(source), false, 'check-coherence.mjs must stay ASCII')
 })
+
+test('analyzeCoherence は同期 fs 呼び出しゼロ・各ファイル最大 1 回の非同期単一パスで同一結果を返す', async () => {
+  const root = tempDir()
+  write(root, 'src/a.js', 'const ok = 1\n// TODO: clean\n// FIXME: check\nBAD_ONE()\n')
+  write(root, 'src/b.js', 'const ok = 2\nBAD_ONE()\nBAD_TWO()\n')
+  write(root, 'src/c.js', 'FORBIDDEN_START_LINE\n' + lines(25, '// TODO line'))
+  write(root, 'src/ignored-rule.js', 'BAD_ONE()\n')
+  // maxDepth (12) を超える深いファイル（git-hotspot フォールバック確認用）
+  const deepRel = `${Array.from({ length: 14 }, (_, i) => `d${i}`).join('/')}/deep.js`
+  write(root, deepRel, '// HACK deep\nexport const deep = 1\n')
+  // SPEC（アクティブ 2 件でバッチ ID 重複 + status:archived 1 件 + docs/archive 1 件）
+  write(root, 'docs/SPEC-ONE.md', '# SPEC: ONE\n\n### Batch DUP-1: first\n')
+  write(root, 'docs/SPEC-TWO.md', '# SPEC: TWO\n\n### Batch DUP-1: second\n')
+  write(root, 'docs/SPEC-OLD.md', '# SPEC: OLD\n\n- **Status**: archived\n\n### Batch DUP-1: old\n')
+  write(root, 'docs/archive/SPEC-ARCHIVED.md', '# SPEC: ARCHIVED\n\n### Batch DUP-1: archived\n')
+  write(root, 'baseline.json', JSON.stringify({ files: { 'src/c.js': 20 } }))
+  write(
+    root,
+    '.hermes-coherence.json',
+    JSON.stringify({
+      maxLines: 50,
+      hotspotTouches: 5,
+      baselineFile: 'baseline.json',
+      forbiddenPatterns: [
+        { pattern: 'BAD_ONE', ignore: ['src/ignored-rule.js'], message: 'no bad one' },
+        { pattern: '[invalid' },
+        { pattern: 'BAD_TWO', files: ['src/*.js'] },
+        { pattern: '^FORBIDDEN_START_LINE$' },
+      ],
+    }),
+  )
+
+  const syncCalls = { readdirSync: 0, statSync: 0, readFileSync: 0, existsSync: 0 }
+  const asyncReadCounts = new Map()
+  const origReaddirSync = fs.readdirSync
+  const origStatSync = fs.statSync
+  const origReadFileSync = fs.readFileSync
+  const origExistsSync = fs.existsSync
+  const origReadFileAsync = fs.promises.readFile
+
+  fs.readdirSync = function (...args) {
+    syncCalls.readdirSync += 1
+    return origReaddirSync.apply(this, args)
+  }
+  fs.statSync = function (...args) {
+    syncCalls.statSync += 1
+    return origStatSync.apply(this, args)
+  }
+  fs.readFileSync = function (...args) {
+    syncCalls.readFileSync += 1
+    return origReadFileSync.apply(this, args)
+  }
+  fs.existsSync = function (...args) {
+    syncCalls.existsSync += 1
+    return origExistsSync.apply(this, args)
+  }
+  fs.promises.readFile = function (target, ...args) {
+    const key = path.relative(root, path.resolve(String(target))).split(path.sep).join('/')
+    asyncReadCounts.set(key, (asyncReadCounts.get(key) ?? 0) + 1)
+    return origReadFileAsync.call(this, target, ...args)
+  }
+
+  let report
+  try {
+    report = await analyzeCoherence(root, {
+      debtSpikeLimit: 5,
+      gitHotspots: async () => [
+        { file: 'src/a.js', touches: 8 },
+        { file: 'src/deleted.js', touches: 9 },
+        { file: deepRel, touches: 6 },
+      ],
+    })
+  } finally {
+    fs.readdirSync = origReaddirSync
+    fs.statSync = origStatSync
+    fs.readFileSync = origReadFileSync
+    fs.existsSync = origExistsSync
+    fs.promises.readFile = origReadFileAsync
+  }
+
+  // 1) 同期 fs 呼び出しは一切発生しない
+  assert.deepEqual(syncCalls, { readdirSync: 0, statSync: 0, readFileSync: 0, existsSync: 0 })
+
+  // 2) 各ソースファイルとアクティブ SPEC は最大 1 回だけ読まれ、docs/archive/ は読まれない
+  for (const rel of ['src/a.js', 'src/b.js', 'src/c.js', 'src/ignored-rule.js', deepRel, 'docs/SPEC-ONE.md', 'docs/SPEC-TWO.md']) {
+    assert.equal(asyncReadCounts.get(rel), 1, `${rel} must be read exactly once`)
+  }
+  assert.equal(asyncReadCounts.get('docs/archive/SPEC-ARCHIVED.md') ?? 0, 0, 'archived spec dir must not be read')
+
+  // 3) 出力契約とシグナル順序が維持される
+  assert.equal(report.ok, false)
+  assert.equal(report.recommendedSweep, 'contracts')
+  assert.equal(report.summary.activeSpecCount, 2)
+  assert.equal(report.summary.archivedSpecCount, 2)
+  assert.equal(report.summary.duplicateBatchIdCount, 1)
+  assert.equal(report.summary.hotspotCount, 2)
+  assert.deepEqual(
+    report.hotspots.map((h) => h.file),
+    ['src/a.js', deepRel],
+  )
+  assert.deepEqual(
+    report.hardFails.map((h) => ({ pattern: h.pattern, files: h.files })),
+    [
+      {
+        pattern: 'BAD_ONE',
+        files: [
+          { file: 'src/a.js', line: 4 },
+          { file: 'src/b.js', line: 2 },
+        ],
+      },
+      { pattern: 'BAD_TWO', files: [{ file: 'src/b.js', line: 3 }] },
+      { pattern: '^FORBIDDEN_START_LINE$', files: [{ file: 'src/c.js', line: 1 }] },
+    ],
+  )
+  assert.deepEqual(
+    report.softSignals.map((s) => s.rule),
+    ['file-bloat', 'git-hotspot', 'git-hotspot', 'duplicate-batch-id', 'debt-spike', 'forbidden-pattern'],
+  )
+})
+

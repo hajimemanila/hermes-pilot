@@ -38,70 +38,16 @@ export const UNIVERSAL_DEFAULTS = {
 
 /** 走査しないディレクトリ（言語非依存の一般的な生成物・依存・VCS）。 */
 const IGNORE_DIRS = new Set([
-  '.git',
-  '.hg',
-  '.svn',
-  'node_modules',
-  'bower_components',
-  '.venv',
-  'venv',
-  'env',
-  'vendor',
-  'target',
-  'dist',
-  'dist-demo',
-  'dist.next',
-  'dist.prev',
-  'build',
-  'out',
-  '.next',
-  '.nuxt',
-  '.svelte-kit',
-  '.turbo',
-  'coverage',
-  '__pycache__',
-  '.mypy_cache',
-  '.pytest_cache',
-  '.worktrees',
-  '.gradle',
-  '.idea',
-  'Pods',
+  '.git', '.hg', '.svn', 'node_modules', 'bower_components', '.venv', 'venv', 'env', 'vendor', 'target',
+  'dist', 'dist-demo', 'dist.next', 'dist.prev', 'build', 'out', '.next', '.nuxt', '.svelte-kit', '.turbo',
+  'coverage', '__pycache__', '.mypy_cache', '.pytest_cache', '.worktrees', '.gradle', '.idea', 'Pods',
 ])
 
 /** 行数を数える対象（テキストのソースだけ。画像・lockfile は数えない）。 */
 const SOURCE_EXT = new Set([
-  '.js',
-  '.mjs',
-  '.cjs',
-  '.jsx',
-  '.ts',
-  '.tsx',
-  '.py',
-  '.rb',
-  '.go',
-  '.rs',
-  '.java',
-  '.kt',
-  '.kts',
-  '.swift',
-  '.c',
-  '.h',
-  '.cc',
-  '.cpp',
-  '.hpp',
-  '.cs',
-  '.php',
-  '.ex',
-  '.exs',
-  '.dart',
-  '.scala',
-  '.sh',
-  '.css',
-  '.scss',
-  '.less',
-  '.html',
-  '.vue',
-  '.svelte',
+  '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.py', '.rb', '.go', '.rs', '.java', '.kt', '.kts', '.swift',
+  '.c', '.h', '.cc', '.cpp', '.hpp', '.cs', '.php', '.ex', '.exs', '.dart', '.scala', '.sh',
+  '.css', '.scss', '.less', '.html', '.vue', '.svelte',
 ])
 
 /** 設定ファイルの上限（64KB。これを超えるものは読まない）。 */
@@ -134,12 +80,41 @@ function globToRegExp(glob) {
   return new RegExp(`^${src}$`)
 }
 
-/** ファイルを 1 行ずつ安全に読む（巨大ファイル・バイナリ・権限エラーは null）。 */
+/** 非同期ファイル I/O の同時実行上限（EMFILE・メモリ膨張の抑止）。 */
+const IO_CONCURRENCY = 24
+
+/** 上限付き並列イテレータ。 */
+async function forEachWithConcurrency(items, limit, fn) {
+  let next = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const idx = next++
+      await fn(items[idx], idx)
+    }
+  })
+  await Promise.all(workers)
+}
+
+/** ファイル存在確認（非同期）。 */
+async function fileExistsAsync(abs) {
+  return fs.promises.access(abs).then(() => true, () => false)
+}
+
+/** ファイルを安全に読む（同期・エクスポート関数互換用）。 */
 function readText(abs, maxBytes = 2 * 1024 * 1024) {
   try {
     const st = fs.statSync(abs)
-    if (!st.isFile() || st.size > maxBytes) return null
-    return fs.readFileSync(abs, 'utf8')
+    return st.isFile() && st.size <= maxBytes ? fs.readFileSync(abs, 'utf8') : null
+  } catch {
+    return null
+  }
+}
+
+/** ファイルを安全に読む（非同期・巨大ファイル・バイナリ・権限エラーは null）。 */
+async function readTextAsync(abs, maxBytes = 2 * 1024 * 1024) {
+  try {
+    const st = await fs.promises.stat(abs)
+    return st.isFile() && st.size <= maxBytes ? await fs.promises.readFile(abs, 'utf8') : null
   } catch {
     return null
   }
@@ -148,9 +123,11 @@ function readText(abs, maxBytes = 2 * 1024 * 1024) {
 /** 行数（末尾の改行は数えない）。 */
 function countLines(text) {
   if (!text) return 0
-  const lines = text.split('\n')
-  if (lines[lines.length - 1] === '') lines.pop()
-  return lines.length
+  let count = 1
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) count += 1
+  }
+  return text.charCodeAt(text.length - 1) === 10 ? count - 1 : count
 }
 
 /**
@@ -160,6 +137,20 @@ function countLines(text) {
  * @param {{ignoreGlobs?: string[], maxDepth?: number}} [opts] 除外 glob と深さ上限
  * @returns {Array<{rel: string, abs: string}>} 列挙結果（パス昇順）
  */
+/** ディレクトリ走査のエントリを分類し、ソースファイルを out へ、サブディレクトリを onDir へ渡す。 */
+function collectDirEntries(dir, root, ignores, entries, out, onDir) {
+  for (const entry of entries) {
+    const abs = path.join(dir, entry.name)
+    const rel = path.relative(root, abs).split(path.sep).join('/')
+    if (entry.isDirectory()) {
+      if (!IGNORE_DIRS.has(entry.name) && !ignores.some((re) => re.test(rel))) onDir(abs)
+      continue
+    }
+    if (!entry.isFile() || ignores.some((re) => re.test(rel))) continue
+    if (SOURCE_EXT.has(path.extname(entry.name).toLowerCase())) out.push({ rel, abs })
+  }
+}
+
 export function listSourceFiles(repoRoot, opts = {}) {
   const root = path.resolve(String(repoRoot ?? ''))
   const ignores = (opts.ignoreGlobs ?? []).map(globToRegExp)
@@ -167,28 +158,36 @@ export function listSourceFiles(repoRoot, opts = {}) {
   const out = []
   const walk = (dir, depth) => {
     if (depth > maxDepth) return
-    let entries = []
+    let entries
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true })
     } catch {
       return
     }
-    for (const entry of entries) {
-      const abs = path.join(dir, entry.name)
-      const rel = path.relative(root, abs).split(path.sep).join('/')
-      if (entry.isDirectory()) {
-        if (IGNORE_DIRS.has(entry.name)) continue
-        if (ignores.some((re) => re.test(rel))) continue
-        walk(abs, depth + 1)
-        continue
-      }
-      if (!entry.isFile()) continue
-      if (ignores.some((re) => re.test(rel))) continue
-      if (!SOURCE_EXT.has(path.extname(entry.name).toLowerCase())) continue
-      out.push({ rel, abs })
-    }
+    collectDirEntries(dir, root, ignores, entries, out, (sub) => walk(sub, depth + 1))
   }
   walk(root, 0)
+  return out.sort((a, b) => a.rel.localeCompare(b.rel))
+}
+
+/** リポジトリ内のソースファイルを非同期で列挙する（上限付き並列・パス昇順）。 */
+async function listSourceFilesAsync(repoRoot, opts = {}) {
+  const root = path.resolve(String(repoRoot ?? ''))
+  const ignores = (opts.ignoreGlobs ?? []).map(globToRegExp)
+  const maxDepth = Number.isFinite(opts.maxDepth) ? opts.maxDepth : UNIVERSAL_DEFAULTS.maxDepth
+  const out = []
+  let level = [root]
+  for (let depth = 0; depth <= maxDepth && level.length > 0; depth += 1) {
+    const nextLevel = []
+    await forEachWithConcurrency(level, IO_CONCURRENCY, async (dir) => {
+      const entries = await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => null)
+      if (!entries) return
+      collectDirEntries(dir, root, ignores, entries, out, (sub) => {
+        if (depth < maxDepth) nextLevel.push(sub)
+      })
+    })
+    level = nextLevel
+  }
   return out.sort((a, b) => a.rel.localeCompare(b.rel))
 }
 
@@ -267,39 +266,63 @@ export function isArchivedSpecText(text) {
   return head.some((line) => ARCHIVED_RE.test(line))
 }
 
-/** リポジトリ内の SPEC を数える（`spec-sprawl` の材料）。 */
-function countSpecs(repoRoot) {
+/** 1 件の SPEC 本文から重複排除しつつバッチ ID を記録する。 */
+function collectBatchIds(text, rel, byId) {
+  const own = new Set()
+  for (const line of text.split(/\r?\n/)) {
+    const m = BATCH_HEADING_RE.exec(line)
+    if (m && !own.has(m[1])) own.add(m[1])
+  }
+  for (const id of own) {
+    if (!byId.has(id)) byId.set(id, new Set())
+    byId.get(id).add(rel)
+  }
+}
+
+/** 重複バッチ ID の集計結果をファイル数降順・ID 昇順で整形する。 */
+function sortDuplicateBatches(byId) {
+  return [...byId.entries()]
+    .filter(([, files]) => files.size > 1)
+    .map(([batchId, files]) => ({ batchId, files: [...files].sort() }))
+    .sort((a, b) => b.files.length - a.files.length || a.batchId.localeCompare(b.batchId))
+}
+
+/** リポジトリ内の SPEC 数とアクティブ SPEC 間の重複バッチ ID を 1 パス非同期で集計する。 */
+async function scanSpecsAsync(repoRoot) {
   const dirs = [repoRoot, path.join(repoRoot, 'docs'), path.join(repoRoot, 'docs', 'archive')]
-  let active = 0
-  let archived = 0
+  const dirLists = await Promise.all(dirs.map((dir) => fs.promises.readdir(dir).then((names) => ({ dir, names }), () => ({ dir, names: [] }))))
   const seen = new Set()
-  for (const dir of dirs) {
-    let names = []
-    try {
-      names = fs.readdirSync(dir)
-    } catch {
-      continue
-    }
+  const candidates = []
+  for (const { dir, names } of dirLists) {
     for (const name of names) {
       if (!SPEC_FILE_RE.test(name)) continue
       const abs = path.join(dir, name)
-      let st
-      try {
-        st = fs.statSync(abs)
-      } catch {
-        continue
-      }
-      if (!st.isFile()) continue
       const rel = path.relative(repoRoot, abs).split(path.sep).join('/')
-      if (seen.has(rel)) continue
-      seen.add(rel)
-      const text = readText(abs, 1024 * 1024)
-      const inArchiveDir = rel.startsWith('docs/archive/')
-      if (inArchiveDir || isArchivedSpecText(text ?? '')) archived += 1
-      else active += 1
+      if (!seen.has(rel)) {
+        seen.add(rel)
+        candidates.push({ abs, rel })
+      }
     }
   }
-  return { active, archived }
+  let active = 0
+  let archived = 0
+  const byId = new Map()
+  await forEachWithConcurrency(candidates, IO_CONCURRENCY, async ({ abs, rel }) => {
+    const st = await fs.promises.stat(abs).catch(() => null)
+    if (!st?.isFile()) return
+    if (rel.startsWith('docs/archive/')) {
+      archived += 1
+      return
+    }
+    const text = st.size <= 1024 * 1024 ? await fs.promises.readFile(abs, 'utf8').catch(() => null) : null
+    if (text !== null && isArchivedSpecText(text)) {
+      archived += 1
+      return
+    }
+    active += 1
+    if (text !== null) collectBatchIds(text, rel, byId)
+  })
+  return { specCounts: { active, archived }, duplicateBatches: sortDuplicateBatches(byId) }
 }
 
 /**
@@ -314,7 +337,6 @@ function countSpecs(repoRoot) {
 export function duplicateBatchIds(repoRoot) {
   const dirs = [repoRoot, path.join(repoRoot, 'docs'), path.join(repoRoot, 'docs', 'archive')]
   const seen = new Set()
-  /** @type {Map<string, Set<string>>} */
   const byId = new Map()
   for (const dir of dirs) {
     let names = []
@@ -339,46 +361,18 @@ export function duplicateBatchIds(repoRoot) {
       if (rel.startsWith('docs/archive/')) continue
       const text = readText(abs, 1024 * 1024)
       if (text === null || isArchivedSpecText(text)) continue
-      const own = new Set()
-      for (const line of text.split(/\r?\n/)) {
-        const m = BATCH_HEADING_RE.exec(line)
-        if (m && !own.has(m[1])) own.add(m[1])
-      }
-      for (const id of own) {
-        if (!byId.has(id)) byId.set(id, new Set())
-        byId.get(id).add(rel)
-      }
+      collectBatchIds(text, rel, byId)
     }
   }
-  return [...byId.entries()]
-    .filter(([, files]) => files.size > 1)
-    .map(([batchId, files]) => ({ batchId, files: [...files].sort() }))
-    .sort((a, b) => b.files.length - a.files.length || a.batchId.localeCompare(b.batchId))
+  return sortDuplicateBatches(byId)
 }
 
-/**
- * `.hermes-coherence.json`（Layer 2）を読む。無ければ `null`（＝ Layer 2 無効）。
- *
- * **境界検証**: 64KB 超・JSON 不正・配列/オブジェクト以外は無効として扱い、
- * 例外は投げない（診断で本体を落とさない）。
- *
- * @param {string} repoRoot リポジトリの絶対パス
- * @returns {{raw: object, ignoreGlobs: string[], maxLines: number|null, hotspotDays: number|null,
- *            hotspotTouches: number|null, baselineFile: string|null, forbiddenPatterns: Array<object>,
- *            checker: string|null} | null} 正規化した設定
- */
-export function readRepoConfig(repoRoot) {
-  const file = path.join(repoRoot, '.hermes-coherence.json')
-  let st
-  try {
-    st = fs.statSync(file)
-  } catch {
-    return null
-  }
-  if (!st.isFile() || st.size > CONFIG_MAX_BYTES) return null
+/** `.hermes-coherence.json` 文字列をパース・正規化する。 */
+function parseRepoConfig(text) {
+  if (text === null) return null
   let raw
   try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'))
+    raw = JSON.parse(text)
   } catch {
     return null
   }
@@ -394,6 +388,26 @@ export function readRepoConfig(repoRoot) {
     forbiddenPatterns: Array.isArray(raw.forbiddenPatterns) ? raw.forbiddenPatterns.filter((p) => p && typeof p === 'object') : [],
     checker: typeof raw.checker === 'string' ? raw.checker : null,
   }
+}
+
+/**
+ * `.hermes-coherence.json`（Layer 2）を読む。無ければ `null`（＝ Layer 2 無効）。
+ *
+ * **境界検証**: 64KB 超・JSON 不正・配列/オブジェクト以外は無効として扱い、
+ * 例外は投げない（診断で本体を落とさない）。
+ *
+ * @param {string} repoRoot リポジトリの絶対パス
+ * @returns {{raw: object, ignoreGlobs: string[], maxLines: number|null, hotspotDays: number|null,
+ *            hotspotTouches: number|null, baselineFile: string|null, forbiddenPatterns: Array<object>,
+ *            checker: string|null} | null} 正規化した設定
+ */
+export function readRepoConfig(repoRoot) {
+  return parseRepoConfig(readText(path.join(repoRoot, '.hermes-coherence.json'), CONFIG_MAX_BYTES))
+}
+
+/** `.hermes-coherence.json` を非同期で読む。 */
+async function readRepoConfigAsync(repoRoot) {
+  return parseRepoConfig(await readTextAsync(path.join(repoRoot, '.hermes-coherence.json'), CONFIG_MAX_BYTES))
 }
 
 /**
@@ -413,12 +427,12 @@ export function resolveInsideRepo(repoRoot, rel) {
   return abs
 }
 
-/** ラチェット基準（`baselineFile`）を読む。無ければ空。 */
-function readBaseline(repoRoot, baselineFile) {
+/** ラチェット基準（`baselineFile`）を非同期で読む。無ければ空。 */
+async function readBaselineAsync(repoRoot, baselineFile) {
   if (!baselineFile) return {}
   const abs = resolveInsideRepo(repoRoot, baselineFile)
   if (!abs) return {}
-  const text = readText(abs, CONFIG_MAX_BYTES)
+  const text = await readTextAsync(abs, CONFIG_MAX_BYTES)
   if (!text) return {}
   try {
     const parsed = JSON.parse(text)
@@ -456,12 +470,12 @@ export function minimalCheckerEnv(baseEnv = process.env) {
   return out
 }
 
-export function runRepoChecker(repoRoot, rel) {
+export async function runRepoChecker(repoRoot, rel) {
   const abs = resolveInsideRepo(repoRoot, rel)
   const ext = abs ? path.extname(abs).toLowerCase() : ''
   const soft = (message) => ({ ok: false, hardFails: [], softSignals: [{ rule: 'repo-checker', severity: 'soft', message }] })
-  if (!abs || !['.mjs', '.js', '.cjs'].includes(ext)) return Promise.resolve(soft(`checker must be a relative .mjs/.js file: ${rel}`))
-  if (!fs.existsSync(abs)) return Promise.resolve(soft(`checker not found: ${rel}`))
+  if (!abs || !['.mjs', '.js', '.cjs'].includes(ext)) return soft(`checker must be a relative .mjs/.js file: ${rel}`)
+  if (!(await fileExistsAsync(abs))) return soft(`checker not found: ${rel}`)
   return new Promise((resolve) => {
     execFile(
       process.execPath,
@@ -501,13 +515,13 @@ function recommendSweep({ hardFails, bloat, hotspots, sprawl }) {
  */
 export async function analyzeCoherence(repoRoot, opts = {}) {
   const root = path.resolve(String(repoRoot ?? '.'))
-  const cfg = opts.withRepoConfig === false ? null : readRepoConfig(root)
+  const cfg = opts.withRepoConfig === false ? null : await readRepoConfigAsync(root)
   const maxLines = Number(opts.maxLines ?? cfg?.maxLines ?? UNIVERSAL_DEFAULTS.maxLines)
   const hotspotDays = Number(opts.hotspotDays ?? cfg?.hotspotDays ?? UNIVERSAL_DEFAULTS.hotspotDays)
   const hotspotTouches = Number(opts.hotspotTouches ?? cfg?.hotspotTouches ?? UNIVERSAL_DEFAULTS.hotspotTouches)
   const specSprawlLimit = Number(opts.specSprawlLimit ?? UNIVERSAL_DEFAULTS.specSprawlLimit)
   const debtSpikeLimit = Number(opts.debtSpikeLimit ?? UNIVERSAL_DEFAULTS.debtSpikeLimit)
-  const baseline = readBaseline(root, cfg?.baselineFile)
+  const baseline = await readBaselineAsync(root, cfg?.baselineFile)
   const ignoreGlobs = cfg?.ignoreGlobs ?? []
   const ignoreRes = ignoreGlobs.map(globToRegExp)
 
@@ -516,17 +530,77 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
   /** @type {Array<object>} */
   const softSignals = []
 
-  /* --- Layer 1: file-bloat（言語非依存・ラチェット対応） --- */
-  const files = listSourceFiles(root, { ignoreGlobs })
+  /* --- Layer 2: forbiddenPatterns の事前コンパイル --- */
+  const compiledPatterns = []
+  const invalidPatternSignals = []
+  for (const entry of cfg?.forbiddenPatterns ?? []) {
+    const pattern = String(entry.pattern ?? '')
+    if (!pattern) continue
+    let re
+    try {
+      re = new RegExp(pattern)
+    } catch {
+      invalidPatternSignals.push({ rule: 'forbidden-pattern', severity: 'soft', message: `invalid pattern: ${pattern}` })
+      continue
+    }
+    compiledPatterns.push({
+      entry,
+      pattern,
+      re,
+      canPrecheck: !/[\^$]/.test(pattern),
+      globs: Array.isArray(entry.files) && entry.files.length ? entry.files.map(globToRegExp) : null,
+      except: Array.isArray(entry.ignore) && entry.ignore.length ? entry.ignore.map(globToRegExp) : null,
+      hits: [],
+    })
+  }
+
+  /* --- 独立した読み取り専用走査を並列実行（ファイル列挙 / git-hotspot / SPEC 走査） --- */
+  const gitFn = typeof opts.gitHotspots === 'function' ? opts.gitHotspots : gitHotspots
+  const [files, touchList, { specCounts, duplicateBatches }] = await Promise.all([
+    listSourceFilesAsync(root, { ignoreGlobs }),
+    Promise.resolve()
+      .then(() => gitFn(root, { days: hotspotDays }))
+      .catch(() => []),
+    scanSpecsAsync(root),
+  ])
+
+  /* --- 単一非同期パス: file-bloat / lineMap / debtCountMap / forbiddenPatterns --- */
+  const lineMap = new Map()
+  const debtCountMap = new Map()
   const bloat = []
-  for (const { rel, abs } of files) {
-    const text = readText(abs)
-    if (text === null) continue
+  await forEachWithConcurrency(files, IO_CONCURRENCY, async ({ rel, abs }, idx) => {
+    const text = await readTextAsync(abs)
+    if (text === null) {
+      lineMap.set(rel, null)
+      return
+    }
     const lines = countLines(text)
+    lineMap.set(rel, lines)
     const limit = baseline[rel] ?? maxLines
     if (lines > limit) bloat.push({ file: rel, lines, limit })
-  }
-  bloat.sort((a, b) => b.lines - a.lines)
+
+    const debtMatches = text.match(DEBT_RE)
+    debtCountMap.set(rel, debtMatches ? debtMatches.length : 0)
+
+    if (compiledPatterns.length) {
+      let splitLines = null
+      for (const rule of compiledPatterns) {
+        if (rule.globs && !rule.globs.some((g) => g.test(rel))) continue
+        if (rule.except && rule.except.some((g) => g.test(rel))) continue
+        if (rule.canPrecheck && !rule.re.test(text)) continue
+        if (splitLines === null) splitLines = text.split('\n')
+        for (let i = 0; i < splitLines.length; i += 1) {
+          if (rule.re.test(splitLines[i])) {
+            rule.hits.push({ idx, file: rel, line: i + 1 })
+            break
+          }
+        }
+      }
+    }
+  })
+
+  /* --- Layer 1: file-bloat（言語非依存・ラチェット対応） --- */
+  bloat.sort((a, b) => b.lines - a.lines || a.file.localeCompare(b.file))
   for (const item of bloat.slice(0, 20)) {
     softSignals.push({
       rule: 'file-bloat',
@@ -538,30 +612,38 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
     })
   }
 
-  /* --- Layer 1: git-hotspot（`.git` 不在は空配列で安全スキップ） --- */
-  const gitFn = typeof opts.gitHotspots === 'function' ? opts.gitHotspots : gitHotspots
-  let touchList = []
-  try {
-    touchList = await gitFn(root, { days: hotspotDays })
-  } catch {
-    touchList = []
-  }
-  const lineMap = new Map(files.map((f) => [f.rel, null]))
+  /* --- Layer 1: git-hotspot（lineMap 再利用・未走査パスのみ非同期フォールバック） --- */
   const hotspots = []
+  const missingHotspotItems = []
   for (const item of Array.isArray(touchList) ? touchList : []) {
     const normRel = String(item?.file ?? '').replace(/\\/g, '/').replace(/^\.\//, '')
     if (!normRel || item.touches < hotspotTouches) continue
     if (ignoreRes.some((re) => re.test(normRel))) continue
-    let lines = lineMap.get(normRel)
-    if (lines === undefined) lines = null
-    if (lines === null) {
-      const text = readText(path.join(root, normRel))
-      // Ignore deleted historical files so git-hotspot reflects live files only
-      if (text === null) continue
-      lines = countLines(text)
-      lineMap.set(normRel, lines)
+    if (lineMap.has(normRel)) {
+      const lines = lineMap.get(normRel)
+      if (lines === null) continue
+      hotspots.push({ file: normRel, touches: item.touches, lines })
+    } else {
+      missingHotspotItems.push({ normRel, touches: item.touches })
     }
-    hotspots.push({ file: normRel, touches: item.touches, lines })
+  }
+  if (missingHotspotItems.length) {
+    const uniqueMissing = [...new Set(missingHotspotItems.map((x) => x.normRel))]
+    await forEachWithConcurrency(uniqueMissing, IO_CONCURRENCY, async (normRel) => {
+      const text = await readTextAsync(path.join(root, normRel))
+      if (text === null) {
+        lineMap.set(normRel, null)
+        return
+      }
+      lineMap.set(normRel, countLines(text))
+      const debtMatches = text.match(DEBT_RE)
+      debtCountMap.set(normRel, debtMatches ? debtMatches.length : 0)
+    })
+    for (const { normRel, touches } of missingHotspotItems) {
+      const lines = lineMap.get(normRel)
+      if (lines === null || lines === undefined) continue
+      hotspots.push({ file: normRel, touches, lines })
+    }
   }
   hotspots.sort((a, b) => b.touches - a.touches || a.file.localeCompare(b.file))
   for (const item of hotspots.slice(0, 20)) {
@@ -576,7 +658,6 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
   }
 
   /* --- Layer 1: spec-sprawl（アクティブ SPEC の数） --- */
-  const specCounts = countSpecs(root)
   if (specCounts.active > specSprawlLimit) {
     softSignals.push({
       rule: 'spec-sprawl',
@@ -588,7 +669,6 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
   }
 
   /* --- Layer 1: duplicate-batch-id（アクティブ SPEC 間の ID 衝突。D91） --- */
-  const duplicateBatches = duplicateBatchIds(root)
   for (const dup of duplicateBatches.slice(0, 20)) {
     softSignals.push({
       rule: 'duplicate-batch-id',
@@ -600,14 +680,12 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
     })
   }
 
-  /* --- Layer 1: debt-spike（直近変更ファイルの TODO/FIXME/HACK 集中） --- */
+  /* --- Layer 1: debt-spike（単一パスで集計済みの負債マーカー数を利用） --- */
   const debtTargets = [...new Set([...hotspots.map((h) => h.file), ...bloat.slice(0, 5).map((b) => b.file)])]
   let debtTotal = 0
   const debtFiles = []
   for (const rel of debtTargets.slice(0, 20)) {
-    const text = readText(path.join(root, rel))
-    if (text === null) continue
-    const count = (text.match(DEBT_RE) ?? []).length
+    const count = debtCountMap.get(rel) ?? 0
     if (!count) continue
     debtTotal += count
     debtFiles.push({ file: rel, count })
@@ -624,42 +702,20 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
   }
 
   /* --- Layer 2: forbiddenPatterns（宣言型・Hard Fail） --- */
+  for (const sig of invalidPatternSignals) softSignals.push(sig)
   let repoChecker = false
-  for (const entry of cfg?.forbiddenPatterns ?? []) {
-    const pattern = String(entry.pattern ?? '')
-    if (!pattern) continue
-    let re
-    try {
-      re = new RegExp(pattern)
-    } catch {
-      softSignals.push({ rule: 'forbidden-pattern', severity: 'soft', message: `invalid pattern: ${pattern}` })
-      continue
-    }
-    const globs = Array.isArray(entry.files) && entry.files.length ? entry.files.map(globToRegExp) : null
-    const except = Array.isArray(entry.ignore) && entry.ignore.length ? entry.ignore.map(globToRegExp) : null
-    const hits = []
-    for (const { rel, abs } of files) {
-      if (globs && !globs.some((g) => g.test(rel))) continue
-      if (except && except.some((g) => g.test(rel))) continue
-      const text = readText(abs)
-      if (text === null) continue
-      const lines = text.split('\n')
-      for (let i = 0; i < lines.length; i += 1) {
-        if (re.test(lines[i])) {
-          hits.push({ file: rel, line: i + 1 })
-          break
-        }
-      }
-    }
-    if (hits.length) {
-      hardFails.push({
-        rule: 'forbidden-pattern',
-        severity: 'hard',
-        message: entry.message ? String(entry.message) : `forbidden pattern "${pattern}" found in ${hits.length} file(s)`,
-        pattern,
-        files: hits.slice(0, 10),
-      })
-    }
+  for (const rule of compiledPatterns) {
+    if (!rule.hits.length) continue
+    rule.hits.sort((a, b) => a.idx - b.idx)
+    hardFails.push({
+      rule: 'forbidden-pattern',
+      severity: 'hard',
+      message: rule.entry.message
+        ? String(rule.entry.message)
+        : `forbidden pattern "${rule.pattern}" found in ${rule.hits.length} file(s)`,
+      pattern: rule.pattern,
+      files: rule.hits.slice(0, 10).map(({ file, line }) => ({ file, line })),
+    })
   }
 
   /* --- Layer 2: repo checker（相対 .mjs/.js のみ・境界検証 + プラグイン管理の許可リスト必須） --- */
@@ -667,7 +723,7 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
   if (cfg?.checker) {
     const abs = resolveInsideRepo(root, cfg.checker)
     const ext = abs ? path.extname(abs).toLowerCase() : ''
-    if (!abs || !['.mjs', '.js', '.cjs'].includes(ext) || !fs.existsSync(abs)) {
+    if (!abs || !['.mjs', '.js', '.cjs'].includes(ext) || !(await fileExistsAsync(abs))) {
       const result = await runRepoChecker(root, cfg.checker)
       repoChecker = result.ok
       for (const issue of result.softSignals) softSignals.push({ ...issue, severity: 'soft' })
