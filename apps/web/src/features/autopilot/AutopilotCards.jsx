@@ -268,22 +268,22 @@ export function StarterStage({ recipes = [], onStartSeed, onOpenPicker, onSwitch
 
       <div className="ap-recipe-rail" role="list" aria-label={t('autopilot.recipesAria')}>
         {recipes.map((r) => (
-          <button
-            key={r.id}
-            type="button"
-            role="listitem"
-            disabled={busy}
-            className={`ap-recipe-card ap-theme-${r.accent}`}
-            onClick={(e) => {
-              haptic('action')
-              launch(t(r.seedKey), e)
-            }}
-          >
-            <span className="ap-recipe-icon" aria-hidden="true">{r.icon}</span>
-            <span className="ap-recipe-title">{t(r.titleKey)}</span>
-            <span className="ap-recipe-sub">{t(r.subKey)}</span>
-            <span className="ap-recipe-go">{t('autopilot.recipeStart')} →</span>
-          </button>
+          <div key={r.id} role="listitem" className="ap-recipe-item">
+            <button
+              type="button"
+              disabled={busy}
+              className={`ap-recipe-card ap-theme-${r.accent}`}
+              onClick={(e) => {
+                haptic('action')
+                launch(t(r.seedKey), e)
+              }}
+            >
+              <span className="ap-recipe-icon" aria-hidden="true">{r.icon}</span>
+              <span className="ap-recipe-title">{t(r.titleKey)}</span>
+              <span className="ap-recipe-sub">{t(r.subKey)}</span>
+              <span className="ap-recipe-go">{t('autopilot.recipeStart')} →</span>
+            </button>
+          </div>
         ))}
       </div>
 
@@ -524,6 +524,7 @@ export function LiveStudioCard({
                 value={memoText}
                 onChange={(e) => setMemoText(e.target.value)}
                 placeholder={onSendNudge ? t('autopilot.nudge.placeholder') : t('autopilot.live.memoPlaceholder')}
+                aria-label={onSendNudge ? t('autopilot.nudge.label') : t('autopilot.live.memoLabel')}
               />
             </FormField>
             <button type="submit" className="ap-remix-send">

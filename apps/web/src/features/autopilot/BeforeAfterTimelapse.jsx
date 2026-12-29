@@ -19,13 +19,17 @@ export function BeforeAfterTimelapse({ beforeUrl = null, afterUrl = null, title 
     )
   }
 
+  const isBefore = !playing && split >= 85
+  const isAfter = !playing && split <= 15
+
   return (
     <div className="ap-timelapse" aria-label={t('autopilot.timelapse.aria')}>
       <div className="ap-timelapse-controls">
         <div className="ap-timelapse-tabs">
           <button
             type="button"
-            className={`ap-timelapse-btn${!playing && split >= 85 ? ' active' : ''}`}
+            className={`ap-timelapse-btn${isBefore ? ' active' : ''}`}
+            aria-pressed={isBefore}
             onClick={() => {
               haptic('tap')
               setPlaying(false)
@@ -36,7 +40,8 @@ export function BeforeAfterTimelapse({ beforeUrl = null, afterUrl = null, title 
           </button>
           <button
             type="button"
-            className={`ap-timelapse-btn${!playing && split <= 15 ? ' active' : ''}`}
+            className={`ap-timelapse-btn${isAfter ? ' active' : ''}`}
+            aria-pressed={isAfter}
             onClick={() => {
               haptic('tap')
               setPlaying(false)
@@ -49,6 +54,7 @@ export function BeforeAfterTimelapse({ beforeUrl = null, afterUrl = null, title 
         <button
           type="button"
           className={`ap-timelapse-btn${playing ? ' active' : ''}`}
+          aria-pressed={playing}
           onClick={() => {
             haptic('action')
             setPlaying((v) => !v)

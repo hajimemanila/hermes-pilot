@@ -934,8 +934,12 @@ export function App() {
 
       <main className="panes" id="main-content" tabIndex={-1}>
         <h1 className="sr-only">{activeViewTitle}</h1>
-        {booting ? <Loader label={t('common.loading')} /> : lens === 'autopilot' ? <AutopilotView overview={overview} notify={notify} onSwitchCockpit={(e) => switchLens('cockpit', e)} /> : (
-          <>
+        {booting ? <Loader label={t('common.loading')} /> : lens === 'autopilot' ? (
+          <div id="ap-lens-panel-autopilot" role="tabpanel" aria-labelledby="ap-lens-tab-autopilot" className="lens-tabpanel">
+            <AutopilotView overview={overview} notify={notify} onSwitchCockpit={(e) => switchLens('cockpit', e)} />
+          </div>
+        ) : (
+          <div id="ap-lens-panel-cockpit" role="tabpanel" aria-labelledby="ap-lens-tab-cockpit" className="lens-tabpanel">
             {mountedTabs.tasks ? (
               <TabHost active={tab === 'tasks'}>
                 <ErrorBoundary tab="tasks">
@@ -1018,7 +1022,7 @@ export function App() {
                 </ErrorBoundary>
               </TabHost>
             ) : null}
-          </>
+          </div>
         )}
       </main>
 

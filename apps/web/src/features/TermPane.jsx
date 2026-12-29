@@ -412,7 +412,10 @@ export function TermPane({ notify, active = true }) {
     <div className="pane term">
       <div className="chat-head">
         <span className="chat-title">
-          {t('term.title')} <span className={`term-state ${state}`}>{t(`term.state.${state}`)}</span>
+          {t('term.title')}{' '}
+          <span className={`term-state ${state}`} role="status" aria-live="polite">
+            {t(`term.state.${state}`)}
+          </span>
         </span>
         <button className="link" onClick={() => setSheet(true)}>
           {t('term.snippets')}
@@ -463,31 +466,26 @@ export function TermPane({ notify, active = true }) {
         </div>
       ) : null}
 
-      <div className="term-host" ref={hostRef} />
+      <div className="term-host" ref={hostRef} role="region" aria-label={t('term.title')} />
       <div className="term-hint">{t('term.hint')}</div>
 
       {sheet ? (
         <Sheet title={t('term.snippetsTitle')} onClose={() => setSheet(false)}>
           <div className="list">
             {snippets.map((s) => (
-              <div
-                key={s.id}
-                className="list-item"
-                role="button"
-                tabIndex={0}
-                onClick={() => useSnippet(s, false)}
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget) return
-                  if (s.run && isSnippetImmediateKey(e)) {
-                    e.preventDefault()
-                    useSnippet(s, true)
-                  } else if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    useSnippet(s, false)
-                  }
-                }}
-              >
-                <span style={{ flex: 1, minWidth: 0 }}>
+              <div key={s.id} className="list-item list-item-split">
+                <button
+                  type="button"
+                  className="list-item-main"
+                  aria-keyshortcuts={s.run ? 'Shift+Enter' : undefined}
+                  onClick={() => useSnippet(s, false)}
+                  onKeyDown={(e) => {
+                    if (s.run && isSnippetImmediateKey(e)) {
+                      e.preventDefault()
+                      useSnippet(s, true)
+                    }
+                  }}
+                >
                   <span className="row-title" style={{ display: 'block' }}>
                     {s.label}
                     {s.hot ? <span className="pill" style={{ marginLeft: 8 }}>{t('term.bar')}</span> : null}
@@ -503,20 +501,20 @@ export function TermPane({ notify, active = true }) {
                       {s.note}
                     </span>
                   ) : null}
-                </span>
+                </button>
                 {s.run ? (
                   <button
                     type="button"
                     className="link"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      useSnippet(s, true)
-                    }}
+                    aria-label={`${t('term.run')}: ${s.label}`}
+                    onClick={() => useSnippet(s, true)}
                   >
                     {t('term.run')}
                   </button>
                 ) : (
-                  <Icon name="chevron" />
+                  <span className="list-item-trail" aria-hidden="true">
+                    <Icon name="chevron" />
+                  </span>
                 )}
               </div>
             ))}

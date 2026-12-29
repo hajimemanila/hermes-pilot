@@ -37,6 +37,7 @@ export function DeckRemixBar({
               value={noteText}
               onChange={(e) => onNoteText(e.target.value)}
               placeholder={t('autopilot.remix.note')}
+              aria-label={t('autopilot.remix.noteLabel')}
             />
           </FormField>
           <button type="submit" className="ap-remix-send">{t('autopilot.btn.go')}</button>

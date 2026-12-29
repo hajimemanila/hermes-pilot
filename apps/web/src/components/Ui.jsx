@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { haptic } from '../lib/haptic.js'
 import { resolveHoldClick, resolveHoldKeyDown, resolveHoldPointerComplete } from '../lib/holdConfirm.js'
 import { getTopModal, useModalDialog } from '../lib/useModalDialog.js'
+import { resolveRovingTabIndex } from '../lib/rovingTablist.js'
 import { useI18n } from '../i18n/index.js'
 
 /**
@@ -569,6 +570,76 @@ export function LiveAnnouncer({ polite = '', assertive = '' }) {
       </div>
     </>
   )
+}
+
+/**
+ * WAI-ARIA tablist 用のロービング tabindex・キーボード移動フック（WCAG 2.2 SC 2.1.1 / 4.1.2）。
+ * ArrowLeft / ArrowRight / Home / End でタブ移動し、一意の tab / tabpanel ID と aria-controls を提供する。
+ * @param {{
+ *   items: Array<string|number|{id: string|number}>,
+ *   activeId: string|number,
+ *   onSelect?: (id: string, index: number, event: KeyboardEvent) => void,
+ *   idPrefix?: string,
+ *   loop?: boolean,
+ * }} opts
+ */
+export function useRovingTablist({ items = [], activeId, onSelect, idPrefix, loop = true }) {
+  const autoId = useId()
+  const baseId = (idPrefix || `tablist-${autoId}`).replace(/[^a-zA-Z0-9_-]/g, '')
+  const tabRefs = useRef(new Map())
+  const itemIds = items.map((item) =>
+    typeof item === 'string' || typeof item === 'number' ? String(item) : String(item?.id ?? ''),
+  )
+  const activeKey = String(activeId ?? '')
+  const matchedIndex = itemIds.indexOf(activeKey)
+  const activeIndex = matchedIndex >= 0 ? matchedIndex : 0
+
+  const getTabId = useCallback((id) => `${baseId}-tab-${String(id)}`, [baseId])
+  const getPanelId = useCallback((id) => `${baseId}-panel-${String(id)}`, [baseId])
+
+  const getTabProps = useCallback(
+    (id, index, extra = {}) => {
+      const key = String(id)
+      const selected = matchedIndex >= 0 ? key === activeKey : index === 0
+      return {
+        id: getTabId(key),
+        role: 'tab',
+        'aria-selected': selected,
+        'aria-controls': getPanelId(key),
+        tabIndex: selected ? 0 : -1,
+        ref: (node) => {
+          if (node) tabRefs.current.set(key, node)
+          else tabRefs.current.delete(key)
+        },
+        onKeyDown: (e) => {
+          extra.onKeyDown?.(e)
+          if (e.defaultPrevented) return
+          const nextIdx = resolveRovingTabIndex(index, e.key, itemIds.length, { loop })
+          if (nextIdx === -1 || nextIdx === index) return
+          e.preventDefault()
+          const nextId = itemIds[nextIdx]
+          onSelect?.(nextId, nextIdx, e)
+          const target = tabRefs.current.get(nextId)
+          if (target && typeof target.focus === 'function') target.focus()
+        },
+      }
+    },
+    [activeKey, getPanelId, getTabId, itemIds, loop, matchedIndex, onSelect],
+  )
+
+  const getPanelProps = useCallback(
+    (id) => {
+      const key = String(id)
+      return {
+        id: getPanelId(key),
+        role: 'tabpanel',
+        'aria-labelledby': getTabId(key),
+      }
+    },
+    [getPanelId, getTabId],
+  )
+
+  return { activeIndex, getTabId, getPanelId, getTabProps, getPanelProps }
 }
 
 /**

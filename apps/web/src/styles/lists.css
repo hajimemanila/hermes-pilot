@@ -84,6 +84,31 @@
   padding: 6px 8px;
 }
 
+.list-item-split {
+  padding: 0 5px 0 0;
+  gap: 4px;
+}
+
+.list-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 6px 12px 13px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.list-item-trail {
+  display: inline-flex;
+  align-items: center;
+  padding-right: 8px;
+}
+
 /* ---------- 縦リスト（.pick-list） ----------
    「増えうる一覧」の統一形（Q1=B / Q2=A）。横スクロールは使わず、常に縦に積む。
    1 行 = タイトル（.pick-title）＋補足（.pick-sub）＋右端の .pick-meta。
