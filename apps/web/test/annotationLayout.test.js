@@ -65,7 +65,7 @@ test('アーカイブは ✅ 完了 と同じ寸法・中央揃え・破壊的�
   // border-color が currentColor に落ちていた）で「ボタンに見えない」状態だった。
   const hold = rule('.ak-anno-actions .hold')
   assert.match(hold, /text-align:\s*center/)
-  assert.match(hold, /font-size:\s*13px/, '✅ 完了 と同じ 13px')
+  assert.match(hold, /font-size:\s*var\(--fs-md\)/, '✅ 完了 と同じ --fs-md（13px 相当 rem）')
   assert.match(rule('.ak-anno-actions .hold.danger'), /border-color:\s*var\(--danger-line\)/)
   // トークンが自己参照だと枠線が白文字色に落ちる（Dark 既定で再発しやすい）
   const root = css.slice(css.indexOf(':root {'), css.indexOf('color-scheme: dark'))

@@ -85,8 +85,8 @@ test('CSS: 左右の safe-area を足すのは .app（通常画面）と .sheet�
 
 test('CSS: 横向きスマホ（max-height: 430px）でナビとトップバーを詰めている', () => {
   const low = mediaBlock(css, '(max-height: 430px)')
-  assert.match(low, /--nav-h:\s*48px/)
-  assert.match(low, /\.topbar\s*\{[^}]*height:\s*40px/)
+  assert.match(low, /--nav-h:\s*3rem/)
+  assert.match(low, /\.topbar\s*\{[^}]*min-height:\s*2\.5rem/)
   assert.match(low, /\.sheet-head\s*\{/)
   // 左右の safe-area をここでも足すと 2 倍になる
   assert.ok(!/--safe-l|--safe-r/.test(low), 'max-height ブロックが左右 safe-area を足している')

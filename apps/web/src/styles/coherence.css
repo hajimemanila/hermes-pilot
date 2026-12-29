@@ -22,7 +22,7 @@
 }
 
 .coh-report-text {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--text);
   flex: 1 1 150px;
@@ -35,7 +35,7 @@
 
 .coh-report-meta {
   flex: 1 1 100%;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -48,7 +48,7 @@
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 }
 
 .coh-refresh:disabled {
@@ -96,14 +96,14 @@
 .coh-preset-name {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
   color: var(--text);
   line-height: 1.35;
 }
 
 .coh-preset-desc {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.4;
   color: var(--muted);
 }
@@ -121,7 +121,7 @@
   background: var(--good-bg);
   border: 1px solid var(--good-line);
   color: var(--good-fg);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 
@@ -134,7 +134,7 @@
   border: 1px solid var(--line-strong);
   background: var(--rec-bg);
   color: var(--rec-fg);
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   letter-spacing: 0.02em;
 }
 
@@ -186,13 +186,13 @@
 }
 
 .coh-action-name {
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 700;
   line-height: 1.35;
 }
 
 .coh-action-desc {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.4;
   opacity: 0.85;
 }
@@ -252,7 +252,7 @@
 
 .coh-banner-icon {
   flex: 0 0 auto;
-  font-size: 15px;
+  font-size: var(--fs-body);
   line-height: 1.3;
 }
 
@@ -265,13 +265,13 @@
 }
 
 .coh-banner-title {
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 700;
   line-height: 1.3;
 }
 
 .coh-banner-sub {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.4;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -279,7 +279,7 @@
 
 .coh-banner-chev {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   line-height: 1.6;
 }
@@ -292,7 +292,7 @@
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1;
   cursor: pointer;
 }
@@ -330,7 +330,7 @@
 .coh-banner-list {
   margin: 0 0 8px;
   padding-left: 18px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.5;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -350,7 +350,7 @@
 .coh-banner-actions .btn {
   flex: 1 1 auto;
   min-height: 34px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -363,7 +363,7 @@
 
 .spec-archived-toggle .pick-title {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .spec-archived-toggle.on .pick-title {
@@ -380,7 +380,7 @@
   padding: 1px 6px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   line-height: 1.5;
   color: var(--muted);
   vertical-align: 1px;
@@ -408,7 +408,7 @@
   align-items: center;
   min-height: 44px;
   padding: 8px 11px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--accent);
   cursor: pointer;
@@ -462,7 +462,7 @@
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--warn);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
 }
 
@@ -472,26 +472,26 @@
 }
 
 .coh-signal-rule {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--text);
 }
 
 .coh-signal-file {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 .coh-signal-msg {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   color: var(--text);
   overflow-wrap: anywhere;
 }
 
 .coh-signal-advice {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.4;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -511,7 +511,7 @@
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 600;
 }
 
@@ -527,12 +527,12 @@
   border: 1px dashed var(--line-strong);
   background: transparent;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   text-align: start;
 }
 
 .coh-archived-note {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
   color: var(--muted);
 }

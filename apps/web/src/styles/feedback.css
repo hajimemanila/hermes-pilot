@@ -46,7 +46,7 @@
   gap: 8px;
   padding: 22px 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 .hm-btn-inner {

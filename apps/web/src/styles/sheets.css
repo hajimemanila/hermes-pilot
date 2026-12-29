@@ -38,7 +38,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 14px 14px 8px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   color: var(--muted);
   border-bottom: 1px solid var(--line);
 }
@@ -97,7 +97,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 7px 2px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   border-bottom: 1px solid var(--line);
 }
 
@@ -116,7 +116,7 @@
 
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .body-text {
@@ -124,7 +124,7 @@
   padding: 10px;
   border-radius: 10px;
   background: var(--surface);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;

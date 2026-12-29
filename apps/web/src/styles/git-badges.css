@@ -12,7 +12,7 @@
 .git-sha {
   flex: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   padding: 1px 6px;
   border-radius: 6px;
   background: rgba(45, 212, 191, 0.12);
@@ -23,7 +23,7 @@
 .git-subject {
   flex: 1;
   min-width: 0;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -32,7 +32,7 @@
 
 .git-dirty {
   flex: none;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   padding: 1px 5px;
   border-radius: 6px;
   border: 1px solid rgba(245, 185, 66, 0.4);
@@ -41,7 +41,7 @@
 
 .git-dc {
   flex: none;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   padding: 1px 6px;
   border-radius: 6px;
   border: 1px solid rgba(88, 101, 242, 0.5);
@@ -49,7 +49,7 @@
 }
 
 .git-msg {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   text-align: right;
   overflow-wrap: anywhere;
@@ -67,7 +67,7 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 .accordion:active {
@@ -83,7 +83,7 @@
 .diff-sum,
 .diff-nums {
   font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 }
 
 .add {
@@ -96,7 +96,7 @@
 
 .acc-caret {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .diff-list {
@@ -128,7 +128,7 @@
 .diff-path {
   flex: 1;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -146,7 +146,7 @@
   background: var(--code-bg);
   color: var(--text-dim);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   line-height: 1.5;
   white-space: pre;
 }
@@ -160,7 +160,7 @@
 
 .dc-icon {
   color: var(--discord);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 700;
 }
 

@@ -23,6 +23,15 @@
   --hp-radius: var(--radius, 12px);
   --hp-target-min: 24px;
   --hp-target-gap: 8px;
+  --fs-2xs: 0.625rem;
+  --fs-xs: 0.6875rem;
+  --fs-sm: 0.75rem;
+  --fs-md: 0.8125rem;
+  --fs-base: 0.875rem;
+  --fs-body: 0.9375rem;
+  --fs-lg: 1rem;
+  --fs-xl: 1.125rem;
+  --fs-2xl: 1.375rem;
 
   display: flex;
   flex-direction: column;
@@ -64,14 +73,14 @@ html[data-theme='light'] .hp-root,
 
 .hp-heading h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--fs-2xl);
   line-height: 1.25;
 }
 
 .hp-heading p {
   margin: 4px 0 0;
   color: var(--hp-muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
   max-width: 62ch;
 }
 
@@ -98,7 +107,7 @@ html[data-theme='light'] .hp-root,
   background: transparent;
   color: var(--hp-muted);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.2;
   padding: 7px 12px;
@@ -140,7 +149,7 @@ html[data-theme='light'] .hp-root,
   background: var(--hp-surface-2);
   color: var(--hp-text);
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.3;
   padding: 5px 11px;
   cursor: pointer;
@@ -172,7 +181,7 @@ html[data-theme='light'] .hp-root,
   border: 1px solid var(--hp-border);
   border-radius: 999px;
   background: var(--hp-surface-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .hp-chip-label {
@@ -182,7 +191,7 @@ html[data-theme='light'] .hp-root,
 
 .hp-chip strong {
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -222,27 +231,27 @@ html[data-theme='light'] .hp-root,
 
 .hp-card-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-body);
   letter-spacing: 0.01em;
 }
 
 .hp-hint {
   margin: 6px 0 0;
   color: var(--hp-muted);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.5;
 }
 
 .hp-error {
   margin: 0;
   color: var(--hp-bad);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   overflow-wrap: anywhere;
 }
 
 .hp-note {
   color: var(--hp-muted);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 /* --------------------------------------------------------------- pairing */
@@ -279,13 +288,13 @@ html[data-theme='light'] .hp-root,
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 
 .hp-expiry {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--hp-muted);
 }
 
@@ -307,7 +316,7 @@ html[data-theme='light'] .hp-root,
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   min-width: 0;
 }
 
@@ -318,7 +327,7 @@ html[data-theme='light'] .hp-root,
 
 .hp-url {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--hp-text);
   overflow-wrap: anywhere;
   text-decoration: none;
@@ -351,7 +360,7 @@ a.hp-url {
 }
 
 .hp-field-label {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--hp-muted);
@@ -366,7 +375,7 @@ a.hp-url {
   border-radius: 8px;
   background: var(--hp-surface-2);
   color: var(--hp-text);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-family: inherit;
   line-height: 1.45;
 }
@@ -374,7 +383,7 @@ a.hp-url {
 .hp-field textarea {
   resize: vertical;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 /* The Settings language select reads like the text fields next to it. */
@@ -386,7 +395,7 @@ a.hp-url {
   border-radius: 8px;
   background: var(--hp-surface-2);
   color: var(--hp-text);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-family: inherit;
   line-height: 1.45;
 }
@@ -407,7 +416,7 @@ a.hp-url {
 }
 
 .hp-field-hint {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--hp-muted);
 }
 
@@ -417,7 +426,7 @@ a.hp-url {
 }
 
 .hp-field-error {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--hp-bad);
 }
 
@@ -436,7 +445,7 @@ a.hp-url {
   border-radius: 8px;
   background: var(--hp-surface-2);
   color: var(--hp-text);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-family: inherit;
   padding: 7px 14px;
   cursor: pointer;
@@ -459,7 +468,7 @@ a.hp-url {
   min-width: var(--hp-target-min);
   min-height: var(--hp-target-min);
   padding: 4px 10px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 }
 
 .hp-btn-primary {
@@ -479,7 +488,7 @@ a.hp-url {
   border-radius: 8px;
   background: var(--hp-surface-2);
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .hp-out summary {
@@ -494,7 +503,7 @@ a.hp-url {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.45;
 }
 
@@ -526,7 +535,7 @@ a.hp-url {
   border-radius: 8px;
   background: var(--hp-surface-2);
   color: var(--hp-text);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-family: inherit;
   min-width: 0;
 }
@@ -538,14 +547,14 @@ a.hp-url {
 
 .hp-input-sm {
   padding: 5px 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .hp-textarea {
   width: 100%;
   resize: vertical;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
@@ -598,12 +607,12 @@ a.hp-url {
 }
 
 .hp-repo-label {
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 .hp-repo-path {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--hp-muted);
   overflow-wrap: anywhere;
   background: none;
@@ -621,7 +630,7 @@ a.hp-url {
 
 .hp-badge {
   align-self: flex-start;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   padding: 1px 7px;
   border: 1px solid var(--hp-border);
   border-radius: 999px;
@@ -641,7 +650,7 @@ a.hp-url {
 
 .hp-sub h3 {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--hp-muted);
@@ -667,7 +676,7 @@ a.hp-url {
   background: transparent;
   color: var(--hp-muted);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   padding: 5px 11px;
   cursor: pointer;
   white-space: nowrap;
@@ -686,7 +695,7 @@ a.hp-url {
   background: var(--hp-surface-2);
   color: var(--hp-text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   padding: 5px 8px;
 }
 
@@ -722,7 +731,7 @@ a.hp-url {
 
 .hp-snippet-id {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   color: var(--hp-muted);
   background: none;
   padding: 0;
@@ -738,7 +747,7 @@ a.hp-url {
 
 .hp-snippet-text {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--hp-muted);
   overflow-wrap: anywhere;
@@ -751,7 +760,7 @@ a.hp-url {
   gap: 5px;
   min-width: var(--hp-target-min);
   min-height: var(--hp-target-min);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--hp-muted);
   border: 1px solid var(--hp-border);
   border-radius: 999px;
@@ -806,7 +815,7 @@ a.hp-url {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
   background: var(--hp-surface-2);
   border: 1px solid var(--hp-border);
@@ -861,13 +870,13 @@ a.hp-url {
 }
 
 .hp-audit-kind {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .hp-audit-at {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--hp-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: nowrap;
@@ -875,7 +884,7 @@ a.hp-url {
 
 .hp-audit-detail {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
   color: var(--hp-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -943,7 +952,7 @@ a.hp-url {
   gap: 12px;
   padding: 6px 0;
   border-bottom: 1px solid var(--hp-border);
-  font-size: 13px;
+  font-size: var(--fs-md);
   min-width: 0;
 }
 
@@ -960,7 +969,7 @@ a.hp-url {
 .hp-list {
   margin: 6px 0 0;
   padding-left: 18px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.6;
 }
 

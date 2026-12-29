@@ -294,8 +294,10 @@ test('Dashboard: --hp-warn / --hp-ok / --hp-bad は 4.5:1 以上、--hp-border �
 })
 
 test('Light ブロックは色トークンをすべて上書きしている（暗色フォールバック漏れ防止）', () => {
-  // レイアウト用（--nav-h / --safe-*）は色ではないので :root だけにある
-  const LAYOUT = new Set(['--nav-h', '--safe-b', '--safe-t', '--safe-l', '--safe-r'])
-  const missing = Object.keys(dark).filter((name) => !LAYOUT.has(name) && !light[name])
+  // レイアウト・タイポグラフィ用（--nav-h / --safe-* / --fs-*）は色ではないので :root だけにある
+  const NON_COLOR = new Set(['--nav-h', '--safe-b', '--safe-t', '--safe-l', '--safe-r'])
+  const missing = Object.keys(dark).filter(
+    (name) => !NON_COLOR.has(name) && !name.startsWith('--fs-') && !light[name],
+  )
   assert.deepEqual(missing, [], `Light に無いトークン: ${missing.join(', ')}`)
 })

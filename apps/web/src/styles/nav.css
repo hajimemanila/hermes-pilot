@@ -14,7 +14,7 @@
   scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  height: calc(var(--nav-h) + var(--safe-b));
+  min-height: calc(var(--nav-h) + var(--safe-b));
   padding-bottom: var(--safe-b);
   border-top: 1px solid var(--line);
   background: var(--glass-strong);
@@ -41,16 +41,48 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  /* 6 タブでも 390px に収まる最小幅（390 / 6 = 65px） */
-  flex: 1 0 56px;
-  min-width: 56px;
+  /* 6 タブでも 320px/390px に収まるよう均等伸縮 */
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 2px;
   scroll-snap-align: center;
   white-space: nowrap;
+  text-align: center;
   border: none;
   background: none;
   color: var(--text-dim);
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-family: inherit;
+}
+
+@media (max-width: 360px) {
+  .nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow-x: hidden;
+    height: auto;
+    min-height: calc(var(--nav-h) + var(--safe-b));
+    padding-top: 4px;
+  }
+
+  .nav::before,
+  .nav::after {
+    display: none;
+  }
+
+  .nav-item {
+    min-height: 44px;
+    padding: 4px 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.15;
+  }
+}
+
+@media (max-width: 360px), (max-height: 500px) {
+  .nav {
+    position: static;
+  }
 }
 
 .nav-item.on {
@@ -82,7 +114,7 @@
   border-radius: 999px;
   background: var(--warn);
   color: var(--on-warn);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 16px;
   text-align: center;
@@ -129,7 +161,7 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 18px;
   text-align: center;
@@ -160,7 +192,7 @@
   align-items: center;
   padding: 1px 6px;
   border-radius: 6px;
-  font-size: 9.5px;
+  font-size: 0.59375rem;
   font-weight: 700;
   line-height: 1.45;
   white-space: nowrap;
@@ -195,7 +227,7 @@ html[data-vibe='dopamine'] .row-mode.resumable {
   border-radius: 999px;
   background: var(--good);
   color: var(--on-good);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 16px;
   text-align: center;
@@ -218,7 +250,7 @@ html[data-vibe='dopamine'] .row-mode.resumable {
   min-width: 0;
   margin: 0;
   padding: 8px 10px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   white-space: nowrap;
 }
 
@@ -242,7 +274,7 @@ html[data-vibe='dopamine'] .row-mode.resumable {
   border-radius: 12px;
   background: var(--glass-strong);
   border: 1px solid var(--line-strong);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   z-index: 90;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
 }

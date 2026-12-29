@@ -8,7 +8,7 @@
   padding: 6px 10px;
   background: var(--good-bg);
   border-bottom: 1px solid var(--good-line);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text);
 }
 
@@ -25,7 +25,7 @@
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   padding: 4px 9px;
   border-radius: 8px;
   cursor: pointer;
@@ -68,7 +68,7 @@
 }
 
 .ak-anno-preview-meta {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--muted);
   margin-top: 5px;
 }
@@ -90,7 +90,7 @@
 
 .ak-reopen summary {
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--muted);
 }
 
@@ -192,7 +192,7 @@
 
   .split-detail-title {
     min-width: 0;
-    font-size: 14px;
+    font-size: var(--fs-base);
     font-weight: 700;
     color: var(--text);
     overflow: hidden;
@@ -215,13 +215,13 @@
     padding: 16px;
     text-align: center;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     line-height: 1.6;
   }
 
   .split-placeholder b {
     color: var(--text);
-    font-size: 13.5px;
+    font-size: 0.84375rem;
     font-weight: 600;
   }
 
@@ -242,7 +242,7 @@
 
   .split-master .ak-row-sub {
     gap: 6px;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
   }
 
   .split-master .ak-head {
@@ -320,7 +320,7 @@
 
   .split-detail-title {
     min-width: 0;
-    font-size: 15px;
+    font-size: var(--fs-body);
     font-weight: 700;
     color: var(--text);
     overflow: hidden;
@@ -344,13 +344,13 @@
     padding: 24px;
     text-align: center;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-md);
     line-height: 1.7;
   }
 
   .split-placeholder b {
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--fs-base);
     font-weight: 600;
   }
 
@@ -592,14 +592,14 @@
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
   line-height: 1.35;
 }
 
 .report-chip {
   flex: 0 0 auto;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   line-height: 1.6;
   padding: 0 7px;
   border-radius: 999px;
@@ -622,13 +622,13 @@
 .report-card-time,
 .report-card-caret {
   flex: 0 0 auto;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   color: var(--muted);
 }
 
 .report-card-summary {
   padding: 0 10px 8px 30px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -640,12 +640,12 @@
   max-height: 60vh;
   overflow-y: auto;
   overflow-x: hidden;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   word-break: break-word;
 }
 
 .report-card-body .md-body {
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .report-card-actions {
@@ -665,7 +665,7 @@
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.4;
   cursor: pointer;
   overflow: hidden;

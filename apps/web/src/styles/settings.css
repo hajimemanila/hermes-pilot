@@ -15,7 +15,7 @@
 }
 
 .term-state {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   padding: 2px 6px;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
@@ -36,7 +36,7 @@
 .term-hint {
   flex: none;
   padding: 8px 12px calc(8px + var(--safe-b));
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   color: var(--muted);
   border-top: 1px solid var(--line);
 }
@@ -89,7 +89,7 @@
   background: var(--surface);
   color: var(--text-dim);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -120,7 +120,7 @@
 
 .settings-card-icon {
   flex: none;
-  font-size: 14px;
+  font-size: var(--fs-base);
   line-height: 1;
 }
 
@@ -128,7 +128,7 @@
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 700;
   color: var(--text);
   overflow: hidden;
@@ -157,7 +157,7 @@
   background: transparent;
   border-color: var(--line-strong);
   color: var(--accent-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .btn {
@@ -168,13 +168,13 @@
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 .logbox {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   line-height: 1.5;
   color: var(--text-dim);
   white-space: pre-wrap;
@@ -229,13 +229,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
-.history-state { flex: 0 0 auto; font-size: 11px; color: var(--muted); }
+.history-state { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--muted); }
 .history-body { padding: 6px 2px 2px 18px; display: flex; flex-direction: column; gap: 4px; }
 
 /* パイプライン報告が届いている会話の行タイトルに付ける印 */
-.row-report-mark { margin-right: 4px; font-size: 12px; }
+.row-report-mark { margin-right: 4px; font-size: var(--fs-sm); }
 
 /* 会話一覧に宛先が無い完了レポート（worker/UI セッション宛て）の専用行 */
 .row.drawer-report-row .row-title { color: var(--accent); }

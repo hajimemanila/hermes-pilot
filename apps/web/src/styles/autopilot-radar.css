@@ -119,7 +119,7 @@
 }
 
 .ap-radar-station-lbl {
-  font-size: 6.4px;
+  font-size: 0.4rem;
   font-weight: 800;
   fill: var(--text);
   letter-spacing: 0.02em;
@@ -127,7 +127,7 @@
 }
 
 .ap-radar-worker-tag {
-  font-size: 5.8px;
+  font-size: 0.3625rem;
   font-weight: 900;
   fill: var(--accent);
   pointer-events: none;
@@ -218,7 +218,7 @@
 }
 
 .ap-radar-eye-val {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 900;
   fill: var(--text);
   font-variant-numeric: tabular-nums;
@@ -226,7 +226,7 @@
 }
 
 .ap-radar-eye-sub {
-  font-size: 5.8px;
+  font-size: 0.3625rem;
   font-weight: 800;
   fill: var(--muted);
   letter-spacing: 0.03em;
@@ -283,7 +283,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   color: var(--text);
 }
@@ -308,7 +308,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   justify-content: space-between;
   gap: 6px;
   flex-wrap: wrap;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
 }
 
 .ap-xray-file {
@@ -324,7 +324,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   display: inline-flex;
   gap: 4px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
 }
 .ap-xray-diff .add { color: var(--good); }
@@ -354,7 +354,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
 .ap-xray-badge {
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -368,7 +368,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   background: var(--bg-elev);
   color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -389,7 +389,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   min-width: 0;
 }
 
@@ -398,7 +398,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   border-radius: 999px;
   background: var(--rec-bg);
   color: var(--rec-fg);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -417,7 +417,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   color: var(--muted);
 }
 
@@ -429,7 +429,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
 }
 
 .ap-radar-insp-hint {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   color: var(--accent);
   flex-shrink: 0;
 }
@@ -444,7 +444,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
 }
 
 .ap-radar-peek-title {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 800;
   color: var(--text);
 }
@@ -462,7 +462,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
 }
 
 .ap-radar-peek-empty {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   color: var(--muted);
 }
 
@@ -473,7 +473,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   background: var(--danger-bg);
   color: var(--danger-fg);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   line-height: 1.35;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -495,7 +495,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface);
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 700;
   color: var(--text);
 }
@@ -529,7 +529,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   border-radius: 8px;
   background: var(--surface);
   border: 1px solid var(--line);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-align: left;
   cursor: pointer;
 }
@@ -551,7 +551,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
 }
 
 .ap-radar-feed-code {
-  font-size: 9.5px;
+  font-size: 0.59375rem;
   font-weight: 800;
   color: var(--muted);
   flex-shrink: 0;
@@ -585,7 +585,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
 
 .ap-radar-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   text-align: center;
 }
@@ -619,7 +619,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   border: 1px solid var(--line-strong);
   background: var(--bg-elev);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 800;
 }
 .ap-timelapse-btn::before { content: ''; position: absolute; left: 50%; top: 50%; width: 100%; min-width: 44px; height: 44px; transform: translate(-50%, -50%); }
@@ -673,7 +673,7 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
   border-radius: 999px;
   background: var(--glass-strong);
   border: 1px solid var(--line-strong);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   color: var(--text);
 }

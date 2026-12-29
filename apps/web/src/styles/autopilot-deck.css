@@ -109,7 +109,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   padding: 6px 14px;
   border-radius: 12px;
   font-weight: 900;
-  font-size: 14px;
+  font-size: var(--fs-base);
   letter-spacing: 0.08em;
   border: 2px solid currentColor;
   background: var(--glass-strong);
@@ -133,7 +133,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
 .ap-card-counter,
 .ap-opt-pill,
 .ap-rec-badge {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 800;
   padding: 3px 9px;
   border-radius: 999px;
@@ -158,7 +158,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   border: 1px solid var(--line-strong);
   background: var(--bg-elev);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 800;
 }
 .ap-var-pill::before { content: ''; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
@@ -206,7 +206,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
 .ap-theme-amber { background: linear-gradient(155deg, var(--danger-bg), var(--bg-elev)); }
 .ap-theme-violet { background: linear-gradient(155deg, var(--surface-2), var(--bg-elev)); }
 
-.ap-tpl-bar { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); min-width: 0; }
+.ap-tpl-bar { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); min-width: 0; }
 .ap-tpl-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 .ap-tpl-badge { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color: var(--text); font-weight: 800; }
 .ap-tpl-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -283,15 +283,15 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   border: 1px solid var(--line-strong);
   background: var(--bg-elev);
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 .ap-copy-more-btn::before { content: ''; position: absolute; left: 50%; top: 50%; width: 100%; min-width: 44px; height: 44px; transform: translate(-50%, -50%); }
 
-.ap-card-q-sub { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.ap-card-opt-hero { margin: 0; font-size: 16px; font-weight: 800; color: var(--text); display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
-.ap-opt-id-chip { padding: 2px 8px; border-radius: 8px; background: var(--surface-2); color: var(--accent); font-size: 13px; flex-shrink: 0; }
-.ap-card-opt-detail { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-dim); overflow-wrap: anywhere; }
+.ap-card-q-sub { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.ap-card-opt-hero { margin: 0; font-size: var(--fs-lg); font-weight: 800; color: var(--text); display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.ap-opt-id-chip { padding: 2px 8px; border-radius: 8px; background: var(--surface-2); color: var(--accent); font-size: var(--fs-md); flex-shrink: 0; }
+.ap-card-opt-detail { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--text-dim); overflow-wrap: anywhere; }
 
 .ap-action-bar {
   position: sticky;
@@ -324,8 +324,8 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   gap: 2px;
   font-weight: 800;
 }
-.ap-act-ico { font-size: 18px; line-height: 1; }
-.ap-act-lbl { font-size: 10px; }
+.ap-act-ico { font-size: var(--fs-xl); line-height: 1; }
+.ap-act-lbl { font-size: var(--fs-2xs); }
 .ap-act-go { width: 62px; height: 62px; border-color: var(--good); background: var(--good-bg); color: var(--good-fg); }
 .ap-act-remix { border-color: var(--bad); background: var(--danger-bg); color: var(--danger-fg); }
 .ap-act-annotate { border-color: var(--warn); color: var(--warn); }
@@ -353,9 +353,9 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   gap: 6px;
 }
 
-.ap-starter-kicker { font-size: 12px; font-weight: 800; color: var(--accent); }
-.ap-starter-title { margin: 0; font-size: 20px; font-weight: 900; color: var(--text); }
-.ap-starter-sub { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.ap-starter-kicker { font-size: var(--fs-sm); font-weight: 800; color: var(--accent); }
+.ap-starter-title { margin: 0; font-size: 1.25rem; font-weight: 900; color: var(--text); }
+.ap-starter-sub { margin: 0; font-size: var(--fs-md); color: var(--muted); line-height: 1.45; }
 
 .ap-recipe-rail {
   display: flex;
@@ -379,10 +379,10 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   color: var(--text);
 }
 
-.ap-recipe-icon { font-size: 22px; }
-.ap-recipe-title { font-size: 14px; font-weight: 800; }
-.ap-recipe-sub { font-size: 11px; color: var(--muted); flex: 1; }
-.ap-recipe-go { font-size: 11px; font-weight: 800; color: var(--accent); }
+.ap-recipe-icon { font-size: var(--fs-2xl); }
+.ap-recipe-title { font-size: var(--fs-base); font-weight: 800; }
+.ap-recipe-sub { font-size: var(--fs-xs); color: var(--muted); flex: 1; }
+.ap-recipe-go { font-size: var(--fs-xs); font-weight: 800; color: var(--accent); }
 
 .ap-launcher-bar { display: flex; gap: 8px; align-items: stretch; }
 .ap-launcher-input {
@@ -394,7 +394,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   background: var(--bg-elev);
   color: var(--text);
   padding: 0 12px;
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 
 .ap-launcher-submit {
@@ -404,7 +404,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   border: 0;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -415,7 +415,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   min-height: 44px;
   padding: 0 14px;
   border-radius: 12px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   align-self: center;
 }
@@ -434,10 +434,10 @@ html[data-vibe='dopamine'] .ap-starter-hero {
 }
 
 .ap-studio-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ap-live-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: var(--rec-bg); color: var(--rec-fg); font-size: 11px; font-weight: 800; }
+.ap-live-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: var(--rec-bg); color: var(--rec-fg); font-size: var(--fs-xs); font-weight: 800; }
 .ap-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: ap-pulse 1.6s ease-in-out infinite; }
 .ap-elapsed-pill {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 800;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
@@ -445,7 +445,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   align-items: center;
   gap: 4px;
 }
-.ap-studio-title, .ap-complete-title { margin: 0; font-size: 15px; font-weight: 800; color: var(--text); overflow-wrap: anywhere; }
+.ap-studio-title, .ap-complete-title { margin: 0; font-size: var(--fs-body); font-weight: 800; color: var(--text); overflow-wrap: anywhere; }
 
 .ap-step-track { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .ap-step-node { display: flex; flex-direction: column; align-items: center; }
@@ -461,7 +461,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   cursor: pointer;
 }
 .ap-step-btn:disabled { cursor: default; opacity: 0.7; }
@@ -479,7 +479,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text);
 }
 .ap-step-drawer-text { font-weight: 700; line-height: 1.35; }
@@ -490,7 +490,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   background: var(--surface);
   border: 1px solid var(--line);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9.5px;
+  font-size: 0.59375rem;
   color: var(--muted);
 }
 .ap-nudge-trigger { display: inline-flex; align-items: center; gap: 5px; }
@@ -500,7 +500,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   border-radius: 999px;
   background: var(--warn);
   color: var(--on-warn);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 900;
 }
 
@@ -508,13 +508,13 @@ html[data-vibe='dopamine'] .ap-starter-hero {
 .ap-progress-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.35s ease; }
 
 .ap-ticker-compact { padding: 4px 9px; border-radius: 10px; background: var(--bg-elev); border: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.ap-ticker-text { font-size: 12px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ap-ticker-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-ticker-text { font-size: var(--fs-sm); font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-ticker-sub { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ap-studio-foot, .ap-complete-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .ap-studio-foot > * { min-height: 40px; }
 
-.ap-complete-ribbon { display: inline-flex; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--good-bg); border: 1px solid var(--good-line); color: var(--good-fg); font-size: 12px; font-weight: 800; }
-.ap-complete-summary { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.ap-complete-ribbon { display: inline-flex; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--good-bg); border: 1px solid var(--good-line); color: var(--good-fg); font-size: var(--fs-sm); font-weight: 800; }
+.ap-complete-summary { margin: 0; font-size: var(--fs-md); color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
 .ap-complete-shot { height: 180px; border-radius: 14px; overflow: hidden; background: var(--bg-elev); border: 1px solid var(--line); }
 
 .ap-deliverable-actions { display: flex; flex-direction: column; gap: 8px; }
@@ -525,7 +525,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   border: 1px solid var(--line-strong);
   background: var(--bg-elev);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 800;
   text-decoration: none;
   display: flex;
@@ -535,31 +535,31 @@ html[data-vibe='dopamine'] .ap-starter-hero {
 }
 .ap-deliverable-btn.primary { justify-content: center; background: var(--good-bg); border-color: var(--good-line); color: var(--good-fg); }
 .ap-deliverable-btn code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ap-deliverable-path { padding: 8px 12px; border-radius: 10px; background: var(--bg-elev); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+.ap-deliverable-path { padding: 8px 12px; border-radius: 10px; background: var(--bg-elev); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; }
 
-.ap-undo-pill { align-self: center; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 999px; background: var(--glass-strong); border: 1px solid var(--line-strong); color: var(--text); font-size: 13px; }
+.ap-undo-pill { align-self: center; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 999px; background: var(--glass-strong); border: 1px solid var(--line-strong); color: var(--text); font-size: var(--fs-md); }
 .ap-undo-btn { position: relative; min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--accent); background: var(--rec-bg); color: var(--accent); font-weight: 700; }
 .ap-undo-btn::before { content: ''; position: absolute; left: 50%; top: 50%; width: 100%; min-width: 44px; height: 44px; transform: translate(-50%, -50%); }
 .ap-remix-bar { background: var(--glass-strong); border: 1px solid var(--line-strong); border-radius: 14px; padding: 8px; }
 .ap-remix-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.ap-remix-chip { min-height: 44px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.ap-remix-chip { min-height: 44px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: var(--fs-sm); font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
 .ap-remix-note-row { display: flex; align-items: flex-end; gap: 8px; }
 .ap-remix-note-row .hm-field { flex: 1 1 auto; min-width: 0; }
 .ap-remix-input { flex: 1 1 auto; min-width: 0; min-height: 44px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg-elev); color: var(--text); padding: 0 10px; }
 .ap-remix-send { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--accent); background: var(--rec-bg); color: var(--accent); font-weight: 700; }
 
 .ap-lens-toggle { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 2px; border-radius: 999px; background: var(--bg-elev); border: 1px solid var(--line-strong); gap: 2px; }
-.ap-lens-btn { min-height: 34px; padding: 0 10px; border-radius: 999px; border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex-shrink: 0; line-height: 1; }
+.ap-lens-btn { min-height: 34px; padding: 0 10px; border-radius: 999px; border: 0; background: transparent; color: var(--muted); font-size: var(--fs-sm); font-weight: 700; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex-shrink: 0; line-height: 1; }
 .ap-lens-btn.active { background: var(--accent); color: var(--on-accent); }
 /* 見た目は 30px 前後のまま、当たり判定だけ 44px に広げる（WCAG 2.5.5 / audit:responsive の tap）。
    `::before` は透明・中央固定なので見た目は 1px も変わらない（chat.css の .chat-jump-bottom と同型）。 */
 .ap-lens-btn { position: relative; }
 .ap-lens-btn::before { content: ''; position: absolute; left: 50%; top: 50%; width: 100%; height: 44px; transform: translate(-50%, -50%); }
-.ap-lens-badge { font-size: 11px; padding: 0 5px; border-radius: 999px; background: var(--warn); color: var(--on-warn); }
+.ap-lens-badge { font-size: var(--fs-xs); padding: 0 5px; border-radius: 999px; background: var(--warn); color: var(--on-warn); }
 .ap-lens-live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 @media (max-width: 430px) {
-  .ap-lens-btn { min-height: 30px; padding: 0 6px; font-size: 10.5px; gap: 2px; }
-  .ap-lens-badge { font-size: 10px; padding: 0 4px; }
+  .ap-lens-btn { min-height: 30px; padding: 0 6px; font-size: 0.65625rem; gap: 2px; }
+  .ap-lens-badge { font-size: var(--fs-2xs); padding: 0 4px; }
 }
 @media (max-height: 430px) {
   /* 横持ち（高さ 430px 以下）でも当たり判定は 44px を下回らない。
@@ -569,7 +569,11 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   .ap-lens-btn::before { height: 44px; }
 }
 .ap-swipe-strip { margin: 6px 0 8px; }
-.ap-swipe-link { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--accent); background: var(--rec-bg); color: var(--rec-fg); font-size: 12.5px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; }
+.ap-swipe-link { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--accent); background: var(--rec-bg); color: var(--rec-fg); font-size: 0.78125rem; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; }
+@media (max-width: 360px) {
+  .ap-lens-toggle { flex-wrap: wrap; border-radius: 16px; }
+  .ap-swipe-link { white-space: normal; overflow-wrap: anywhere; padding: 6px 10px; text-align: left; }
+}
 
 .ap-project-bar {
   display: flex;
@@ -588,7 +592,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -598,7 +602,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
 }
 
 .ap-project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ap-project-caret { color: var(--muted); font-size: 11px; flex-shrink: 0; }
+.ap-project-caret { color: var(--muted); font-size: var(--fs-xs); flex-shrink: 0; }
 
 .ap-preview-chip {
   min-height: 44px;
@@ -607,7 +611,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   border: 1px solid var(--good-line);
   background: var(--good-bg);
   color: var(--good-fg);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 800;
   text-decoration: none;
   display: inline-flex;
@@ -626,7 +630,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   margin-bottom: 12px;
 }
 
-.ap-new-proj-title { font-size: 13px; font-weight: 800; color: var(--text); }
+.ap-new-proj-title { font-size: var(--fs-md); font-weight: 800; color: var(--text); }
 
 /* 共通ボタン基底（個別ルールで繰り返さない） */
 .ap-act-btn, .ap-var-pill, .ap-copy-more-btn, .ap-pill-ghost, .ap-launcher-submit,

@@ -59,7 +59,7 @@
   background: var(--glass-strong);
   border: 1px solid var(--accent);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 800;
   pointer-events: none;
   white-space: nowrap;
@@ -75,7 +75,7 @@
   background: var(--warn-bg, rgba(245, 158, 11, 0.16));
   border: 1px solid var(--warn);
   color: var(--warn-fg, var(--warn));
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 800;
   pointer-events: none;
 }
@@ -99,7 +99,7 @@
   border: 1px solid var(--line-strong);
   background: var(--glass-strong);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 800;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
 }
@@ -137,7 +137,7 @@
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   background: var(--bg-elev);
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .ap-gacha-btn::before { content: ''; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
 
@@ -160,7 +160,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 800;
 }
 
@@ -182,7 +182,7 @@
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   display: inline-flex;
   align-items: center;
