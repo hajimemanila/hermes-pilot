@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { FormField, HoldButton, Sheet } from '../components/Ui.jsx'
 import {
@@ -6,6 +6,8 @@ import {
   applyStampToStrokes,
   composeNote,
   lastStampId,
+  resolveCanvasKeyDown,
+  resolvePointerUp,
   stampById,
   stampPills,
   strokesToMarks,
@@ -13,6 +15,7 @@ import {
 import { readActiveChatId } from '../lib/chatReports.js'
 import { haptic } from '../lib/haptic.js'
 import { readSnippetBars, subscribeSnippetBars } from '../lib/snippetBars.js'
+import { getFocusableElements } from '../lib/useModalDialog.js'
 import { useI18n } from '../i18n/index.js'
 
 /**
@@ -52,16 +55,28 @@ export function AnnotationEditor({
   notify,
 }) {
   const { t } = useI18n()
+  const titleId = useId()
+  const canvasDescId = useId()
   const canvasRef = useRef(null)
   const imgRef = useRef(null)
   const drawingRef = useRef(null)
   const strokesRef = useRef([])
+  const pendingRef = useRef(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   const [tool, setTool] = useState('pen')
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [note, setNote] = useState('')
   const [count, setCount] = useState(0)
+  // 2 クリック配置・キーボード配置の始点（{ tool, point: [x, y] }）
+  const [pendingPoint, setPendingPoint] = useState(null)
+  // キーボード照準の座標（CSS px）とフォーカス状態
+  const [reticle, setReticle] = useState(null)
+  const [canvasFocused, setCanvasFocused] = useState(false)
+  const [canvasSize, setCanvasSize] = useState({ w: 0, h: 0 })
+  const [announcement, setAnnouncement] = useState('')
   // 最後のストロークに付いているスタンプ（チップの on 表示用）
   const [activeStamp, setActiveStamp] = useState(null)
   // Before ↔ After（SPEC §5.2.2）。比較相手が無いタスクではトグルを出さない
@@ -76,8 +91,24 @@ export function AnnotationEditor({
   const [wide, setWide] = useState(false)
   const [closing, setClosing] = useState(false)
   const rootRef = useRef(null)
+  const displayTitle = item.review?.title || item.title
   const baseSrc = imageSrc || `/api/review/${item.id}/image`
   const imgSrc = compare ? `${baseSrc}?compare=1` : baseSrc
+
+  const setPending = useCallback((next) => {
+    pendingRef.current = next
+    setPendingPoint(next)
+  }, [])
+
+  const clearPending = useCallback(
+    (announce = false) => {
+      if (!pendingRef.current) return
+      pendingRef.current = null
+      setPendingPoint(null)
+      if (announce) setAnnouncement(t('annot.anchorCleared'))
+    },
+    [t],
+  )
 
   /** 画像を画面に収める（contain）大きさを CSS px で返す。 */
   const layout = useCallback(() => {
@@ -113,6 +144,7 @@ export function AnnotationEditor({
     ctx.drawImage(img, 0, 0, box.w, box.h)
     for (const s of strokesRef.current) drawStroke(ctx, s)
     drawStampPills(ctx, strokesRef.current, box.w, box.h)
+    setCanvasSize((prev) => (prev.w === box.w && prev.h === box.h ? prev : { w: box.w, h: box.h }))
   }, [layout])
 
   // レイアウトが 0 の瞬間（初回マウント直後）に描かないよう、次フレームで再試行する
@@ -165,6 +197,87 @@ export function AnnotationEditor({
     return () => ro.disconnect()
   }, [])
 
+  // ダイアログの初期フォーカス移動と閉じたときのフォーカス復元（WCAG 2.2 SC 2.1.1 / 2.4.3）
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined
+    const prevFocus = document.activeElement
+    const el = rootRef.current
+    if (el) {
+      const active = document.activeElement
+      if (!active || !el.contains(active)) {
+        const focusables = getFocusableElements(el)
+        const target = focusables[0] || el
+        try {
+          target.focus({ preventScroll: true })
+        } catch {
+          target.focus?.()
+        }
+      }
+    }
+    return () => {
+      if (
+        prevFocus &&
+        prevFocus !== document.body &&
+        prevFocus.isConnected &&
+        !prevFocus.disabled &&
+        !prevFocus.closest?.('[inert]') &&
+        typeof prevFocus.focus === 'function'
+      ) {
+        try {
+          prevFocus.focus({ preventScroll: true })
+        } catch {
+          prevFocus.focus()
+        }
+      }
+    }
+  }, [])
+
+  // フォーカストラップ（Tab / Shift+Tab）と Escape 閉じ（stampSheet 開時は子 Sheet に譲る）
+  useEffect(() => {
+    if (stampSheet || typeof document === 'undefined') return undefined
+    const onKeyDown = (e) => {
+      const el = rootRef.current
+      if (!el) return
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return
+        e.preventDefault()
+        if (pendingRef.current) {
+          clearPending(true)
+          return
+        }
+        onCloseRef.current?.()
+        return
+      }
+      if (e.key === 'Tab') {
+        const focusables = getFocusableElements(el)
+        if (!focusables.length) {
+          e.preventDefault()
+          el.focus?.()
+          return
+        }
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        const active = document.activeElement
+        if (!active || !el.contains(active)) {
+          e.preventDefault()
+          ;(e.shiftKey ? last : first).focus?.()
+          return
+        }
+        if (e.shiftKey) {
+          if (active === first || active === el) {
+            e.preventDefault()
+            last.focus?.()
+          }
+        } else if (active === last) {
+          e.preventDefault()
+          first.focus?.()
+        }
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [stampSheet, clearPending])
+
   /** ポインタ座標 → CSS px（キャンバス左上基準）。 */
   function point(ev) {
     const canvas = canvasRef.current
@@ -199,22 +312,97 @@ export function AnnotationEditor({
     if (!cur) return
     ev.preventDefault()
     drawingRef.current = null
-    if (cur.points.length < 2) {
-      // 点だけ（タップ）は捨てる
-      strokesRef.current.pop()
-    } else {
-      cur.points = cur.points.filter((_, i) => i % 2 === 0 || i === cur.points.length - 1)
+    strokesRef.current.pop()
+    const res = resolvePointerUp({
+      tool: cur.tool,
+      points: cur.points,
+      pendingPoint: pendingRef.current,
+    })
+    setPending(res.pendingPoint)
+    if (res.action === 'commit' && res.stroke) {
+      strokesRef.current.push(res.stroke)
       setCount(strokesRef.current.length)
+      setError(null)
+      setAnnouncement(t('annot.markPlaced', { count: strokesRef.current.length }))
+    } else if (res.action === 'anchor') {
+      setAnnouncement(t('annot.anchorSet'))
     }
     setActiveStamp(lastStampId(strokesRef.current))
     redraw()
   }
 
+  function onPointerCancel(ev) {
+    const cur = drawingRef.current
+    if (!cur) return
+    ev.preventDefault()
+    drawingRef.current = null
+    strokesRef.current.pop()
+    redraw()
+  }
+
   function undo() {
+    clearPending()
+    if (!strokesRef.current.length) return
     strokesRef.current.pop()
     setCount(strokesRef.current.length)
     setActiveStamp(lastStampId(strokesRef.current))
+    setAnnouncement(t('annot.markUndone', { count: strokesRef.current.length }))
     redraw()
+  }
+
+  function onCanvasFocus() {
+    setCanvasFocused(true)
+    const box = layout()
+    if (box) {
+      setCanvasSize((prev) => (prev.w === box.w && prev.h === box.h ? prev : { w: box.w, h: box.h }))
+      setReticle((prev) => {
+        if (prev) {
+          return [
+            Math.max(0, Math.min(box.w, prev[0])),
+            Math.max(0, Math.min(box.h, prev[1])),
+          ]
+        }
+        return [Math.round(box.w / 2), Math.round(box.h / 2)]
+      })
+    }
+  }
+
+  function onCanvasBlur() {
+    setCanvasFocused(false)
+  }
+
+  function onCanvasKeyDown(ev) {
+    if (!ready || busy) return
+    const box = layout() || canvasSize
+    if (!box || !box.w || !box.h) return
+    const res = resolveCanvasKeyDown({
+      key: ev.key,
+      shiftKey: ev.shiftKey,
+      tool,
+      reticle,
+      pendingPoint: pendingRef.current,
+      bounds: { w: box.w, h: box.h },
+      strokeCount: strokesRef.current.length,
+    })
+    if (!res.handled) return
+    ev.preventDefault()
+    if (res.reticle) setReticle(res.reticle)
+    if (res.action === 'anchor') {
+      setPending(res.pendingPoint)
+      setAnnouncement(t('annot.anchorSet'))
+    } else if (res.action === 'commit' && res.stroke) {
+      setPending(null)
+      strokesRef.current.push(res.stroke)
+      setCount(strokesRef.current.length)
+      setActiveStamp(lastStampId(strokesRef.current))
+      setError(null)
+      setAnnouncement(t('annot.markPlaced', { count: strokesRef.current.length }))
+      redraw()
+    } else if (res.action === 'clearAnchor') {
+      clearPending(true)
+    } else if (res.action === 'undo') {
+      undo()
+    }
   }
 
   /**
@@ -226,6 +414,7 @@ export function AnnotationEditor({
   function applyStamp(id) {
     if (!ready || busy) return
     haptic('tap')
+    clearPending()
     const box = layout()
     const res = applyStampToStrokes(strokesRef.current, id, box ? { w: box.w, h: box.h } : null)
     if (!res.stamp) return
@@ -343,7 +532,14 @@ export function AnnotationEditor({
   }
 
   return (
-    <div ref={rootRef} className={`ak-anno${wide ? ' wide' : ''}`}>
+    <div
+      ref={rootRef}
+      className={`ak-anno${wide ? ' wide' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+    >
       <header className="ak-anno-head">
         <button
           className="ak-anno-close"
@@ -356,8 +552,8 @@ export function AnnotationEditor({
         >
           ✕
         </button>
-        <div className="ak-anno-title">
-          {item.review?.title || item.title}
+        <div id={titleId} className="ak-anno-title">
+          {displayTitle}
           <span>{t('annot.instruction')}</span>
         </div>
         <button
@@ -393,12 +589,76 @@ export function AnnotationEditor({
             <canvas
               ref={canvasRef}
               className="ak-anno-canvas"
+              tabIndex={0}
+              role="application"
+              aria-label={t('annot.canvasAria', { title: displayTitle })}
+              aria-describedby={canvasDescId}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
-            />
+              onPointerCancel={onPointerCancel}
+              onFocus={onCanvasFocus}
+              onBlur={onCanvasBlur}
+              onKeyDown={onCanvasKeyDown}
+            >
+              {t('annot.canvasFallback', { title: displayTitle, count })}
+            </canvas>
+            {canvasSize.w > 0 && canvasSize.h > 0 && (canvasFocused || pendingPoint) ? (
+              <div
+                className="ak-anno-overlay"
+                aria-hidden="true"
+                style={{ width: `${canvasSize.w}px`, height: `${canvasSize.h}px` }}
+              >
+                {pendingPoint && canvasFocused && reticle ? (
+                  <svg
+                    className="ak-anno-preview-svg"
+                    viewBox={`0 0 ${canvasSize.w} ${canvasSize.h}`}
+                  >
+                    {pendingPoint.tool === 'rect' ? (
+                      <rect
+                        x={Math.min(pendingPoint.point[0], reticle[0])}
+                        y={Math.min(pendingPoint.point[1], reticle[1])}
+                        width={Math.abs(reticle[0] - pendingPoint.point[0])}
+                        height={Math.abs(reticle[1] - pendingPoint.point[1])}
+                        fill="rgba(225, 29, 72, 0.14)"
+                        stroke={RED}
+                        strokeWidth="2.5"
+                        strokeDasharray="6 4"
+                      />
+                    ) : (
+                      <line
+                        x1={pendingPoint.point[0]}
+                        y1={pendingPoint.point[1]}
+                        x2={reticle[0]}
+                        y2={reticle[1]}
+                        stroke={RED}
+                        strokeWidth="2.5"
+                        strokeDasharray="6 4"
+                      />
+                    )}
+                  </svg>
+                ) : null}
+                {pendingPoint ? (
+                  <span
+                    className="ak-anno-anchor"
+                    style={{ left: `${pendingPoint.point[0]}px`, top: `${pendingPoint.point[1]}px` }}
+                  />
+                ) : null}
+                {canvasFocused && reticle ? (
+                  <span
+                    className="ak-anno-reticle"
+                    style={{ left: `${reticle[0]}px`, top: `${reticle[1]}px` }}
+                  />
+                ) : null}
+              </div>
+            ) : null}
           </div>
+          <span id={canvasDescId} className="sr-only">
+            {t('annot.canvasDesc')}
+          </span>
+          <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {announcement}
+          </span>
         </div>
 
         <div className="ak-anno-side">
@@ -448,6 +708,7 @@ export function AnnotationEditor({
                 className={`ak-anno-tool${tool === toolDef.id ? ' on' : ''}`}
                 onClick={() => {
                   haptic('tap')
+                  clearPending()
                   setTool(toolDef.id)
                 }}
                 aria-pressed={tool === toolDef.id}
@@ -491,6 +752,7 @@ export function AnnotationEditor({
                 className="ak-anno-note"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
+                aria-label={t('annot.noteLabel')}
                 placeholder={t('annot.notePlaceholder')}
                 maxLength={200}
               />

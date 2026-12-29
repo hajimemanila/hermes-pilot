@@ -176,3 +176,163 @@ export function composeNote(note, strokes) {
   const block = [STAMP_NOTE_HEADER, ...lines].join('\n')
   return base ? `${base}\n${block}` : block
 }
+
+/** ドラッグと単クリック（タップ）を区別する最小移動距離（CSS px）。 */
+const CLICK_DRAG_THRESHOLD = 4
+/** キーボード照準の通常移動ステップ（CSS px）。 */
+export const RETICLE_STEP = 10
+/** Shift 押下時のキーボード照準の移動ステップ（CSS px）。 */
+export const RETICLE_STEP_LARGE = 32
+
+/** 2 クリック配置（単ポインタ代替）に対応するツールか判定する。 */
+function isTwoClickTool(tool) {
+  return tool === 'rect' || tool === 'arrow'
+}
+
+/**
+ * ポインタ解放時の結果を解決する（ドラッグ維持 + rect/arrow の 2 クリック配置・SC 2.5.7）。
+ * @param {{
+ *   tool: string,
+ *   points: number[][],
+ *   pendingPoint?: { tool: string, point: number[] } | null,
+ * }} opts
+ * @returns {{
+ *   action: 'commit'|'anchor'|'discard',
+ *   stroke: { tool: string, points: number[][] } | null,
+ *   pendingPoint: { tool: string, point: number[] } | null,
+ * }}
+ */
+export function resolvePointerUp({ tool, points, pendingPoint = null }) {
+  const pts = Array.isArray(points) ? points : []
+  if (!pts.length) {
+    return { action: 'discard', stroke: null, pendingPoint }
+  }
+  const start = pts[0]
+  const end = pts[pts.length - 1]
+  const dist = Math.hypot((end[0] ?? 0) - (start[0] ?? 0), (end[1] ?? 0) - (start[1] ?? 0))
+
+  // ドラッグ描画（既存挙動をそのまま維持）
+  if (pts.length >= 2 && dist >= CLICK_DRAG_THRESHOLD) {
+    const thinned = pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1)
+    return { action: 'commit', stroke: { tool, points: thinned }, pendingPoint: null }
+  }
+
+  // 単クリック（タップ）: rect / arrow は 1 クリック目で始点、2 クリック目で終点を確定
+  if (!isTwoClickTool(tool)) {
+    return { action: 'discard', stroke: null, pendingPoint: null }
+  }
+  const clickPt = [end[0], end[1]]
+  if (pendingPoint && pendingPoint.tool === tool) {
+    const anchorDist = Math.hypot(clickPt[0] - pendingPoint.point[0], clickPt[1] - pendingPoint.point[1])
+    if (anchorDist < 2) {
+      return { action: 'anchor', stroke: null, pendingPoint }
+    }
+    return {
+      action: 'commit',
+      stroke: { tool, points: [pendingPoint.point, clickPt] },
+      pendingPoint: null,
+    }
+  }
+  return {
+    action: 'anchor',
+    stroke: null,
+    pendingPoint: { tool, point: clickPt },
+  }
+}
+
+/**
+ * 矢印キーで照準座標を移動し、キャンバス範囲内へ収める（SC 2.1.1）。
+ * @param {number[]|null|undefined} pos 現在の `[x, y]`
+ * @param {string} key キー名
+ * @param {{ w: number, h: number }} bounds キャンバス CSS px 寸法
+ * @param {{ shiftKey?: boolean }} [opts]
+ * @returns {number[]|null} 新しい座標（矢印キー以外は null）
+ */
+export function moveReticle(pos, key, bounds, { shiftKey = false } = {}) {
+  const w = Math.max(0, Number(bounds?.w) || 0)
+  const h = Math.max(0, Number(bounds?.h) || 0)
+  const baseX = Number.isFinite(Number(pos?.[0])) ? Number(pos[0]) : Math.round(w / 2)
+  const baseY = Number.isFinite(Number(pos?.[1])) ? Number(pos[1]) : Math.round(h / 2)
+  const step = shiftKey ? RETICLE_STEP_LARGE : RETICLE_STEP
+
+  let nx = baseX
+  let ny = baseY
+  if (key === 'ArrowUp') ny -= step
+  else if (key === 'ArrowDown') ny += step
+  else if (key === 'ArrowLeft') nx -= step
+  else if (key === 'ArrowRight') nx += step
+  else return null
+
+  return [
+    Math.round(Math.max(0, Math.min(w, nx))),
+    Math.round(Math.max(0, Math.min(h, ny))),
+  ]
+}
+
+/**
+ * キャンバス上のキーボード操作を解決する（Arrow 移動 / Enter・Space 配置 / Backspace 戻す）。
+ * @param {{
+ *   key: string,
+ *   shiftKey?: boolean,
+ *   tool: string,
+ *   reticle: number[]|null,
+ *   pendingPoint: { tool: string, point: number[] } | null,
+ *   bounds: { w: number, h: number },
+ *   strokeCount?: number,
+ * }} opts
+ */
+export function resolveCanvasKeyDown({
+  key,
+  shiftKey = false,
+  tool,
+  reticle,
+  pendingPoint = null,
+  bounds,
+  strokeCount = 0,
+}) {
+  const moved = moveReticle(reticle, key, bounds, { shiftKey })
+  if (moved) {
+    return { handled: true, action: 'move', reticle: moved, pendingPoint, stroke: null }
+  }
+
+  if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+    const w = Math.max(0, Number(bounds?.w) || 0)
+    const h = Math.max(0, Number(bounds?.h) || 0)
+    const pt = [
+      Math.round(Math.max(0, Math.min(w, Number.isFinite(Number(reticle?.[0])) ? Number(reticle[0]) : w / 2))),
+      Math.round(Math.max(0, Math.min(h, Number.isFinite(Number(reticle?.[1])) ? Number(reticle[1]) : h / 2))),
+    ]
+    if (pendingPoint && pendingPoint.tool === tool) {
+      const dist = Math.hypot(pt[0] - pendingPoint.point[0], pt[1] - pendingPoint.point[1])
+      if (dist < 2) {
+        return { handled: true, action: 'anchor', reticle: pt, pendingPoint, stroke: null }
+      }
+      return {
+        handled: true,
+        action: 'commit',
+        reticle: pt,
+        pendingPoint: null,
+        stroke: { tool, points: [pendingPoint.point, pt] },
+      }
+    }
+    return {
+      handled: true,
+      action: 'anchor',
+      reticle: pt,
+      pendingPoint: { tool, point: pt },
+      stroke: null,
+    }
+  }
+
+  if (key === 'Backspace' || key === 'Delete') {
+    if (pendingPoint) {
+      return { handled: true, action: 'clearAnchor', reticle, pendingPoint: null, stroke: null }
+    }
+    if (strokeCount > 0) {
+      return { handled: true, action: 'undo', reticle, pendingPoint: null, stroke: null }
+    }
+    return { handled: true, action: 'noop', reticle, pendingPoint: null, stroke: null }
+  }
+
+  return { handled: false, action: 'noop', reticle, pendingPoint, stroke: null }
+}

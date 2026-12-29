@@ -14,6 +14,13 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { readStyles } from './helpers/styles.js'
+import {
+  RETICLE_STEP,
+  RETICLE_STEP_LARGE,
+  moveReticle,
+  resolveCanvasKeyDown,
+  resolvePointerUp,
+} from '../src/lib/annotationStamps.js'
 
 const here = import.meta.dirname
 const css = readStyles()
@@ -81,4 +88,150 @@ test('スタンプの全一覧はドロワー（Sheet）から開ける', () => 
   assert.match(editor, /stampSheet/, 'ドロワーの state が無い')
   assert.match(editor, /<Sheet title=\{t\('annot\.stampSheetTitle'\)\}/, 'Sheet が無い')
   assert.match(editor, /className="ak-anno-more"/, '「＋」ボタンが無い')
+})
+
+test('AnnotationEditor exposes dialog semantics, focus trap, and Escape dismissal (WCAG 2.2 SC 4.1.2 / 2.1.1)', () => {
+  assert.match(editor, /const titleId = useId\(\)/, 'titleId が useId() で生成されていない')
+  assert.match(editor, /role="dialog"/, 'role="dialog" が無い')
+  assert.match(editor, /aria-modal="true"/, 'aria-modal="true" が無い')
+  assert.match(editor, /aria-labelledby=\{titleId\}/, 'aria-labelledby が無い')
+  assert.match(editor, /<div id=\{titleId\} className="ak-anno-title">/, '.ak-anno-title に titleId が無い')
+  assert.match(editor, /getFocusableElements\(el\)/, 'フォーカストラップ / 初期フォーカス管理が無い')
+  assert.match(editor, /if \(stampSheet \|\| typeof document === 'undefined'\) return undefined/, 'stampSheet 開時は子 Sheet に譲ること')
+  assert.match(editor, /if \(e\.key === 'Escape'\)/, 'Escape キーハンドラが無い')
+  assert.match(editor, /if \(pendingRef\.current\)\s*\{\s*clearPending\(true\)/, 'Escape で保留中の始点を先に解除すること')
+  assert.match(editor, /onCloseRef\.current\?\.\(\)/, 'Escape でエディタを閉じる処理が無い')
+})
+
+test('AnnotationEditor labels the note input and canvas with accessible names, description, fallback, and focus styles (SC 1.1.1 / 4.1.2)', () => {
+  assert.match(editor, /<FormField label=\{t\('annot\.noteLabel'\)\}>/, 'FormField ラベルが無い')
+  assert.match(editor, /className="ak-anno-note"[\s\S]*?aria-label=\{t\('annot\.noteLabel'\)\}/, '.ak-anno-note に aria-label が無い')
+  assert.match(editor, /<canvas[\s\S]*?tabIndex=\{0\}/, 'canvas に tabIndex={0} が無い')
+  assert.match(editor, /<canvas[\s\S]*?role="application"/, 'canvas に role="application" が無い')
+  assert.match(editor, /<canvas[\s\S]*?aria-label=\{t\('annot\.canvasAria'/, 'canvas に aria-label が無い')
+  assert.match(editor, /<canvas[\s\S]*?aria-describedby=\{canvasDescId\}/, 'canvas に aria-describedby が無い')
+  assert.match(editor, /t\('annot\.canvasFallback'/, 'canvas のフォールバックテキストが無い')
+  assert.match(editor, /id=\{canvasDescId\} className="sr-only"/, 'canvas の説明テキストが無い')
+  assert.match(rule('.ak-anno-canvas:focus-visible'), /outline:/, 'canvas のフォーカスリングが無い')
+  assert.match(rule('.ak-anno-reticle'), /transform:\s*translate\(-50%,\s*-50%\)/, '照準レティクルのスタイルが無い')
+  assert.match(rule('.ak-anno-anchor'), /transform:\s*translate\(-50%,\s*-50%\)/, '始点アンカーのスタイルが無い')
+})
+
+test('two-click single-pointer placement completes rect and arrow marks without dragging (WCAG 2.2 SC 2.5.7)', () => {
+  for (const tool of ['rect', 'arrow']) {
+    // Click 1 sets a pending start point instead of discarding
+    const click1 = resolvePointerUp({ tool, points: [[40, 50]], pendingPoint: null })
+    assert.equal(click1.action, 'anchor')
+    assert.equal(click1.stroke, null)
+    assert.deepEqual(click1.pendingPoint, { tool, point: [40, 50] })
+
+    // Click 2 finishes the mark and clears pendingPoint
+    const click2 = resolvePointerUp({ tool, points: [[160, 140]], pendingPoint: click1.pendingPoint })
+    assert.equal(click2.action, 'commit')
+    assert.equal(click2.pendingPoint, null)
+    assert.deepEqual(click2.stroke, { tool, points: [[40, 50], [160, 140]] })
+  }
+
+  // Existing drag behavior still commits directly and clears any pending anchor
+  const dragged = resolvePointerUp({
+    tool: 'rect',
+    points: [[10, 10], [50, 50], [100, 90]],
+    pendingPoint: { tool: 'rect', point: [5, 5] },
+  })
+  assert.equal(dragged.action, 'commit')
+  assert.equal(dragged.pendingPoint, null)
+  assert.deepEqual(dragged.stroke, { tool: 'rect', points: [[10, 10], [100, 90]] })
+
+  // Single tap with pen still discards
+  const penTap = resolvePointerUp({ tool: 'pen', points: [[20, 20]], pendingPoint: null })
+  assert.equal(penTap.action, 'discard')
+  assert.equal(penTap.stroke, null)
+})
+
+test('keyboard reticle moves with Arrow/Shift+Arrow, places rect and arrow with Enter/Space, and undoes with Backspace (WCAG 2.2 SC 2.1.1)', () => {
+  const bounds = { w: 400, h: 300 }
+
+  // Arrow keys move reticle by normal step and Shift+Arrow by large step, clamped to bounds
+  assert.deepEqual(moveReticle([100, 100], 'ArrowRight', bounds), [100 + RETICLE_STEP, 100])
+  assert.deepEqual(moveReticle([100, 100], 'ArrowDown', bounds, { shiftKey: true }), [100, 100 + RETICLE_STEP_LARGE])
+  assert.deepEqual(moveReticle([4, 4], 'ArrowLeft', bounds), [0, 4])
+  assert.deepEqual(moveReticle([395, 295], 'ArrowDown', bounds, { shiftKey: true }), [395, 300])
+
+  // Enter places rect start point, Arrow moves, Space commits rect end point
+  const startRect = resolveCanvasKeyDown({
+    key: 'Enter',
+    tool: 'rect',
+    reticle: [60, 80],
+    pendingPoint: null,
+    bounds,
+    strokeCount: 0,
+  })
+  assert.equal(startRect.handled, true)
+  assert.equal(startRect.action, 'anchor')
+  assert.deepEqual(startRect.pendingPoint, { tool: 'rect', point: [60, 80] })
+
+  const moved = resolveCanvasKeyDown({
+    key: 'ArrowRight',
+    shiftKey: true,
+    tool: 'rect',
+    reticle: startRect.reticle,
+    pendingPoint: startRect.pendingPoint,
+    bounds,
+    strokeCount: 0,
+  })
+  assert.deepEqual(moved.reticle, [60 + RETICLE_STEP_LARGE, 80])
+
+  const endRect = resolveCanvasKeyDown({
+    key: ' ',
+    tool: 'rect',
+    reticle: [moved.reticle[0], 150],
+    pendingPoint: moved.pendingPoint,
+    bounds,
+    strokeCount: 0,
+  })
+  assert.equal(endRect.action, 'commit')
+  assert.equal(endRect.pendingPoint, null)
+  assert.deepEqual(endRect.stroke, { tool: 'rect', points: [[60, 80], [60 + RETICLE_STEP_LARGE, 150]] })
+
+  // Arrow tool via Space + Enter
+  const startArrow = resolveCanvasKeyDown({
+    key: ' ',
+    tool: 'arrow',
+    reticle: [20, 30],
+    pendingPoint: null,
+    bounds,
+    strokeCount: 1,
+  })
+  const endArrow = resolveCanvasKeyDown({
+    key: 'Enter',
+    tool: 'arrow',
+    reticle: [120, 130],
+    pendingPoint: startArrow.pendingPoint,
+    bounds,
+    strokeCount: 1,
+  })
+  assert.equal(endArrow.action, 'commit')
+  assert.deepEqual(endArrow.stroke, { tool: 'arrow', points: [[20, 30], [120, 130]] })
+
+  // Backspace clears pending anchor first, then calls undo when no anchor is pending
+  const clearPendingRes = resolveCanvasKeyDown({
+    key: 'Backspace',
+    tool: 'rect',
+    reticle: [50, 50],
+    pendingPoint: { tool: 'rect', point: [20, 20] },
+    bounds,
+    strokeCount: 2,
+  })
+  assert.equal(clearPendingRes.action, 'clearAnchor')
+  assert.equal(clearPendingRes.pendingPoint, null)
+
+  const undoRes = resolveCanvasKeyDown({
+    key: 'Backspace',
+    tool: 'rect',
+    reticle: [50, 50],
+    pendingPoint: null,
+    bounds,
+    strokeCount: 2,
+  })
+  assert.equal(undoRes.action, 'undo')
 })
