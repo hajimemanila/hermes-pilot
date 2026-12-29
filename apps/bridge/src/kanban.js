@@ -148,29 +148,56 @@ export function createKanban(cfg, deps = {}) {
    * 隠すので、ここでは落とさない（Launchpad の `specProgress` が `archived` を見るため）。
    *
    * @param {string} slug ボード
-   * @param {{limit?: number, archivedLimit?: number, includeArchived?: boolean, withBody?: boolean}} [opts] オプション
+   * @param {{limit?: number, archivedLimit?: number, includeArchived?: boolean, withBody?: boolean, status?: string}} [opts] オプション
    * @returns {Array<object>} タスク
    */
   function tasks(slug, opts = {}) {
     const limit = Math.min(Number(opts.limit ?? 60), 200)
     const archivedLimit = Math.min(Number(opts.archivedLimit ?? 40), 200)
-    const includeArchived = opts.includeArchived !== false && archivedLimit > 0
+    const statusFilter = typeof opts.status === 'string' && opts.status.trim() ? opts.status.trim() : null
+    const includeArchived = statusFilter
+      ? statusFilter === 'archived'
+      : opts.includeArchived !== false && archivedLimit > 0
     const withBody = opts.withBody !== false
+    const readBody = withBody || statusFilter !== 'running'
     const db = new DatabaseSync(dbFor(slug), { readOnly: true, timeout: 3000 })
     try {
       // 古い板の `tasks` に `body` 列が無くても落とさない（無ければ空文字）
-      const bodyCol = hasColumn(db, 'tasks', 'body') ? 'body' : "'' AS body"
-      const columns = `id, title, ${bodyCol}, status, priority, assignee, created_at, started_at, completed_at,
-                  workspace_path, branch_name, worker_pid, last_heartbeat_at, result,
-                  consecutive_failures, session_id, current_step_key`
+      const bodyCol = readBody ? (hasColumn(db, 'tasks', 'body') ? 'body' : "'' AS body") : null
+      const columns = [
+        'id',
+        'title',
+        ...(bodyCol ? [bodyCol] : []),
+        'status',
+        'priority',
+        'assignee',
+        'created_at',
+        'started_at',
+        'completed_at',
+        'workspace_path',
+        'branch_name',
+        'worker_pid',
+        'last_heartbeat_at',
+        'result',
+        'consecutive_failures',
+        'session_id',
+        'current_step_key',
+      ].join(', ')
       const order = 'ORDER BY COALESCE(completed_at, started_at, created_at) DESC'
-      const openRows = db
-        .prepare(`SELECT ${columns} FROM tasks WHERE status <> 'archived' ${order} LIMIT ?`)
-        .all(limit)
-      const archivedRows = includeArchived
-        ? db.prepare(`SELECT ${columns} FROM tasks WHERE status = 'archived' ${order} LIMIT ?`).all(archivedLimit)
-        : []
-      const rows = [...openRows, ...archivedRows].sort((a, b) => activityOf(b) - activityOf(a))
+      let rows
+      if (statusFilter) {
+        rows = db
+          .prepare(`SELECT ${columns} FROM tasks WHERE status = ? ${order} LIMIT ?`)
+          .all(statusFilter, statusFilter === 'archived' ? archivedLimit : limit)
+      } else {
+        const openRows = db
+          .prepare(`SELECT ${columns} FROM tasks WHERE status <> 'archived' ${order} LIMIT ?`)
+          .all(limit)
+        const archivedRows = includeArchived
+          ? db.prepare(`SELECT ${columns} FROM tasks WHERE status = 'archived' ${order} LIMIT ?`).all(archivedLimit)
+          : []
+        rows = [...openRows, ...archivedRows].sort((a, b) => activityOf(b) - activityOf(a))
+      }
       return rows.map((r) => {
         const row = {
           id: r.id,
@@ -189,7 +216,7 @@ export function createKanban(cfg, deps = {}) {
           result: r.result ? String(r.result).slice(0, 400) : null,
           failures: Number(r.consecutive_failures ?? 0),
           sessionId: r.session_id ?? null,
-          spec: extractSpecFromBody(r.body),
+          spec: readBody ? extractSpecFromBody(r.body) : null,
         }
         if (withBody) row.body = r.body == null ? '' : String(r.body)
         return row
@@ -336,31 +363,65 @@ export function createKanban(cfg, deps = {}) {
   }
 
   /**
-   * 非アーカイブ全ボードの実行中タスクを列挙する（緊急停止の対象集め）。
+   * ボード横断で実行中タスクを 1 パスで列挙する（緊急停止・ライブ監視用）。
    *
-   * ボードの `counts.running` は件数しか持たないので、中断対象の `board` / `id` を
-   * 得るために板ごとに一覧を読む。1 板が壊れていても他の板は返す（止めることが目的）。
+   * 各ボードの `kanban.db` を 1 回だけ開き、`status = 'running'` の軽量列だけを読む。
+   * 1 板が壊れていても他の板は返す。
    *
-   * @returns {Array<{board: string, id: string, title: string, workerPid: number|null}>} 実行中タスク
+   * @param {{includeArchivedBoards?: boolean, limit?: number}} [opts] オプション
+   * @returns {Array<{board: string, boardName: string, id: string, title: string, elapsedSec: number|null, workerPid: number|null}>} 実行中タスク
    */
-  function runningTasks() {
+  function runningTasks(opts = {}) {
+    if (!fs.existsSync(boardsRoot)) return []
+    const includeArchivedBoards = Boolean(opts.includeArchivedBoards)
+    const limit = Math.min(Math.max(1, Number(opts.limit ?? 200)), 200)
+    const dirs = safeList('kanban.runningTasks', () =>
+      fs.readdirSync(boardsRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name),
+    )
+    if (!dirs.length) return []
+    const nowSec = Date.now() / 1000
     const out = []
-    let list = []
-    try {
-      list = boards().filter((b) => b && !b.archived)
-    } catch {
-      list = []
-    }
-    for (const b of list) {
-      let rows = []
+    for (const slug of dirs) {
+      const dir = path.join(boardsRoot, slug)
+      let meta = {}
       try {
-        rows = tasks(b.slug, { limit: 200, withBody: false })
+        meta = JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8'))
       } catch {
-        rows = []
+        meta = { slug, name: slug }
       }
-      for (const t of rows) {
-        if (t?.status !== 'running') continue
-        out.push({ board: b.slug, id: t.id, title: t.title, workerPid: t.workerPid ?? null })
+      if (!includeArchivedBoards && Boolean(meta.archived)) continue
+      const dbPath = path.join(dir, 'kanban.db')
+      if (!fs.existsSync(dbPath)) continue
+      let db
+      try {
+        db = new DatabaseSync(dbPath, { readOnly: true, timeout: 3000 })
+        const rows = db
+          .prepare(
+            `SELECT id, title, started_at, worker_pid FROM tasks
+              WHERE status = 'running'
+              ORDER BY started_at DESC
+              LIMIT ?`,
+          )
+          .all(limit)
+        const boardName = meta.name ?? slug
+        for (const r of rows) {
+          out.push({
+            board: slug,
+            boardName,
+            id: r.id,
+            title: r.title,
+            elapsedSec: r.started_at ? Math.max(0, Math.round(nowSec - Number(r.started_at))) : null,
+            workerPid: r.worker_pid ?? null,
+          })
+        }
+      } catch {
+        /* 1 板が壊れていても他の板は返す */
+      } finally {
+        try {
+          db?.close()
+        } catch {
+          /* noop */
+        }
       }
     }
     return out

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { createKanban } from '../src/kanban.js'
 import { createLive, platformOf, shapeArchitectJob } from '../src/live.js'
 
 test('platformOf は holder から platform を取り出す', () => {
@@ -269,4 +270,115 @@ test('shapeArchitectJob は phase 未算出でも状態から埋める（B1 未�
   assert.equal(shapeArchitectJob(archJob({ status: 'running', phase: 'round1_sheet' }), NOW).phase, 'round1_sheet')
   assert.equal(shapeArchitectJob({ id: 'x', status: 'running' }, NOW).runnerLabel, null)
   assert.equal(shapeArchitectJob({ id: 'x', status: 'running' }, NOW).elapsedSec, null)
+})
+
+test('fallback: runningTasks が無いモックでは counts.running === 0 の板をスキップし軽量オプションを渡す', () => {
+  const calls = []
+  const minimalKanban = {
+    boards: () => [
+      { slug: 'idle', name: 'Idle', counts: { running: 0, done: 5 } },
+      { slug: 'active', name: 'Active', counts: { running: 1, done: 2 } },
+      { slug: 'nocounts', name: 'NoCounts' },
+    ],
+    tasks: (slug, opts) => {
+      calls.push({ slug, opts })
+      if (slug === 'active') {
+        return [{ id: 't_a', title: 'Task A', status: 'running', elapsedSec: 40, workerPid: 101 }]
+      }
+      if (slug === 'nocounts') {
+        return [
+          { id: 't_n', title: 'Task N', status: 'running', elapsedSec: 120, workerPid: 202 },
+          { id: 't_done', title: 'Done', status: 'done', elapsedSec: null, workerPid: null },
+        ]
+      }
+      return []
+    },
+  }
+  const s = createLive({ home: '/nonexistent', stateDb: fixture() }, minimalKanban).snapshot()
+  assert.deepEqual(
+    calls.map((c) => c.slug),
+    ['active', 'nocounts'],
+    'counts.running === 0 の板は tasks() を呼ばない',
+  )
+  for (const c of calls) {
+    assert.deepEqual(c.opts, { limit: 80, status: 'running', includeArchived: false, withBody: false })
+  }
+  assert.deepEqual(
+    s.tasks.map((t) => ({ id: t.id, board: t.board, boardName: t.boardName })),
+    [
+      { id: 't_n', board: 'nocounts', boardName: 'NoCounts' },
+      { id: 't_a', board: 'active', boardName: 'Active' },
+    ],
+  )
+})
+
+test('single-pass runningTasks: 1パス読み取り・アーカイブ制御・破損DB隔離・tasks(status=running) を満たす', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-live-kb-'))
+  try {
+    const kanbanRoot = path.join(dir, 'kanban')
+    const now = Date.now() / 1000
+    const makeBoardDb = (slug, meta, rows) => {
+      const bdir = path.join(kanbanRoot, 'boards', slug)
+      fs.mkdirSync(bdir, { recursive: true })
+      fs.writeFileSync(path.join(bdir, 'board.json'), JSON.stringify({ slug, ...meta }))
+      const db = new DatabaseSync(path.join(bdir, 'kanban.db'))
+      db.exec(`
+        CREATE TABLE tasks (
+          id TEXT PRIMARY KEY, title TEXT, body TEXT, status TEXT, priority INTEGER, assignee TEXT,
+          created_at REAL, started_at REAL, completed_at REAL, workspace_path TEXT, branch_name TEXT,
+          worker_pid INTEGER, last_heartbeat_at REAL, result TEXT, consecutive_failures INTEGER,
+          session_id TEXT, current_step_key TEXT
+        );
+      `)
+      const ins = db.prepare(`
+        INSERT INTO tasks (id, title, body, status, priority, created_at, started_at, completed_at, worker_pid, consecutive_failures)
+        VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 0)
+      `)
+      for (const r of rows) ins.run(...r)
+      db.close()
+    }
+
+    makeBoardDb('active', { name: 'Active Board', archived: false }, [
+      ['t_run1', 'Running 1', 'Spec: docs/SPEC-A.md\nlong body', 'running', now - 200, now - 120, null, 1111],
+      ['t_done1', 'Done 1', 'body', 'done', now - 500, now - 400, now - 300, null],
+      ['t_arch1', 'Archived 1', 'body', 'archived', now - 900, now - 800, now - 700, null],
+    ])
+    makeBoardDb('archived-b', { name: 'Archived Board', archived: true }, [
+      ['t_run2', 'Running 2', 'body', 'running', now - 400, now - 300, null, 2222],
+    ])
+    const corruptDir = path.join(kanbanRoot, 'boards', 'corrupt')
+    fs.mkdirSync(corruptDir, { recursive: true })
+    fs.writeFileSync(path.join(corruptDir, 'board.json'), JSON.stringify({ slug: 'corrupt', name: 'Corrupt' }))
+    fs.writeFileSync(path.join(corruptDir, 'kanban.db'), 'not-a-sqlite-file')
+
+    const kb = createKanban({ kanbanRoot, kanbanDb: path.join(kanbanRoot, 'kanban.db') })
+
+    // ops.js 既定: アーカイブ済みボードは含めない
+    const opsRunning = kb.runningTasks()
+    assert.equal(opsRunning.length, 1)
+    assert.equal(opsRunning[0].id, 't_run1')
+    assert.equal(opsRunning[0].boardName, 'Active Board')
+    assert.ok(opsRunning[0].elapsedSec >= 119)
+
+    // status: 'running' + withBody: false は archived や body を読まない
+    const filtered = kb.tasks('active', { status: 'running', includeArchived: false, withBody: false })
+    assert.equal(filtered.length, 1)
+    assert.equal(filtered[0].id, 't_run1')
+    assert.equal('body' in filtered[0], false)
+    assert.equal(filtered[0].spec, null)
+
+    // live.snapshot() は includeArchivedBoards: true で 1 パス取得し elapsedSec 降順に並べる
+    const snap = createLive({ home: '/nonexistent', stateDb: fixture() }, kb).snapshot()
+    assert.equal(snap.ok, true)
+    assert.deepEqual(
+      snap.tasks.map((t) => ({ id: t.id, board: t.board, boardName: t.boardName, workerPid: t.workerPid })),
+      [
+        { id: 't_run2', board: 'archived-b', boardName: 'Archived Board', workerPid: 2222 },
+        { id: 't_run1', board: 'active', boardName: 'Active Board', workerPid: 1111 },
+      ],
+    )
+    assert.equal(snap.counts.tasks, 2)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
