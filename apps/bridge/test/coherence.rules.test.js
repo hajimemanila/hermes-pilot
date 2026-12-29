@@ -10,45 +10,17 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  CONFIG_MAX_BYTES,
-  analyzeCoherence,
-  coherenceAlertFrom,
-  duplicateBatchIds,
-  gitHotspots,
-  isArchivedSpecText,
-  listSourceFiles,
-  readRepoConfig,
-  resolveInsideRepo,
-  runRepoChecker,
-} from '../src/coherence.js'
-import {
-  BOARD_TICK_OWNER_FILE,
-  RULES,
-  analyzeRepo,
-  baselineRatchet,
-  boardTickOwnerProblems,
-  cliInvocationProblems,
-  containsCJK,
-  createParityProblems,
-  isBoardWatcherFile,
-  namespaceMatches,
-  normalizeApiPath,
-  pathMatches,
-  silentServerProblems,
-  stripComments,
-  syncScopeProblems,
-  transitionOwnerProblems,
-  transportOwnerProblems,
-  unusedErrorDetails,
-  updateBaseline,
-  writeOwnerProblems,
+  BOARD_TICK_OWNER_FILE, RULES, analyzeRepo, boardTickOwnerProblems, cliInvocationProblems,
+  containsCJK, createParityProblems, isBoardWatcherFile, namespaceMatches, normalizeApiPath,
+  pathMatches, silentServerProblems, stripComments, syncScopeProblems, transitionOwnerProblems,
+  transportOwnerProblems, unusedErrorDetails, writeOwnerProblems,
 } from '../../../scripts/check-coherence.mjs'
+import { deadExportProblems } from '../../../scripts/lib/coherence-guards.mjs'
 
 /** 一時ディレクトリを作る。 */
 function tempDir(prefix = 'hm-coherence-') {
@@ -63,30 +35,10 @@ function write(root, rel, body) {
   return abs
 }
 
-/** N 行のダミーソース。 */
-function lines(n, prefix = '# line') {
-  return Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`).join('\n') + '\n'
-}
-
-/** git を呼ばない Layer 1 単体用（ホットスポット無し）。 */
-const noGit = async () => []
-
-/* -------------------------------------------------------------------------- *
- * Layer 2 repository checker (`scripts/check-coherence.mjs`, Batch COH-3)
- *
- * The checker prints English only, so the assertions below stay ASCII.
- * -------------------------------------------------------------------------- */
-
 /** Repository root of this checkout (apps/bridge/test -> ../../..). */
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
-const CHECKER = new URL('../../../scripts/check-coherence.mjs', import.meta.url).pathname
 
-/**
- * Build a throw-away repository that only contains what a single rule needs.
- *
- * Every rule reads the same layout as the real repository, so the fixtures below
- * can target one rule each without pulling in the others.
- */
+/** Build a throw-away repository that only contains what a single rule needs. */
 function ruleFixture(files) {
   const root = tempDir('hm-checker-')
   for (const [rel, body] of Object.entries(files)) write(root, rel, body)
@@ -96,11 +48,6 @@ function ruleFixture(files) {
 /** Rule ids present in the hard fail list. */
 function hardRules(report) {
   return report.hardFails.map((issue) => issue.rule)
-}
-
-/** Rule ids present in the soft signal list. */
-function softRules(report) {
-  return report.softSignals.map((issue) => issue.rule)
 }
 
 /** Minimal server.js that serves one namespace (`a === 'new'`). */
@@ -794,4 +741,54 @@ test('dead-export: deadExportIgnore suppresses one export by path#name', async (
     }),
   )
   assert.deepEqual(deadHits(report), [])
+})
+
+test('scan-context: analyzeRepo reads each unique file at most once per run', async () => {
+  const root = ruleFixture({
+    'apps/bridge/src/server.js': MINI_SERVER,
+    'apps/web/src/contracts/events.js': "export const HM_EVENTS = { A: 'hm:a' }\n",
+    'apps/web/src/App.jsx': "export const App = () => fetch('/api/new')\n",
+    'apps/bridge/src/ops.js': 'export const op = () => 1\n',
+  })
+  const counts = new Map()
+  const orig = fs.readFileSync
+  fs.readFileSync = (...args) => {
+    const key = path.resolve(String(args[0]))
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    return orig(...args)
+  }
+  try { await analyzeRepo(root) } finally { fs.readFileSync = orig }
+  assert.deepEqual([...counts.entries()].filter(([, n]) => n > 1), [])
+})
+
+test('dead-export: inverted index scales linearly on 500 readers x 1000 exports and handles barrels, self-only, and ignore', () => {
+  const decls = Array.from({ length: 1000 }, (_, i) => `export const sym_${i} = ${i}`).join('\n')
+  const sources = [{ rel: 'src/exports.js', text: `${decls}\nexport const selfOnly = 1\nconst useSelf = selfOnly\n` }]
+  const readers = [
+    ...sources,
+    { rel: 'src/barrel.js', text: "export { sym_0, sym_1, selfOnly } from './exports.js'\n" },
+    ...Array.from({ length: 500 }, (_, i) => ({ rel: `src/r${i}.js`, text: `const a = sym_${i * 2}; const b = sym_${i * 2 + 1}\n` })),
+  ]
+  const t0 = performance.now()
+  const hits = deadExportProblems(sources, readers, [{ path: /^src\/exports\.js$/, name: 'ignoredSym' }])
+  assert.ok(performance.now() - t0 < 500, 'deadExportProblems should stay linear and fast')
+  assert.deepEqual(hits.map((h) => h.name), ['selfOnly'])
+  assert.deepEqual(deadExportProblems(sources, readers, [{ path: /^src\/exports\.js$/, name: 'selfOnly' }]), [])
+})
+
+test('stripComments: preserves exact character length and newline offsets across comment and string forms', () => {
+  const nlOffsets = (s) => [...s.matchAll(/\n/g)].map((m) => m.index)
+  const samples = [
+    'const plain = 1\nconst b = 2\n',
+    'const url = "https://example.com/*" // trailing /* comment\nconst esc = \'a\\\'//b\'\n',
+    'const tpl = `line1 // keep\nline2 /* keep */`\n/* multi\nline\ncomment */\nconst after = 1\n',
+  ]
+  for (const src of samples) {
+    const out = stripComments(src)
+    assert.equal(out.length, src.length)
+    assert.deepEqual(nlOffsets(out), nlOffsets(src))
+  }
+  assert.equal(stripComments(samples[0]), samples[0])
+  assert.ok(stripComments(samples[1]).includes('https://example.com/*') && !stripComments(samples[1]).includes('trailing'))
+  assert.ok(stripComments(samples[2]).includes('line1 // keep') && !stripComments(samples[2]).includes('comment'))
 })

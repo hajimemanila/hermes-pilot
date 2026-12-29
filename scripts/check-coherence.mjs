@@ -34,7 +34,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { bundleServerSource } from './lib/source-bundle.mjs'
+import { CODE_EXTS, SKIP_DIRS, countLinesInText, createScanContext } from './lib/scan-context.mjs'
 import {
   BOARD_SCAN_MS,
   BOARD_TICK_OWNER_FILE,
@@ -46,9 +46,11 @@ import {
   WRITE_ROUTES,
   boardTickOwnerProblems,
   callSpans,
+  callSpansStripped,
   deadExportProblems,
   isBoardWatcherFile,
   lineOf,
+  makeLineLookup,
   routeBlocks,
   silentServerProblems,
   splitTopLevelArgs,
@@ -98,18 +100,6 @@ const LAYOUT = Object.freeze({
 
 /** Directories that hold runtime code for the legacy-symbol rule. */
 const RUNTIME_DIRS = ['apps/bridge/src', 'apps/web/src', 'apps/dashboard', 'bin', 'scripts']
-
-const CODE_EXTS = new Set(['.js', '.jsx', '.mjs', '.cjs'])
-const SKIP_DIRS = new Set([
-  'node_modules',
-  'dist',
-  'dist-demo',
-  'dist.next',
-  'dist.prev',
-  'coverage',
-  '__pycache__',
-  '.git',
-])
 
 /** Rule ids in reporting order. */
 export const RULES = Object.freeze([
@@ -195,10 +185,7 @@ export function walkCode(root, relDir, exts = CODE_EXTS) {
 
 /** Count lines the same way `wc -l` does for a trailing newline. */
 export function countLines(abs) {
-  const text = readText(abs)
-  if (text === null) return null
-  const parts = text.split('\n')
-  return parts[parts.length - 1] === '' ? parts.length - 1 : parts.length
+  return countLinesInText(readText(abs))
 }
 
 /** Glob (only `**` and `*`) to RegExp. */
@@ -327,18 +314,17 @@ export function pathMatches(pattern, candidate) {
 }
 
 /** Collect `/api/...` literals from a set of files (comments are ignored). */
-function collectApiPaths(files, includePrefixes = false) {
+function collectApiPaths(files, includePrefixes, ctx) {
   const out = []
   for (const file of files) {
-    const raw = readText(file.abs)
-    if (raw === null) continue
-    const text = stripComments(raw)
+    const text = ctx.readStripped(file.abs)
+    if (text === null || !text.includes('/api/')) continue
     for (const m of text.matchAll(API_LITERAL_RE)) {
-      out.push({ file: file.rel, line: lineOf(text, m.index), path: normalizeApiPath(m[2]) })
+      out.push({ file: file.rel, line: ctx.lineOf(file.abs, m.index), path: normalizeApiPath(m[2]) })
     }
     if (includePrefixes) {
       for (const m of text.matchAll(API_PREFIX_RE)) {
-        out.push({ file: file.rel, line: lineOf(text, m.index), path: `${normalizeApiPath(m[2])}/...` })
+        out.push({ file: file.rel, line: ctx.lineOf(file.abs, m.index), path: `${normalizeApiPath(m[2])}/...` })
       }
     }
   }
@@ -353,9 +339,9 @@ function collectApiPaths(files, includePrefixes = false) {
  * (`b && c === 'board'`), in which case the skipped levels become `:p`.
  * Literal `/api/...` strings are added as well; this is a heuristic signal.
  */
-export function extractServerRoutes(text) {
+export function extractServerRoutes(text, opts = {}) {
   const routes = new Set()
-  const src = stripComments(text)
+  const src = opts.stripped ? String(text ?? '') : stripComments(text)
   for (const m of src.matchAll(API_LITERAL_RE)) {
     routes.add(normalizeApiPath(m[2]))
   }
@@ -418,9 +404,9 @@ function coveredBy(pattern, candidates) {
  * Tries a real import first (the registry is a plain ESM module), then falls back to
  * a literal scan so a partially written registry still yields patterns.
  */
-export async function loadRouteRegistry(root) {
+export async function loadRouteRegistry(root, ctx = null) {
   const abs = path.join(root, LAYOUT.routesContract)
-  const text = readText(abs)
+  const text = ctx ? ctx.readText(abs) : readText(abs)
   if (text === null) return { present: false, routes: [] }
   let entries = []
   try {
@@ -460,20 +446,20 @@ export async function loadRouteRegistry(root) {
 }
 
 /** (1) API parity: web literals <-> API_ROUTES <-> server.js <-> mockApi.js. */
-async function ruleApiParity(root, findings) {
+async function ruleApiParity(root, findings, ctx) {
   const rule = 'api-parity'
   const demoRels = [LAYOUT.mockApi, 'apps/web/src/demo/route.js', 'apps/web/src/demo/fetch.js']
-  const webFiles = walkCode(root, LAYOUT.webSrc).filter((file) => !demoRels.includes(file.rel))
-  const webPaths = collectApiPaths(webFiles)
-  const serverText = bundleServerSource(root, readText)
+  const webFiles = ctx.walkCode(LAYOUT.webSrc).filter((file) => !demoRels.includes(file.rel))
+  const webPaths = collectApiPaths(webFiles, false, ctx)
+  const serverText = ctx.serverStripped()
   if (serverText === null) {
     findings.soft(rule, `${LAYOUT.serverFile} not found; API parity skipped`)
     return
   }
-  const serverRoutes = extractServerRoutes(serverText)
-  const demoFiles = demoRels.map((rel) => ({ rel, abs: path.join(root, rel) })).filter((e) => readText(e.abs) !== null)
-  const mockPaths = collectApiPaths(demoFiles, true)
-  const registry = await loadRouteRegistry(root)
+  const serverRoutes = extractServerRoutes(serverText, { stripped: true })
+  const demoFiles = demoRels.map((rel) => ({ rel, abs: path.join(root, rel) })).filter((e) => ctx.readText(e.abs) !== null)
+  const mockPaths = collectApiPaths(demoFiles, true, ctx)
+  const registry = await loadRouteRegistry(root, ctx)
 
   const uniqueWeb = [...new Map(webPaths.map((p) => [p.path, p])).values()]
 
@@ -553,14 +539,15 @@ const EVENT_LITERAL_RE = /(['"`])(hm:[A-Za-z0-9_:.-]+)\1/g
 const STORAGE_LITERAL_RE = /(['"`])(hm\.[A-Za-z0-9_:.-]+)\1/g
 
 /** Files of `apps/web/src` that are allowed to spell namespace literals. */
-function namespaceSources(root) {
-  return walkCode(root, LAYOUT.webSrc).filter((file) => !file.rel.startsWith(`${LAYOUT.webContracts}/`))
+function namespaceSources(ctx) {
+  return ctx.walkCode(LAYOUT.webSrc).filter((file) => !file.rel.startsWith(`${LAYOUT.webContracts}/`))
 }
 
 /** Collect declared values (strings starting with `prefix`) from a contract module. */
-export async function loadContractNames(root, relPath, prefix) {
+export async function loadContractNames(root, relPath, prefix, ctx = null) {
   const abs = path.join(root, relPath)
-  if (readText(abs) === null) return { present: false, names: [] }
+  const text = ctx ? ctx.readText(abs) : readText(abs)
+  if (text === null) return { present: false, names: [] }
   const names = new Set()
   try {
     const mod = await import(`${pathToFileURL(abs).href}?v=${fs.statSync(abs).mtimeMs}`)
@@ -579,7 +566,6 @@ export async function loadContractNames(root, relPath, prefix) {
     }
     for (const value of Object.values(mod)) visit(value)
   } catch {
-    const text = readText(abs) ?? ''
     const re = new RegExp(`(['"\`])(${prefix.replace('.', '\\.')}[A-Za-z0-9_:.-]+)\\1`, 'g')
     for (const m of text.matchAll(re)) names.add(m[2])
   }
@@ -600,8 +586,9 @@ function classifyUse(line) {
  *
  * @returns {{index: number, name: string}[]} match offsets inside the timer call
  */
-export function timerRelayHits(text) {
-  const src = stripComments(text)
+export function timerRelayHits(text, opts = {}) {
+  const src = opts.stripped ? String(text ?? '') : stripComments(text)
+  if (!src.includes('hm:open-')) return []
   const hits = []
   const opener = /(?:setTimeout|requestAnimationFrame)\s*\(/g
   for (const call of src.matchAll(opener)) {
@@ -624,15 +611,17 @@ export function timerRelayHits(text) {
 }
 
 /** (2) Event contract: no raw `hm:*` outside contracts, no one sided events, no setTimeout relay. */
-async function ruleEventContract(root, findings) {
+async function ruleEventContract(root, findings, ctx) {
   const rule = 'event-contract'
+  const webFiles = ctx.walkCode(LAYOUT.webSrc)
+  const contractPrefix = `${LAYOUT.webContracts}/`
   const violations = []
-  for (const file of namespaceSources(root)) {
-    const raw = readText(file.abs)
-    if (raw === null) continue
-    const text = stripComments(raw)
+  for (const file of webFiles) {
+    if (file.rel.startsWith(contractPrefix)) continue
+    const text = ctx.readStripped(file.abs)
+    if (text === null || !text.includes('hm:')) continue
     for (const m of text.matchAll(EVENT_LITERAL_RE)) {
-      violations.push({ file: file.rel, line: lineOf(text, m.index), name: m[2] })
+      violations.push({ file: file.rel, line: ctx.lineOf(file.abs, m.index), name: m[2] })
     }
   }
   if (violations.length) {
@@ -642,19 +631,21 @@ async function ruleEventContract(root, findings) {
     })
   }
 
-  const contract = await loadContractNames(root, LAYOUT.eventsContract, 'hm:')
+  const contract = await loadContractNames(root, LAYOUT.eventsContract, 'hm:', ctx)
   if (!contract.present) {
     findings.soft(rule, `${LAYOUT.eventsContract} not found; one-sided / setTimeout checks skipped`)
     return
   }
 
-  // Declared names must be used on both sides (emitted and listened).
+  // Declared names must be used on both sides (emitted and listened) and never timer-relayed.
   const uses = new Map()
-  for (const file of walkCode(root, LAYOUT.webSrc)) {
-    const raw = readText(file.abs)
-    if (raw === null) continue
-    const lines = stripComments(raw).split('\n')
+  const relayed = []
+  for (const file of webFiles) {
+    const text = ctx.readStripped(file.abs)
+    if (text === null || !text.includes('hm:')) continue
+    const lines = text.split('\n')
     for (let i = 0; i < lines.length; i += 1) {
+      if (!lines[i].includes('hm:')) continue
       for (const m of lines[i].matchAll(EVENT_LITERAL_RE)) {
         const kind = classifyUse(lines[i])
         if (!kind) continue
@@ -662,6 +653,9 @@ async function ruleEventContract(root, findings) {
         entry[kind] += 1
         uses.set(m[2], entry)
       }
+    }
+    for (const hit of timerRelayHits(text, { stripped: true })) {
+      relayed.push({ file: file.rel, line: ctx.lineOf(file.abs, hit.index), name: hit.name })
     }
   }
   const oneSided = []
@@ -677,17 +671,6 @@ async function ruleEventContract(root, findings) {
       events: oneSided.slice(0, 10),
     })
   }
-
-  // `hm:open-*` must never travel through a timer relay (App.jsx fragility).
-  const relayed = []
-  for (const file of walkCode(root, LAYOUT.webSrc)) {
-    const rawFile = readText(file.abs)
-    if (rawFile === null) continue
-    const text = stripComments(rawFile)
-    for (const hit of timerRelayHits(text)) {
-      relayed.push({ file: file.rel, line: lineOf(text, hit.index), name: hit.name })
-    }
-  }
   if (relayed.length) {
     findings.violation(rule, `${relayed.length} 'hm:open-*' event(s) fired from a timer relay`, {
       value: relayed.length,
@@ -697,18 +680,17 @@ async function ruleEventContract(root, findings) {
 }
 
 /** (3) Storage contract: no raw `hm.*` outside contracts. */
-async function ruleStorageContract(root, findings) {
+async function ruleStorageContract(root, findings, ctx) {
   const rule = 'storage-contract'
   const violations = []
-  for (const file of namespaceSources(root)) {
-    const raw = readText(file.abs)
-    if (raw === null) continue
-    const text = stripComments(raw)
+  for (const file of namespaceSources(ctx)) {
+    const text = ctx.readStripped(file.abs)
+    if (text === null || !text.includes('hm.')) continue
     for (const m of text.matchAll(STORAGE_LITERAL_RE)) {
-      violations.push({ file: file.rel, line: lineOf(text, m.index), key: m[2] })
+      violations.push({ file: file.rel, line: ctx.lineOf(file.abs, m.index), key: m[2] })
     }
   }
-  const contract = await loadContractNames(root, LAYOUT.storageContract, 'hm.')
+  const contract = await loadContractNames(root, LAYOUT.storageContract, 'hm.', ctx)
   if (violations.length) {
     findings.violation(
       rule,
@@ -743,10 +725,10 @@ export function flattenKeys(value, prefix = '') {
 export const DOC_FILES = ['README.md', 'README.ja.md', 'docs/PITFALLS.md', 'docs/OPERATIONS.md']
 
 /** (4) i18n key parity + `npm run <name>` parity in the docs. */
-async function ruleDocsScriptsParity(root, findings) {
+async function ruleDocsScriptsParity(root, findings, ctx) {
   const rule = 'docs-scripts-parity'
-  const en = readJson(path.join(root, LAYOUT.webI18n, 'en.json'))
-  const ja = readJson(path.join(root, LAYOUT.webI18n, 'ja.json'))
+  const en = ctx.readJson(path.join(root, LAYOUT.webI18n, 'en.json'))
+  const ja = ctx.readJson(path.join(root, LAYOUT.webI18n, 'ja.json'))
   if (!en || !ja) {
     findings.soft(rule, `i18n dictionaries not found under ${LAYOUT.webI18n}; key parity skipped`)
   } else {
@@ -763,7 +745,7 @@ async function ruleDocsScriptsParity(root, findings) {
     }
   }
 
-  const pkg = readJson(path.join(root, LAYOUT.packageJson))
+  const pkg = ctx.readJson(path.join(root, LAYOUT.packageJson))
   if (!pkg || typeof pkg.scripts !== 'object' || !pkg.scripts) {
     findings.soft(rule, `${LAYOUT.packageJson} has no scripts block; docs command parity skipped`)
     return
@@ -771,10 +753,11 @@ async function ruleDocsScriptsParity(root, findings) {
   const scripts = new Set(Object.keys(pkg.scripts))
   const missing = []
   for (const rel of DOC_FILES) {
-    const text = readText(path.join(root, rel))
+    const abs = path.join(root, rel)
+    const text = ctx.readText(abs)
     if (text === null) continue
     for (const m of text.matchAll(/npm run ([A-Za-z0-9:_.-]+)/g)) {
-      if (!scripts.has(m[1])) missing.push({ file: rel, line: lineOf(text, m.index), script: m[1] })
+      if (!scripts.has(m[1])) missing.push({ file: rel, line: ctx.lineOf(abs, m.index), script: m[1] })
     }
   }
   if (missing.length) {
@@ -825,23 +808,25 @@ export const LEGACY_SYMBOLS = Object.freeze([
 ])
 
 /** (5) Removed symbols must not re-enter runtime code. */
-async function ruleLegacyReentry(root, findings) {
+async function ruleLegacyReentry(root, findings, ctx) {
   const rule = 'legacy-reentry'
-  const files = RUNTIME_DIRS.flatMap((dir) => walkCode(root, dir))
-  const violations = []
-  for (const symbol of LEGACY_SYMBOLS) {
-    const allowed = symbol.allow.map(globToRegExp)
-    for (const file of files) {
-      if (file.rel === toRel(root, SELF)) continue
-      if (allowed.some((re) => re.test(file.rel))) continue
-      const raw = readText(file.abs)
-      if (raw === null) continue
-      const text = stripComments(raw)
-      if (!text.includes(symbol.name)) continue
+  const files = RUNTIME_DIRS.flatMap((dir) => ctx.walkCode(dir))
+  const selfRel = toRel(root, SELF)
+  const allowedBySymbol = LEGACY_SYMBOLS.map((symbol) => symbol.allow.map(globToRegExp))
+  const buckets = LEGACY_SYMBOLS.map(() => [])
+  for (const file of files) {
+    if (file.rel === selfRel) continue
+    const text = ctx.readStripped(file.abs)
+    if (text === null) continue
+    for (let s = 0; s < LEGACY_SYMBOLS.length; s += 1) {
+      const symbol = LEGACY_SYMBOLS[s]
       const index = text.indexOf(symbol.name)
-      violations.push({ file: file.rel, line: lineOf(text, index), symbol: symbol.name })
+      if (index === -1) continue
+      if (allowedBySymbol[s].some((re) => re.test(file.rel))) continue
+      buckets[s].push({ file: file.rel, line: ctx.lineOf(file.abs, index), symbol: symbol.name })
     }
   }
+  const violations = buckets.flat()
   if (violations.length) {
     findings.violation(rule, `${violations.length} removed symbol reference(s) re-entered runtime code`, {
       value: violations.length,
@@ -878,13 +863,14 @@ function isHermesInvocation(args, body) {
  * @param {string} text source of one file
  * @returns {{line: number, reason: string, callee?: string}[]} problems
  */
-export function cliInvocationProblems(text) {
-  const src = stripComments(text)
+export function cliInvocationProblems(text, opts = {}) {
+  const src = opts.stripped ? String(text ?? '') : stripComments(text)
+  const getLine = makeLineLookup(src, opts.lineOf)
   const problems = []
-  for (const call of callSpans(src, CLI_SPAWN_NAMES)) {
+  for (const call of callSpansStripped(src, CLI_SPAWN_NAMES)) {
     const args = splitTopLevelArgs(call.body)
     if (!isHermesInvocation(args, call.body)) continue
-    const line = lineOf(src, call.index)
+    const line = getLine(call.index)
     const before = src.slice(Math.max(0, call.index - CLI_CONTEXT_CHARS), call.close + 1)
     if (!/resolveHermesBin/.test(before)) {
       problems.push({ line, reason: 'hermes CLI spawn without resolveHermesBin()', callee: call.callee })
@@ -908,14 +894,15 @@ export function cliInvocationProblems(text) {
  * @param {string} text ops.js source
  * @returns {{line: number, name: string}[]} discarded locals
  */
-export function unusedErrorDetails(text) {
-  const src = stripComments(text)
+export function unusedErrorDetails(text, opts = {}) {
+  const src = opts.stripped ? String(text ?? '') : stripComments(text)
+  const getLine = makeLineLookup(src, opts.lineOf)
   const out = []
   for (const m of src.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[^\n]*\b(?:detail|details|errorMessage|errDetail|stderr)\b[^\n]*/g)) {
     const name = m[1]
     const rest = src.slice(m.index + m[0].length)
     if (new RegExp(`\\b${name}\\b`).test(rest)) continue
-    out.push({ line: lineOf(src, m.index), name })
+    out.push({ line: getLine(m.index), name })
   }
   return out
 }
@@ -940,14 +927,15 @@ export const NUDGE_ROUTE_FILES = Object.freeze(['apps/bridge/src/server.js'])
  * @param {string} text file source
  * @returns {{line: number, reason: string}[]} problems
  */
-export function createParityProblems(rel, text) {
-  const src = stripComments(text)
+export function createParityProblems(rel, text, opts = {}) {
+  const src = opts.stripped ? String(text ?? '') : stripComments(text)
   const problems = []
   const filesTasks = /['"]create['"]/.test(src)
   if (CREATE_ARG_FILES.includes(rel)) {
     if (!filesTasks) return problems
     if (!/['"]--assignee['"]/.test(src)) {
-      problems.push({ line: lineOf(src, src.search(/['"]create['"]/)), reason: 'kanban create argument list without --assignee' })
+      const idx = src.search(/['"]create['"]/)
+      problems.push({ line: opts.lineOf ? opts.lineOf(idx) : lineOf(src, idx), reason: 'kanban create argument list without --assignee' })
     }
     return problems
   }
@@ -964,13 +952,13 @@ export function createParityProblems(rel, text) {
 }
 
 /** (6) Recurrence guard: hermes CLI spawn contract across `apps/bridge/src`. */
-async function ruleCliInvocationGuard(root, findings) {
+async function ruleCliInvocationGuard(root, findings, ctx) {
   const rule = 'cli-invocation-guard'
   const hits = []
-  for (const file of walkCode(root, LAYOUT.bridgeSrc)) {
-    const raw = readText(file.abs)
-    if (raw === null) continue
-    for (const problem of cliInvocationProblems(raw)) {
+  for (const file of ctx.walkCode(LAYOUT.bridgeSrc)) {
+    const src = ctx.readStripped(file.abs)
+    if (src === null) continue
+    for (const problem of cliInvocationProblems(src, ctx.optsFor(file.abs))) {
       hits.push({ file: file.rel, line: problem.line, reason: problem.reason, callee: problem.callee })
     }
   }
@@ -983,22 +971,23 @@ async function ruleCliInvocationGuard(root, findings) {
 }
 
 /** (7) Recurrence guard: failures must not be swallowed into HTTP 200 / dropped details. */
-async function ruleSilentFailureGuard(root, findings) {
+async function ruleSilentFailureGuard(root, findings, ctx) {
   const rule = 'silent-failure-guard'
   const hits = []
-  const serverText = bundleServerSource(root, readText)
+  const serverText = ctx.serverStripped()
   if (serverText === null) {
     findings.soft(rule, `${LAYOUT.serverFile} not found; write route audit skipped`)
   } else {
-    for (const problem of silentServerProblems(serverText)) {
+    for (const problem of silentServerProblems(serverText, { stripped: true })) {
       hits.push({ file: LAYOUT.serverFile, line: problem.line, route: problem.route, reason: problem.reason })
     }
   }
-  const opsText = readText(path.join(root, LAYOUT.opsFile))
+  const opsAbs = path.join(root, LAYOUT.opsFile)
+  const opsText = ctx.readStripped(opsAbs)
   if (opsText === null) {
     findings.soft(rule, `${LAYOUT.opsFile} not found; discarded error detail audit skipped`)
   } else {
-    for (const problem of unusedErrorDetails(opsText)) {
+    for (const problem of unusedErrorDetails(opsText, ctx.optsFor(opsAbs))) {
       hits.push({ file: LAYOUT.opsFile, line: problem.line, name: problem.name, reason: `error detail '${problem.name}' is computed and never used` })
     }
   }
@@ -1011,13 +1000,14 @@ async function ruleSilentFailureGuard(root, findings) {
 }
 
 /** (8) Recurrence guard: filing routes stay at parity (assignee + watcher nudge). */
-async function ruleCreateRouteParity(root, findings) {
+async function ruleCreateRouteParity(root, findings, ctx) {
   const rule = 'create-route-parity'
   const hits = []
   for (const rel of [...CREATE_ARG_FILES, ...NUDGE_ROUTE_FILES]) {
-    const text = readText(path.join(root, rel))
+    const abs = path.join(root, rel)
+    const text = ctx.readStripped(abs)
     if (text === null) continue
-    for (const problem of createParityProblems(rel, text)) {
+    for (const problem of createParityProblems(rel, text, ctx.optsFor(abs))) {
       hits.push({ file: rel, line: problem.line, reason: problem.reason })
     }
   }
@@ -1087,16 +1077,17 @@ function stripReexports(text) {
  * @param {string} text file source
  * @returns {{line: number, reason: string}[]} problems
  */
-export function transportOwnerProblems(rel, text) {
+export function transportOwnerProblems(rel, text, opts = {}) {
   if (rel === TRANSPORT_OWNER_FILE) return []
-  let src = stripComments(String(text ?? ''))
+  let src = opts.stripped ? String(text ?? '') : stripComments(String(text ?? ''))
   if (TRANSPORT_REEXPORT_FILES.includes(rel)) src = stripReexports(src)
+  const getLine = makeLineLookup(src, opts.lineOf)
   const problems = []
   for (const m of src.matchAll(/\bofflineSince\b/g)) {
-    problems.push({ line: lineOf(src, m.index), reason: `'offlineSince' outside ${TRANSPORT_OWNER_FILE}` })
+    problems.push({ line: getLine(m.index), reason: `'offlineSince' outside ${TRANSPORT_OWNER_FILE}` })
   }
   for (const m of src.matchAll(/1000\s*\*\s*2\s*\*\*/g)) {
-    problems.push({ line: lineOf(src, m.index), reason: `hand written backoff outside ${TRANSPORT_OWNER_FILE}` })
+    problems.push({ line: getLine(m.index), reason: `hand written backoff outside ${TRANSPORT_OWNER_FILE}` })
   }
   return problems
 }
@@ -1111,12 +1102,14 @@ export function transportOwnerProblems(rel, text) {
  * @param {string} text file source
  * @returns {{line: number, reason: string}[]} problems
  */
-export function writeOwnerProblems(rel, text) {
+export function writeOwnerProblems(rel, text, opts = {}) {
   if (rel === WRITE_OWNER_FILE) return []
-  const src = stripComments(String(text ?? ''))
+  const src = opts.stripped ? String(text ?? '') : stripComments(String(text ?? ''))
+  if (!src.includes('writeFileSync')) return []
+  const getLine = makeLineLookup(src, opts.lineOf)
   const problems = []
   for (const m of src.matchAll(/\bwriteFileSync\s*\(/g)) {
-    problems.push({ line: lineOf(src, m.index), reason: `raw fs.writeFileSync outside ${WRITE_OWNER_FILE}` })
+    problems.push({ line: getLine(m.index), reason: `raw fs.writeFileSync outside ${WRITE_OWNER_FILE}` })
   }
   return problems
 }
@@ -1127,16 +1120,14 @@ export function writeOwnerProblems(rel, text) {
  * The scan covers every code file under `SYNC_SCOPE_DIRS` minus `SYNC_SCOPE_EXCLUDE`,
  * and the clock exception is a rule (`syncScopeProblems`), never a file allow list.
  */
-async function ruleSyncOwner(root, findings) {
+async function ruleSyncOwner(root, findings, ctx) {
   const rule = 'sync-owner'
-  const scanned = SYNC_SCOPE_DIRS.flatMap((dir) => walkCode(root, dir)).filter(
-    (file) => !SYNC_SCOPE_EXCLUDE.includes(file.rel),
-  )
+  const scanned = SYNC_SCOPE_DIRS.flatMap((dir) => ctx.walkCode(dir)).filter((file) => !SYNC_SCOPE_EXCLUDE.includes(file.rel))
   const hits = []
   for (const file of scanned) {
-    const text = readText(file.abs)
+    const text = ctx.readStripped(file.abs)
     if (text === null) continue
-    for (const problem of syncScopeProblems(file.rel, text)) {
+    for (const problem of syncScopeProblems(file.rel, text, ctx.optsFor(file.abs))) {
       hits.push({ file: file.rel, line: problem.line, reason: problem.reason })
     }
   }
@@ -1155,13 +1146,13 @@ async function ruleSyncOwner(root, findings) {
 }
 
 /** (10) Recurrence guard: one transport hub owns the connection state (D96). */
-async function ruleTransportOwner(root, findings) {
+async function ruleTransportOwner(root, findings, ctx) {
   const rule = 'transport-owner'
   const hits = []
-  for (const file of walkCode(root, LAYOUT.webSrc)) {
-    const text = readText(file.abs)
+  for (const file of ctx.walkCode(LAYOUT.webSrc)) {
+    const text = ctx.readStripped(file.abs)
     if (text === null) continue
-    for (const problem of transportOwnerProblems(file.rel, text)) {
+    for (const problem of transportOwnerProblems(file.rel, text, ctx.optsFor(file.abs))) {
       hits.push({ file: file.rel, line: problem.line, reason: problem.reason })
     }
   }
@@ -1174,13 +1165,14 @@ async function ruleTransportOwner(root, findings) {
 }
 
 /** (11) Recurrence guard: one transition table owns blocked -> ready / done (D99). */
-async function ruleTransitionOwner(root, findings) {
+async function ruleTransitionOwner(root, findings, ctx) {
   const rule = 'transition-owner'
   const hits = []
   for (const rel of TRANSITION_OWNER_FILES) {
-    const text = readText(path.join(root, rel))
+    const abs = path.join(root, rel)
+    const text = ctx.readStripped(abs)
     if (text === null) continue
-    for (const problem of transitionOwnerProblems(rel, text)) {
+    for (const problem of transitionOwnerProblems(rel, text, ctx.optsFor(abs))) {
       hits.push({ file: rel, line: problem.line, reason: problem.reason })
     }
   }
@@ -1193,13 +1185,13 @@ async function ruleTransitionOwner(root, findings) {
 }
 
 /** (12) Recurrence guard: one atomic writer owns every state file write (D101). */
-async function ruleWriteOwner(root, findings) {
+async function ruleWriteOwner(root, findings, ctx) {
   const rule = 'write-owner'
   const hits = []
-  for (const file of walkCode(root, LAYOUT.bridgeSrc)) {
-    const text = readText(file.abs)
+  for (const file of ctx.walkCode(LAYOUT.bridgeSrc)) {
+    const text = ctx.readStripped(file.abs)
     if (text === null) continue
-    for (const problem of writeOwnerProblems(file.rel, text)) {
+    for (const problem of writeOwnerProblems(file.rel, text, ctx.optsFor(file.abs))) {
       hits.push({ file: file.rel, line: problem.line, reason: problem.reason })
     }
   }
@@ -1223,13 +1215,15 @@ async function ruleWriteOwner(root, findings) {
  * @param {string} text file source
  * @returns {{line: number, reason: string}[]} problems
  */
-export function cliOwnerProblems(rel, text) {
+export function cliOwnerProblems(rel, text, opts = {}) {
   if (rel === CLI_OWNER_FILE || CLI_OWNER_ALLOWED.includes(rel)) return []
-  const src = stripComments(String(text ?? ''))
+  const src = opts.stripped ? String(text ?? '') : stripComments(String(text ?? ''))
+  if (!src.includes('execFile')) return []
+  const getLine = makeLineLookup(src, opts.lineOf)
   const problems = []
   for (const m of src.matchAll(/\bexecFile(Sync)?\s*\(/g)) {
     problems.push({
-      line: lineOf(src, m.index),
+      line: getLine(m.index),
       reason: `execFile() outside ${CLI_OWNER_FILE}; use run() / runHermes() so callers only read ok`,
     })
   }
@@ -1237,13 +1231,13 @@ export function cliOwnerProblems(rel, text) {
 }
 
 /** (13) Recurrence guard: one CLI boundary owns every external spawn (D102). */
-async function ruleCliOwner(root, findings) {
+async function ruleCliOwner(root, findings, ctx) {
   const rule = 'cli-owner'
   const hits = []
-  for (const file of walkCode(root, LAYOUT.bridgeSrc)) {
-    const text = readText(file.abs)
+  for (const file of ctx.walkCode(LAYOUT.bridgeSrc)) {
+    const text = ctx.readStripped(file.abs)
     if (text === null) continue
-    for (const problem of cliOwnerProblems(file.rel, text)) {
+    for (const problem of cliOwnerProblems(file.rel, text, ctx.optsFor(file.abs))) {
       hits.push({ file: file.rel, line: problem.line, reason: problem.reason })
     }
   }
@@ -1256,13 +1250,13 @@ async function ruleCliOwner(root, findings) {
 }
 
 /** (14) Recurrence guard: list helpers must log instead of silently returning [] (D103). */
-async function ruleSwallowOwner(root, findings) {
+async function ruleSwallowOwner(root, findings, ctx) {
   const rule = 'swallow-owner'
   const hits = []
-  for (const file of walkCode(root, LAYOUT.bridgeSrc)) {
-    const text = readText(file.abs)
+  for (const file of ctx.walkCode(LAYOUT.bridgeSrc)) {
+    const text = ctx.readStripped(file.abs)
     if (text === null) continue
-    for (const problem of swallowOwnerProblems(file.rel, text)) {
+    for (const problem of swallowOwnerProblems(file.rel, text, ctx.optsFor(file.abs))) {
       hits.push({ file: file.rel, line: problem.line, reason: problem.reason })
     }
   }
@@ -1280,16 +1274,16 @@ async function ruleSwallowOwner(root, findings) {
  * Scans every bridge module so the coverage count proves the rule looked at the
  * watcher files, not at an empty list.
  */
-async function ruleBoardTickOwner(root, findings) {
+async function ruleBoardTickOwner(root, findings, ctx) {
   const rule = 'board-tick-owner'
-  const scanned = walkCode(root, LAYOUT.bridgeSrc)
+  const scanned = ctx.walkCode(LAYOUT.bridgeSrc)
   const hits = []
   const watchers = []
   for (const file of scanned) {
-    const text = readText(file.abs)
+    const text = ctx.readStripped(file.abs)
     if (text === null) continue
     if (isBoardWatcherFile(file.rel)) watchers.push(file.rel)
-    for (const problem of boardTickOwnerProblems(file.rel, text)) {
+    for (const problem of boardTickOwnerProblems(file.rel, text, ctx.optsFor(file.abs))) {
       hits.push({ file: file.rel, line: problem.line, reason: problem.reason })
     }
   }
@@ -1307,12 +1301,12 @@ async function ruleBoardTickOwner(root, findings) {
   }
 }
 
-/** Read every module below `dirs` once as `{ rel, text }`. */
-function readModules(root, dirs) {
+/** Read every module below `dirs` once as `{ rel, text, stripped, lineOf }`. */
+function readModules(dirs, ctx) {
   const out = new Map()
   for (const dir of Array.isArray(dirs) ? dirs : []) {
-    for (const { rel, abs } of walkCode(root, dir)) {
-      if (!out.has(rel)) out.set(rel, { rel, text: readText(abs) ?? '' })
+    for (const { rel, abs } of ctx.walkCode(dir)) {
+      if (!out.has(rel)) out.set(rel, { rel, text: ctx.readText(abs) ?? '', stripped: ctx.readStripped(abs) ?? '', lineOf: (idx) => ctx.lineOf(abs, idx) })
     }
   }
   return [...out.values()]
@@ -1321,9 +1315,9 @@ function readModules(root, dirs) {
 /** (16) Recurrence guard: an export nobody reads is dead code (Q4 / CSW3-1). One
  * violation per export so the owning batch can tick them off one by one; a barrel
  * never counts as a reader (`deadExportProblems`), or a re-export hides the export. */
-async function ruleDeadExport(root, findings) {
+async function ruleDeadExport(root, findings, ctx) {
   const rule = 'dead-export'
-  const cfg = readJson(path.join(root, LAYOUT.config)) ?? {}
+  const cfg = ctx.readJson(path.join(root, LAYOUT.config)) ?? {}
   const dirs = Array.isArray(cfg.deadExportDirs) ? cfg.deadExportDirs : DEAD_EXPORT_DIRS
   const readerDirs = Array.isArray(cfg.deadExportReaderDirs) ? cfg.deadExportReaderDirs : DEAD_EXPORT_READER_DIRS
   const entries = Array.isArray(cfg.deadExportIgnore) ? cfg.deadExportIgnore : []
@@ -1332,8 +1326,8 @@ async function ruleDeadExport(root, findings) {
     if (at < 1) return []
     return [{ path: globToRegExp(String(entry).slice(0, at)), name: String(entry).slice(at + 1) }]
   })
-  const sources = readModules(root, dirs)
-  const hits = deadExportProblems(sources, readModules(root, readerDirs), ignore)
+  const sources = readModules(dirs, ctx)
+  const hits = deadExportProblems(sources, readModules(readerDirs, ctx), ignore)
   findings.note(rule, `${sources.length} module(s) scanned in ${dirs.join(', ')} (${entries.length} ignore entr(ies))`, {
     value: sources.length,
     dirs: [...dirs],
@@ -1358,21 +1352,22 @@ export function baselinePath(root, cfg = {}) {
  *
  * @returns {{entries: {file: string, base: number, current: number|null, delta: number}[], path: string, loaded: boolean}}
  */
-export function baselineRatchet(root, cfg = {}) {
+export function baselineRatchet(root, cfg = {}, ctx = null) {
   const abs = baselinePath(root, cfg)
-  const data = readJson(abs)
+  const data = ctx ? ctx.readJson(abs) : readJson(abs)
   const entries = []
   if (!data || typeof data.files !== 'object' || !data.files) return { entries, path: abs, loaded: false }
+  const count = ctx ? ctx.countLines : countLines
   for (const [file, base] of Object.entries(data.files)) {
-    const current = countLines(path.join(root, file))
+    const current = count(path.join(root, file))
     entries.push({ file, base: Number(base), current, delta: current === null ? 0 : current - Number(base) })
   }
   return { entries, path: abs, loaded: true }
 }
 
 /** Report ratchet growth (fatal soft) and shrinkage (informational). */
-function ratchetSignals(root, cfg, findings) {
-  const { entries, loaded } = baselineRatchet(root, cfg)
+function ratchetSignals(root, cfg, findings, ctx = null) {
+  const { entries, loaded } = baselineRatchet(root, cfg, ctx)
   if (!loaded) {
     findings.soft('baseline-ratchet', `baseline file not found or invalid; ratchet skipped`)
     return
@@ -1425,14 +1420,15 @@ const AKAPEN_ALLOWED = [
 ]
 
 /** Count remaining legacy product name references outside the migration allowlist. */
-function akapenSignal(root, findings) {
+function akapenSignal(root, findings, ctx) {
   const allowed = AKAPEN_ALLOWED.map(globToRegExp)
+  const selfRel = toRel(root, SELF)
   const hits = []
   for (const dir of ['apps/bridge/src', 'apps/web/src', 'apps/dashboard', 'scripts', 'bin']) {
-    for (const file of walkCode(root, dir)) {
-      if (file.rel === toRel(root, SELF)) continue
+    for (const file of ctx.walkCode(dir)) {
+      if (file.rel === selfRel) continue
       if (allowed.some((re) => re.test(file.rel))) continue
-      const text = readText(file.abs)
+      const text = ctx.readText(file.abs)
       if (text === null) continue
       const count = (text.match(/akapen/gi) ?? []).length
       if (count) hits.push({ file: file.rel, count })
@@ -1488,7 +1484,8 @@ export function updateBaseline(root, options = {}) {
 /** Run every rule and return the Layer 2 contract. */
 export async function analyzeRepo(root = DEFAULT_ROOT, options = {}) {
   const absRoot = path.resolve(String(root ?? DEFAULT_ROOT))
-  const cfg = options.cfg ?? readJson(path.join(absRoot, LAYOUT.config)) ?? {}
+  const ctx = createScanContext(absRoot)
+  const cfg = options.cfg ?? ctx.readJson(path.join(absRoot, LAYOUT.config)) ?? {}
   const pending =
     options.pending ??
     (cfg && typeof cfg.checkerPending === 'object' && cfg.checkerPending ? cfg.checkerPending : {})
@@ -1513,13 +1510,13 @@ export async function analyzeRepo(root = DEFAULT_ROOT, options = {}) {
     ruleDeadExport,
   ]) {
     try {
-      await rule(absRoot, findings)
+      await rule(absRoot, findings, ctx)
     } catch (error) {
       findings.soft('repo-checker', `rule crashed: ${String(error?.message ?? error).slice(0, 200)}`)
     }
   }
-  ratchetSignals(absRoot, cfg, findings)
-  akapenSignal(absRoot, findings)
+  ratchetSignals(absRoot, cfg, findings, ctx)
+  akapenSignal(absRoot, findings, ctx)
 
   let hardFails = findings.hardFails
   let softSignals = findings.softSignals

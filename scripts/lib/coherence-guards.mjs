@@ -26,6 +26,37 @@ const TRANSITION_VERBS = Object.freeze(['unblock', 'complete', 'request-changes'
 /** The only `setInterval` period a component may keep for a wall clock (D107). */
 export const CLOCK_INTERVAL_MS = 1000
 
+/** Build 0-based character offsets of every line start in `text`. */
+export function buildLineStarts(text) {
+  const src = String(text ?? '')
+  const starts = [0]
+  let pos = src.indexOf('\n')
+  while (pos !== -1) {
+    starts.push(pos + 1)
+    pos = src.indexOf('\n', pos + 1)
+  }
+  return starts
+}
+
+/** 1-based line number of `index` using precomputed line-start offsets. */
+export function lineAt(starts, index) {
+  let lo = 0
+  let hi = starts.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >>> 1
+    if (starts[mid] <= index) lo = mid
+    else hi = mid - 1
+  }
+  return lo + 1
+}
+
+/** Create a lazy line lookup function backed by `buildLineStarts` / `lineAt`. */
+export function makeLineLookup(src, customLineOf) {
+  if (typeof customLineOf === 'function') return customLineOf
+  let starts = null
+  return (index) => lineAt((starts ??= buildLineStarts(src)), index)
+}
+
 /** Line number (1-based) of a character offset. */
 export function lineOf(text, index) {
   let line = 1
@@ -43,14 +74,11 @@ export function lineOf(text, index) {
  */
 export function stripComments(text) {
   const src = String(text ?? '')
-  const out = src.split('')
+  if (!src.includes('//') && !src.includes('/*')) return src
+  const chunks = []
+  let last = 0
   let quote = null
   let i = 0
-  const blank = (from, to) => {
-    for (let k = from; k < to && k < out.length; k += 1) {
-      if (out[k] !== '\n') out[k] = ' '
-    }
-  }
   while (i < src.length) {
     const ch = src[i]
     const next = src[i + 1]
@@ -71,34 +99,40 @@ export function stripComments(text) {
     if (ch === '/' && next === '/') {
       const end = src.indexOf('\n', i)
       const stop = end === -1 ? src.length : end
-      blank(i, stop)
+      if (i > last) chunks.push(src.slice(last, i))
+      chunks.push(' '.repeat(stop - i))
+      last = stop
       i = stop
       continue
     }
     if (ch === '/' && next === '*') {
       const end = src.indexOf('*/', i + 2)
       const stop = end === -1 ? src.length : end + 2
-      blank(i, stop)
+      if (i > last) chunks.push(src.slice(last, i))
+      let pos = i
+      while (pos < stop) {
+        const nl = src.indexOf('\n', pos)
+        if (nl === -1 || nl >= stop) {
+          chunks.push(' '.repeat(stop - pos))
+          break
+        }
+        if (nl > pos) chunks.push(' '.repeat(nl - pos))
+        chunks.push('\n')
+        pos = nl + 1
+      }
+      last = stop
       i = stop
       continue
     }
     i += 1
   }
-  return out.join('')
+  if (chunks.length === 0) return src
+  if (last < src.length) chunks.push(src.slice(last))
+  return chunks.join('')
 }
 
-/**
- * Split a source string into top level call spans (`callee(...)`).
- *
- * Comments are blanked first, so offsets keep matching the raw text while a
- * commented out call is invisible.
- *
- * @param {string} text source
- * @param {string[]} names callee names to look for
- * @returns {{callee: string, index: number, close: number, body: string}[]} spans
- */
-export function callSpans(text, names) {
-  const src = stripComments(String(text ?? ''))
+/** Internal call span scanner operating on already comment-stripped source. */
+export function callSpansStripped(src, names) {
   const out = []
   if (!Array.isArray(names) || names.length === 0) return out
   const re = new RegExp(`\\b(${names.map((n) => n.replace(/[$]/g, '\\$&')).join('|')})\\s*\\(`, 'g')
@@ -120,6 +154,20 @@ export function callSpans(text, names) {
     out.push({ callee: m[1], index: m.index, close, body: src.slice(open + 1, close) })
   }
   return out
+}
+
+/**
+ * Split a source string into top level call spans (`callee(...)`).
+ *
+ * Comments are blanked first, so offsets keep matching the raw text while a
+ * commented out call is invisible.
+ *
+ * @param {string} text source
+ * @param {string[]} names callee names to look for
+ * @returns {{callee: string, index: number, close: number, body: string}[]} spans
+ */
+export function callSpans(text, names) {
+  return callSpansStripped(stripComments(String(text ?? '')), names)
 }
 
 /**
@@ -184,31 +232,26 @@ export function intervalMsOf(arg) {
  * @param {string} text file source
  * @returns {{line: number, reason: string}[]} problems
  */
-export function syncScopeProblems(rel, text) {
-  const src = stripComments(String(text ?? ''))
+export function syncScopeProblems(rel, text, opts = {}) {
+  const src = opts.stripped ? String(text ?? '') : stripComments(String(text ?? ''))
+  if (!src.includes('setInterval')) return []
+  const getLine = makeLineLookup(src, opts.lineOf)
   const problems = []
-  for (const call of callSpans(src, ['setInterval'])) {
+  for (const call of callSpansStripped(src, ['setInterval'])) {
     const args = splitTopLevelArgs(call.body)
     const callback = args[0] ?? ''
     const everyMs = intervalMsOf(args[1] ?? '')
     if (everyMs === CLOCK_INTERVAL_MS && /Date\.now\s*\(/.test(callback)) continue
     problems.push({
-      line: lineOf(src, call.index),
+      line: getLine(call.index),
       reason: `periodic setInterval in ${rel}; declare the topic in lib/syncScheduler.js`,
     })
   }
   return problems
 }
 
-/**
- * Cut `server.js` into balanced `{...}` blocks, one per tracked write route.
- *
- * @param {string} text server.js source
- * @param {string[]} [tokens] route names to track
- * @returns {{route: string, line: number, text: string}[]} blocks
- */
-export function routeBlocks(text, tokens = WRITE_ROUTES) {
-  const src = stripComments(text)
+/** Internal route block splitter operating on already comment-stripped source. */
+function routeBlocksStripped(src, tokens = WRITE_ROUTES) {
   const lines = src.split('\n')
   const offsets = []
   let at = 0
@@ -243,6 +286,17 @@ export function routeBlocks(text, tokens = WRITE_ROUTES) {
   return blocks
 }
 
+/**
+ * Cut `server.js` into balanced `{...}` blocks, one per tracked write route.
+ *
+ * @param {string} text server.js source
+ * @param {string[]} [tokens] route names to track
+ * @returns {{route: string, line: number, text: string}[]} blocks
+ */
+export function routeBlocks(text, tokens = WRITE_ROUTES) {
+  return routeBlocksStripped(stripComments(text), tokens)
+}
+
 /** `sendJson(res, <status>, <payload>)` occurrences inside one block. */
 function sendJsonCalls(blockText) {
   const out = []
@@ -273,10 +327,10 @@ function sendJsonCalls(blockText) {
  * @param {string} text server.js source
  * @returns {{route: string, line: number, reason: string}[]} problems
  */
-export function silentServerProblems(text) {
-  const src = stripComments(text)
+export function silentServerProblems(text, opts = {}) {
+  const src = opts.stripped ? String(text ?? '') : stripComments(text)
   const problems = []
-  for (const block of routeBlocks(src)) {
+  for (const block of routeBlocksStripped(src)) {
     const assigned = [...block.text.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*await\b/g)].map((m) => m[1])
     if (!assigned.length) continue
     for (const call of sendJsonCalls(block.text)) {
@@ -309,14 +363,15 @@ export function silentServerProblems(text) {
  * @param {string} text file source
  * @returns {{line: number, reason: string}[]} problems
  */
-export function transitionOwnerProblems(rel, text) {
-  const src = stripComments(String(text ?? ''))
+export function transitionOwnerProblems(rel, text, opts = {}) {
+  const src = opts.stripped ? String(text ?? '') : stripComments(String(text ?? ''))
+  const getLine = makeLineLookup(src, opts.lineOf)
   const problems = []
   for (const verb of TRANSITION_VERBS) {
     const re = new RegExp(`runKanban\\(\\s*\\[\\s*['"\`]${verb}['"\`]`, 'g')
     for (const m of src.matchAll(re)) {
       problems.push({
-        line: lineOf(src, m.index),
+        line: getLine(m.index),
         reason: `runKanban(['${verb}'] in ${rel}; call transitions.apply() instead`,
       })
     }
@@ -324,7 +379,7 @@ export function transitionOwnerProblems(rel, text) {
   const directRe = new RegExp(`\\[\\s*['"\`]kanban['"\`][^\\]]*['"\`](${TRANSITION_VERBS.join('|')})['"\`]`, 'g')
   for (const m of src.matchAll(directRe)) {
     problems.push({
-      line: lineOf(src, m.index),
+      line: getLine(m.index),
       reason: `direct kanban '${m[1]}' CLI array in ${rel}; call transitions.apply() instead`,
     })
   }
@@ -341,13 +396,15 @@ export function transitionOwnerProblems(rel, text) {
  * @param {string} text file source
  * @returns {{line: number, reason: string}[]} problems
  */
-export function swallowOwnerProblems(rel, text) {
+export function swallowOwnerProblems(rel, text, opts = {}) {
   if (rel === SAFE_OWNER_FILE) return []
-  const src = stripComments(String(text ?? ''))
+  const src = opts.stripped ? String(text ?? '') : stripComments(String(text ?? ''))
+  if (!src.includes('catch')) return []
+  const getLine = makeLineLookup(src, opts.lineOf)
   const problems = []
   for (const m of src.matchAll(/\bcatch\s*(?:\([^)]*\))?\s*\{\s*return\s*\[\s*\]\s*;?\s*\}/g)) {
     problems.push({
-      line: lineOf(src, m.index),
+      line: getLine(m.index),
       reason: `catch { return [] } outside ${SAFE_OWNER_FILE}; use safeList() so failures leave a warn log`,
     })
   }
@@ -386,46 +443,48 @@ export function isBoardWatcherFile(rel) {
  * @param {string} text file source
  * @returns {{line: number, reason: string}[]} problems
  */
-export function boardTickOwnerProblems(rel, text) {
-  const src = stripComments(String(text ?? ''))
+export function boardTickOwnerProblems(rel, text, opts = {}) {
+  const src = opts.stripped ? String(text ?? '') : stripComments(String(text ?? ''))
+  const getLine = makeLineLookup(src, opts.lineOf)
   const problems = []
   if (isBoardWatcherFile(rel)) {
     for (const m of src.matchAll(/\bnew\s+DatabaseSync\s*\(/g)) {
       problems.push({
-        line: lineOf(src, m.index),
+        line: getLine(m.index),
         reason: `${rel} opens a board database directly; subscribe to ${BOARD_TICK_OWNER_FILE} instead`,
       })
     }
     for (const m of src.matchAll(/\bsetInterval\s*\(/g)) {
       problems.push({
-        line: lineOf(src, m.index),
+        line: getLine(m.index),
         reason: `${rel} keeps its own timer; ${BOARD_TICK_OWNER_FILE} owns the single board scan`,
       })
     }
     for (const m of src.matchAll(/\bdbPaths\b/g)) {
       problems.push({
-        line: lineOf(src, m.index),
+        line: getLine(m.index),
         reason: `${rel} resolves the board path list; that belongs to ${BOARD_TICK_OWNER_FILE}`,
       })
     }
     return problems
   }
   if (rel === BOARD_TICK_OWNER_FILE) {
-    for (const call of callSpans(src, ['DatabaseSync'])) {
+    for (const call of callSpansStripped(src, ['DatabaseSync'])) {
       if (!/\breadOnly\s*:/.test(call.body)) {
         problems.push({
-          line: lineOf(src, call.index),
+          line: getLine(call.index),
           reason: `${BOARD_TICK_OWNER_FILE} must open the board with { readOnly: true } (D55)`,
         })
       }
     }
     return problems
   }
-  for (const call of callSpans(src, ['setInterval'])) {
+  if (!src.includes('setInterval')) return problems
+  for (const call of callSpansStripped(src, ['setInterval'])) {
     const args = splitTopLevelArgs(call.body)
     if (intervalMsOf(args[1] ?? '') !== BOARD_SCAN_MS) continue
     problems.push({
-      line: lineOf(src, call.index),
+      line: getLine(call.index),
       reason: `a second ${BOARD_SCAN_MS}ms board scan timer in ${rel}; only ${BOARD_TICK_OWNER_FILE} may own it`,
     })
   }
@@ -468,17 +527,25 @@ const REEXPORT_RE = /^[ \t]*export\s+(?:\*(?:\s+as\s+[A-Za-z_$][\w$]*)?|\{[^}]*\
  * @param {string} text module source
  * @returns {{name: string, line: number}[]} exported names in source order
  */
-export function exportedNames(text) {
+export function exportedNames(text, customLineOf) {
   const src = String(text ?? '')
   const out = []
-  for (const m of src.matchAll(EXPORT_DECL_RE)) out.push({ name: m[1], line: lineOf(src, m.index) })
+  if (!src.includes('export')) return out
+  const getLine = makeLineLookup(src, customLineOf)
+  for (const m of src.matchAll(EXPORT_DECL_RE)) out.push({ name: m[1], line: getLine(m.index) })
   for (const m of src.matchAll(EXPORT_LIST_RE)) {
     for (const part of m[1].split(',')) {
       const one = /^\s*([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$/.exec(part)
-      if (one) out.push({ name: one[2] ?? one[1], line: lineOf(src, m.index) })
+      if (one) out.push({ name: one[2] ?? one[1], line: getLine(m.index) })
     }
   }
   return out
+}
+
+/** True when comment-stripped source contains only re-export lines. */
+function isBarrelStripped(stripped) {
+  const lines = stripped.split('\n').filter((line) => line.trim() !== '')
+  return lines.length > 0 && lines.every((line) => REEXPORT_RE.test(line))
 }
 
 /**
@@ -491,17 +558,17 @@ export function exportedNames(text) {
  * @returns {boolean} true for a pure barrel
  */
 export function isBarrelModule(text) {
-  const lines = stripComments(String(text ?? ''))
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-  return lines.length > 0 && lines.every((line) => REEXPORT_RE.test(line))
+  return isBarrelStripped(stripComments(String(text ?? '')))
 }
 
-/** Identifier set of one module (what a reader can see). */
-function identifiersOf(text) {
-  const set = new Set()
-  for (const m of String(text ?? '').matchAll(IDENT_RE)) set.add(m[0])
-  return set
+/** Deduplicated barrel check across `sources` and `readers`. */
+function isBarrelFile(file, barrelCache) {
+  const cached = barrelCache.get(file.rel)
+  if (cached && cached.text === file.text) return cached.value
+  const stripped = typeof file.stripped === 'string' ? file.stripped : stripComments(String(file.text ?? ''))
+  const value = isBarrelStripped(stripped)
+  barrelCache.set(file.rel, { text: file.text, value })
+  return value
 }
 
 /**
@@ -510,37 +577,47 @@ function identifiersOf(text) {
  * The declaring module is not its own reader: an export used only inside its own
  * file is still dead weight at the module boundary (`export` can go, the code stays).
  *
- * @param {{rel: string, text: string}[]} sources modules whose exports are judged
- * @param {{rel: string, text: string}[]} readers modules that may mention a name
+ * @param {{rel: string, text: string, stripped?: string, lineOf?: (index: number) => number}[]} sources modules whose exports are judged
+ * @param {{rel: string, text: string, stripped?: string}[]} readers modules that may mention a name
  * @param {{path: RegExp, name: string}[]} [ignore] `deadExportIgnore` entries (path matched by `globToRegExp`)
  * @returns {{file: string, line: number, name: string, reason: string}[]} problems
  */
 export function deadExportProblems(sources, readers, ignore = []) {
-  const judged = (Array.isArray(sources) ? sources : []).filter((file) => file && !isBarrelModule(file.text))
-  const identifiers = new Map(
-    (Array.isArray(readers) ? readers : [])
-      .filter((file) => file && !isBarrelModule(file.text))
-      .map((file) => [file.rel, identifiersOf(file.text)]),
-  )
+  const barrelCache = new Map()
+  const judged = (Array.isArray(sources) ? sources : []).filter((file) => file && !isBarrelFile(file, barrelCache))
+  const uniqueReaders = new Map()
+  for (const file of Array.isArray(readers) ? readers : []) {
+    if (!file || isBarrelFile(file, barrelCache)) continue
+    uniqueReaders.set(file.rel, file)
+  }
+  const readerCount = new Map()
+  const readerFirst = new Map()
+  for (const [rel, file] of uniqueReaders) {
+    const src = String(file.text ?? '')
+    const seen = new Set()
+    IDENT_RE.lastIndex = 0
+    let match
+    while ((match = IDENT_RE.exec(src)) !== null) {
+      const token = match[0]
+      if (seen.has(token)) continue
+      seen.add(token)
+      const prev = readerCount.get(token) ?? 0
+      readerCount.set(token, prev + 1)
+      if (prev === 0) readerFirst.set(token, rel)
+    }
+  }
   const ignored = (Array.isArray(ignore) ? ignore : []).filter(
     (entry) => entry && entry.path instanceof RegExp && typeof entry.name === 'string',
   )
   const problems = []
   for (const file of judged) {
     const seen = new Set()
-    for (const { name, line } of exportedNames(file.text)) {
+    for (const { name, line } of exportedNames(file.text, file.lineOf)) {
       if (seen.has(name)) continue
       seen.add(name)
       if (ignored.some((entry) => entry.name === name && entry.path.test(file.rel))) continue
-      let alive = false
-      for (const [rel, tokens] of identifiers) {
-        if (rel === file.rel) continue
-        if (tokens.has(name)) {
-          alive = true
-          break
-        }
-      }
-      if (alive) continue
+      const count = readerCount.get(name) ?? 0
+      if (count >= 2 || (count === 1 && readerFirst.get(name) !== file.rel)) continue
       problems.push({ file: file.rel, line, name, reason: `${file.rel} exports '${name}' with no reader` })
     }
   }
