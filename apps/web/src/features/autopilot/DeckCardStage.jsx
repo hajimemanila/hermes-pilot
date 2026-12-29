@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useRovingTablist } from '../../components/Ui.jsx'
 import { MockCompareStage } from './MockCompareStage.jsx'
 
 /**
@@ -36,6 +37,11 @@ export function DeckCardStage({
   const copyRef = useRef(null)
   const [expanded, setExpanded] = useState(false)
   const [scrollState, setScrollState] = useState({ hasOverflow: false, thumbPct: 0, ratioPct: 40 })
+  const variantTabs = useRovingTablist({
+    items: question?.options || [],
+    activeId: question?.options?.[optIndex]?.id ?? cardView?.option?.id ?? '',
+    onSelect: (_id, nextIdx) => onPickVariant?.(nextIdx),
+  })
 
   const syncScrollMetrics = () => {
     const el = copyRef.current
@@ -112,8 +118,9 @@ export function DeckCardStage({
               <button
                 key={opt.id}
                 type="button"
-                role="tab"
-                aria-selected={idx === optIndex}
+                {...variantTabs.getTabProps(opt.id, idx, {
+                  onKeyDown: (e) => e.stopPropagation(),
+                })}
                 className={`ap-var-pill${idx === optIndex ? ' active' : ''}`}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -141,72 +148,77 @@ export function DeckCardStage({
           </button>
         </header>
 
-        <div className="ap-card-media">
-          <MockCompareStage
-            question={question}
-            cardView={cardView}
-            optIndex={optIndex}
-            shotUrl={shotUrl}
-            mockUrl={cardView.mockUrl}
-            annotationCount={(() => {
-              const ann = annotationsByVariant[`${question.key}:${cardView.option.id}`]
-              if (!ann) return 0
-              return Array.isArray(ann.marks) && ann.marks.length > 0 ? ann.marks.length : 1
-            })()}
-            onSelectOption={onSelectOption}
-            onToggleSandbox={onToggleSandbox}
-            liveSandbox={liveSandbox}
-            t={t}
-          />
-        </div>
-
-        <div className="ap-card-copy-wrap">
-          <div
-            ref={copyRef}
-            className={`ap-card-copy${expanded ? ' expanded' : ''}`}
-            onScroll={syncScrollMetrics}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <p className="ap-card-q-sub">{question.text}</p>
-            <h2 className="ap-card-opt-hero">
-              <span className="ap-opt-id-chip">{cardView.option.id}</span>
-              <span>{cardView.option.label}</span>
-            </h2>
-            {cardView.option.detail && <p className="ap-card-opt-detail">{cardView.option.detail}</p>}
+        <div className="ap-card-tabpanel" {...variantTabs.getPanelProps(cardView.option.id)}>
+          <div className="ap-card-media">
+            <MockCompareStage
+              question={question}
+              cardView={cardView}
+              optIndex={optIndex}
+              shotUrl={shotUrl}
+              mockUrl={cardView.mockUrl}
+              annotationCount={(() => {
+                const ann = annotationsByVariant[`${question.key}:${cardView.option.id}`]
+                if (!ann) return 0
+                return Array.isArray(ann.marks) && ann.marks.length > 0 ? ann.marks.length : 1
+              })()}
+              onSelectOption={onSelectOption}
+              onToggleSandbox={onToggleSandbox}
+              liveSandbox={liveSandbox}
+              t={t}
+            />
           </div>
 
-          {scrollState.hasOverflow && (
+          <div className="ap-card-copy-wrap">
             <div
-              className="ap-copy-scrollbar"
-              aria-hidden="true"
-              onClick={(e) => {
-                e.stopPropagation()
-                const el = copyRef.current
-                if (!el) return
-                const rect = e.currentTarget.getBoundingClientRect()
-                const ratio = rect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)) : 0
-                el.scrollTop = ratio * Math.max(0, el.scrollHeight - el.clientHeight)
-              }}
+              ref={copyRef}
+              className={`ap-card-copy${expanded ? ' expanded' : ''}`}
+              tabIndex={0}
+              role="region"
+              aria-label={cardView.option.label ? `${cardView.option.id}: ${cardView.option.label}` : question.text}
+              onScroll={syncScrollMetrics}
+              onPointerDown={(e) => e.stopPropagation()}
             >
-              <span
-                className="ap-copy-thumb"
-                style={{ top: `${scrollState.thumbPct}%`, height: `${scrollState.ratioPct}%` }}
-              />
+              <p className="ap-card-q-sub">{question.text}</p>
+              <h2 className="ap-card-opt-hero">
+                <span className="ap-opt-id-chip">{cardView.option.id}</span>
+                <span>{cardView.option.label}</span>
+              </h2>
+              {cardView.option.detail && <p className="ap-card-opt-detail">{cardView.option.detail}</p>}
             </div>
-          )}
 
-          {(scrollState.hasOverflow || expanded) && (
-            <button
-              type="button"
-              className="ap-copy-more-btn"
-              onClick={(e) => {
-                e.stopPropagation()
-                setExpanded((v) => !v)
-              }}
-            >
-              {expanded ? t('autopilot.copy.less') : t('autopilot.copy.more')}
-            </button>
-          )}
+            {scrollState.hasOverflow && (
+              <div
+                className="ap-copy-scrollbar"
+                aria-hidden="true"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  const el = copyRef.current
+                  if (!el) return
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  const ratio = rect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)) : 0
+                  el.scrollTop = ratio * Math.max(0, el.scrollHeight - el.clientHeight)
+                }}
+              >
+                <span
+                  className="ap-copy-thumb"
+                  style={{ top: `${scrollState.thumbPct}%`, height: `${scrollState.ratioPct}%` }}
+                />
+              </div>
+            )}
+
+            {(scrollState.hasOverflow || expanded) && (
+              <button
+                type="button"
+                className="ap-copy-more-btn"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setExpanded((v) => !v)
+                }}
+              >
+                {expanded ? t('autopilot.copy.less') : t('autopilot.copy.more')}
+              </button>
+            )}
+          </div>
         </div>
       </article>
     </div>

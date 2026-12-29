@@ -226,6 +226,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
 .ap-tpl-row { height: 28px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line-strong); }
 .ap-tpl-row.short { width: 72%; background: var(--good-bg); border-color: var(--good-line); }
 
+.ap-card-tabpanel { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; }
 .ap-card-copy-wrap {
   position: relative;
   flex: 0 1 auto;
@@ -365,9 +366,10 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   scroll-snap-type: x mandatory;
 }
 
+.ap-recipe-item { flex: 0 0 164px; scroll-snap-align: start; display: flex; }
 .ap-recipe-card {
-  flex: 0 0 164px;
-  scroll-snap-align: start;
+  width: 100%;
+  flex: 1 1 auto;
   min-height: 126px;
   padding: 12px;
   border-radius: 18px;

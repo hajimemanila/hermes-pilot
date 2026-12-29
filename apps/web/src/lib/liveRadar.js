@@ -518,3 +518,45 @@ export function buildRadarSummary({
     phaseLabel,
   }
 }
+
+/**
+ * Build a dynamic accessible label for an orbital radar station button,
+ * including station code, localized stage label, live status, and metric/tool info.
+ */
+export function buildStationAriaLabel(station, { t, waitingCount = 0 } = {}) {
+  if (!station) return ''
+  const tr = typeof t === 'function' ? t : (k) => k
+  const parts = [`${station.code}: ${tr(station.stageKey)}`]
+  if (station.hasError) {
+    parts.push(tr('autopilot.radar.statusError'))
+  } else if (station.id === 'you' && waitingCount > 0) {
+    parts.push(tr('autopilot.radar.waiting', { n: waitingCount }))
+  } else if (station.attention) {
+    parts.push(tr('autopilot.radar.statusWaiting'))
+  } else if (station.active) {
+    parts.push(tr('autopilot.radar.statusActive'))
+  } else {
+    parts.push(tr('autopilot.radar.statusIdle'))
+  }
+  if (station.latestTool?.name) {
+    parts.push(station.latestTool.name)
+  }
+  if (station.latestTool?.durationLabel) {
+    parts.push(station.latestTool.durationLabel)
+  } else if (station.count > 0) {
+    parts.push(tr('autopilot.radar.callsLabel', { n: station.count }))
+  }
+  return parts.join(', ')
+}
+
+/**
+ * Build a dynamic accessible label for the central Context/Cache eye toggle button.
+ */
+export function buildEyeAriaLabel(eye, coreMode, { t } = {}) {
+  const tr = typeof t === 'function' ? t : (k) => k
+  const isContext = coreMode !== 'cache'
+  const metric = isContext
+    ? `${tr('autopilot.radar.ctxLabel')} ${eye?.contextPct ?? 0}%`
+    : `${tr('autopilot.radar.cacheLabel')} ${eye?.cacheHitPct ?? 0}%, ${eye?.costLabel || '$0.00'}`
+  return `${metric} — ${tr('autopilot.radar.coreToggleHint')}`
+}

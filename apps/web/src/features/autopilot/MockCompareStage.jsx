@@ -134,6 +134,7 @@ export function MockCompareStage({
               type="button"
               className={`ap-story-seg ap-stage-ctl${idx === activeIdx ? ' active' : ''}`}
               aria-label={`${opt.id}: ${opt.label || ''}`}
+              aria-current={idx === activeIdx ? 'true' : undefined}
               onClick={(e) => {
                 e.stopPropagation()
                 haptic('tap')

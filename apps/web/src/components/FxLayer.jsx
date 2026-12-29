@@ -42,7 +42,7 @@ const TIER2_SEGMENT_SELECTOR =
 const DOPAMINE_AP_SPRING_SELECTOR =
   '.ap-lens-btn, .ap-swipe-link, .ap-project-btn, .ap-preview-chip, .ap-pill-ghost, .ap-act-btn, .ap-recipe-card, .ap-launcher-submit, .ap-deliverable-btn, .ap-var-pill, .ap-gacha-btn, .ap-gacha-chip, .ap-copy-more-btn, .ap-remix-chip, .ap-remix-send, .ap-undo-btn, .ap-sandbox-toggle, .ap-step-btn, .ap-radar-stat-btn, .ap-radar-feed-row, .ap-timelapse-btn'
 /** SVG 座標系・細長バーのため CSS transform を当てず Dopamine ハプティック＋Canvas のみ出す要素。 */
-const DOPAMINE_AP_SVG_TAP_SELECTOR = '.ap-radar-station-node, .ap-radar-eye, .ap-story-seg'
+const DOPAMINE_AP_SVG_TAP_SELECTOR = '.ap-radar-station-node, .ap-radar-station-btn, .ap-radar-eye, .ap-radar-eye-btn, .ap-story-seg'
 const DOPAMINE_TAP_SELECTOR = `${HAPTIC_TARGET_SELECTOR}, ${DOPAMINE_AP_SPRING_SELECTOR}, ${DOPAMINE_AP_SVG_TAP_SELECTOR}`
 
 const SFX_KEY_BY_KIND = {
@@ -550,7 +550,7 @@ export function FxLayer() {
       if (document.visibilityState !== 'hidden') {
         const rect = el.getBoundingClientRect()
         if (rect.width > 0 && rect.height > 0) {
-          const isRadarEyeOrSeg = el.matches('.ap-radar-eye, .ap-story-seg')
+          const isRadarEyeOrSeg = el.matches('.ap-radar-eye, .ap-radar-eye-btn, .ap-story-seg')
           const kind = isSwitch || isSegment || isRadarEyeOrSeg ? 'toggle' : isPrimary ? 'tapImpact' : 'tap'
           const sfxText = isSwitch
             ? tRef.current('fx.sfx.toggle')

@@ -275,8 +275,10 @@ body {
  * （display:none はスクロール位置・入力欄の状態を落とす）。レイアウトは保ったまま
  * 不可視・非対話にするので、戻った瞬間に元のスクロール位置と書きかけがそのまま出る。
  */
-.pane-host {
+.pane-host,
+.lens-tabpanel {
   height: 100%;
+  position: relative;
 }
 
 html[data-vibe='dopamine'] .pane-host:not(.is-hidden) {

@@ -21,18 +21,57 @@
   width: 100%;
 }
 
-.ap-radar-svg {
+.ap-radar-canvas {
+  position: relative;
   width: 192px;
   height: 192px;
   max-width: 100%;
+}
+
+.ap-radar-svg {
+  width: 100%;
+  height: 100%;
   display: block;
 }
 
+.ap-radar-controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ap-radar-station-btn,
+.ap-radar-eye-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.ap-radar-station-btn {
+  width: 32px;
+  height: 32px;
+  min-width: var(--target-min, 24px);
+  min-height: var(--target-min, 24px);
+}
+
+.ap-radar-eye-btn {
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  min-width: 36px;
+  min-height: 36px;
+}
+
 @media (max-width: 400px), (max-height: 760px) {
-  .ap-radar-svg {
-    width: 158px;
-    height: 158px;
-  }
+  .ap-radar-canvas { width: 158px; height: 158px; }
+  .ap-radar-station-btn { width: 28px; height: 28px; }
+  .ap-radar-eye-btn { width: 40px; height: 40px; }
 }
 
 .ap-radar-ring {

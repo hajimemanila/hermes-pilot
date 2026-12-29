@@ -1,6 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/index.js'
-import { RADAR_CENTER, RADAR_SIZE, buildRadarSummary } from '../../lib/liveRadar.js'
+import {
+  RADAR_CENTER,
+  RADAR_SIZE,
+  buildEyeAriaLabel,
+  buildRadarSummary,
+  buildStationAriaLabel,
+} from '../../lib/liveRadar.js'
 import { haptic } from '../../lib/haptic.js'
 import { subscribeSync, tickSync } from '../../lib/syncSources.js'
 import '../../styles/autopilot-radar.css'
@@ -141,16 +147,17 @@ export function LiveRadarCard({
   })()
 
   return (
-    <div className="ap-radar-card" aria-label={t('autopilot.radar.aria')}>
+    <section className="ap-radar-card" aria-label={t('autopilot.radar.aria')}>
       <div className="ap-radar-stage">
-        <svg
-          className="ap-radar-svg"
-          width="192"
-          height="192"
-          viewBox={`0 0 ${RADAR_SIZE} ${RADAR_SIZE}`}
-          role="img"
-          aria-label={t('autopilot.radar.aria')}
-        >
+        <div className="ap-radar-canvas">
+          <svg
+            className="ap-radar-svg"
+            width="192"
+            height="192"
+            viewBox={`0 0 ${RADAR_SIZE} ${RADAR_SIZE}`}
+            aria-hidden="true"
+            focusable="false"
+          >
           <defs>
             <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.30" />
@@ -213,18 +220,8 @@ export function LiveRadarCard({
             return (
               <g
                 key={st.id}
-                role="button"
-                tabIndex={0}
                 data-station={st.id}
                 className={`ap-radar-station-node${st.active ? ' active' : ''}${st.attention ? ' attention' : ''}${isSelected ? ' selected' : ''}${st.hasError ? ' error' : ''}${wCls}`}
-                aria-label={`${st.code}: ${t(st.stageKey)}`}
-                onClick={() => handleStationActivate(st)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    handleStationActivate(st)
-                  }
-                }}
               >
                 <circle cx={st.cx} cy={st.cy} r="18" fill="transparent" className="ap-radar-station-hit" />
                 {st.attention && <circle cx={st.cx} cy={st.cy} r="15.5" className="ap-radar-you-pulse" />}
@@ -253,19 +250,7 @@ export function LiveRadarCard({
             )
           })}
 
-          <g
-            role="button"
-            tabIndex={0}
-            className="ap-radar-eye"
-            aria-label={t('autopilot.radar.coreToggleHint')}
-            onClick={toggleCoreMode}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                toggleCoreMode()
-              }
-            }}
-          >
+          <g className="ap-radar-eye">
             <circle cx={RADAR_CENTER} cy={RADAR_CENTER} r={EYE_RING_R} className="ap-radar-iris-track" />
             <circle
               cx={RADAR_CENTER}
@@ -296,6 +281,35 @@ export function LiveRadarCard({
             </text>
           </g>
         </svg>
+
+          <div className="ap-radar-controls">
+            {stations.map((st) => {
+              const isSelected = selectedStation?.id === st.id
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  data-station={st.id}
+                  className={`ap-radar-station-btn${isSelected ? ' selected' : ''}`}
+                  style={{
+                    left: `${(st.cx / RADAR_SIZE) * 100}%`,
+                    top: `${(st.cy / RADAR_SIZE) * 100}%`,
+                  }}
+                  aria-pressed={isSelected}
+                  aria-label={buildStationAriaLabel(st, { t, waitingCount: summary.waitingCount })}
+                  onClick={() => handleStationActivate(st)}
+                />
+              )
+            })}
+            <button
+              type="button"
+              className="ap-radar-eye-btn"
+              aria-pressed={!isContextCore}
+              aria-label={buildEyeAriaLabel(summary.eye, coreMode, { t })}
+              onClick={toggleCoreMode}
+            />
+          </div>
+        </div>
       </div>
 
       {workers.length >= 2 && (
@@ -470,6 +484,6 @@ export function LiveRadarCard({
       ) : (
         <p className="ap-radar-empty">{t('autopilot.radar.scanning')}</p>
       )}
-    </div>
+    </section>
   )
 }
