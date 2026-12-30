@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { fmtTime } from './Ui.jsx'
+import { InlineError, fmtTime } from './Ui.jsx'
 import { REVIEW_STATUS_KEY } from '../lib/reviewView.js'
 import { useI18n } from '../i18n/index.js'
 import { refreshSync, setSyncParams, subscribeSync } from '../lib/syncSources.js'
@@ -71,7 +71,7 @@ export function WorkerFeed({ taskId, open = false, topic = 'reviewDetail' }) {
         {statusLabel ? t('review.workerStatus', { status: statusLabel }) : ''}
         {msgs.length ? t('review.workerSteps', { n: msgs.length }) : ''}
       </summary>
-      {error ? <div className="ak-error">{error}</div> : null}
+      <InlineError message={error} polite />
       {!error && !msgs.length ? (
         <div className="ak-worker-empty">{waitingStart ? t('review.workerWaitingStart') : t('review.workerEmpty')}</div>
       ) : null}

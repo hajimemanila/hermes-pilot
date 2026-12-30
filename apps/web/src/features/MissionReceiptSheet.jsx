@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { Loader, Sheet, relTime } from '../components/Ui.jsx'
+import { InlineError, Loader, Sheet, relTime } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import {
   RECEIPT_H,
@@ -220,11 +220,10 @@ export function MissionReceiptSheet({ board = null, spec = null, hours = 24, onC
   return (
     <Sheet title={t('receipt.title')} onClose={onClose}>
       <div className={`receipt-sheet is-${vibe}`}>
+        <InlineError message={!loading ? error : null} className="empty" />
         {loading ? (
           <Loader label={t('receipt.loading')} />
-        ) : error ? (
-          <div className="empty">{error}</div>
-        ) : !data ? (
+        ) : error ? null : !data ? (
           <div className="empty">{t('receipt.failed')}</div>
         ) : (
           <>

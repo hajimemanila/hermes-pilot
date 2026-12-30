@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
+import { InlineError } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { haptic } from '../lib/haptic.js'
 import { isOfflineError } from '../lib/netRecovery.js'
@@ -205,7 +206,7 @@ export function PipelinePanel({ notify, board = '', active = true }) {
         {busy ? t('settings.pipelineOptimizing') : t('settings.pipelineOptimize')}
       </button>
 
-      {error ? <div className="seed-error" style={{ marginTop: 8 }}>{error}</div> : null}
+      <InlineError message={error} className="seed-error" style={{ marginTop: 8 }} />
     </>
   )
 }

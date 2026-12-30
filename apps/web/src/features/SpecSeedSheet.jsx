@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Sheet } from '../components/Ui.jsx'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { InlineError, Sheet } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { api } from '../api.js'
 import { celebrate } from '../lib/vibe.js'
@@ -43,6 +43,7 @@ export function SpecSeedSheet({ board = '', repo = null, chat = null, initialTex
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const inputRef = useRef(null)
+  const errorId = useId()
 
   // 開いたらすぐ打てる（音声はキーボードのマイクを 1 タップ）。
   // シートのアニメーション中に focus すると取りこぼすことがあるので少し待つ。
@@ -105,6 +106,8 @@ export function SpecSeedSheet({ board = '', repo = null, chat = null, initialTex
         onChange={(e) => setText(e.target.value)}
         rows={4}
         aria-label={t('seed.placeholder')}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error ? errorId : undefined}
         enterKeyHint="done"
       />
 
@@ -163,7 +166,7 @@ export function SpecSeedSheet({ board = '', repo = null, chat = null, initialTex
         </span>
       </label>
 
-      {error ? <div className="seed-error">{error}</div> : null}
+      <InlineError id={errorId} message={error} className="seed-error" />
 
       <button
         type="button"
