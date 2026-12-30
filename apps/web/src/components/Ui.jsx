@@ -454,27 +454,83 @@ export function HoldButton({ onFire, ms = 1500, label, sub, hint, tone = 'danger
 }
 
 /**
+ * インラインエラーを ARIA ライブリージョンとして常時マウントする共通コンポーネント
+ * （WCAG 2.2 SC 4.1.3 / ARIA19, ARIA22）。
+ *
+ * `message` が空でもライブリージョン自体を DOM に残すことで、VoiceOver / NVDA が
+ * 動的挿入時の初回読み上げを落とす問題を防ぐ。空のときは `.sr-only` に落として
+ * 余計なパディング・枠線・余白・フレックスギャップを出さない。
+ * @param {{
+ *   message?: string|null,
+ *   id?: string,
+ *   className?: string,
+ *   style?: React.CSSProperties,
+ *   polite?: boolean,
+ * }} props
+ */
+export function InlineError({ message, id, className = 'ak-error', style, polite = false }) {
+  const hasMessage = Boolean(message)
+  return (
+    <div
+      id={id}
+      role={polite ? 'status' : 'alert'}
+      aria-live={polite ? 'polite' : 'assertive'}
+      aria-atomic="true"
+      className={hasMessage ? className : 'sr-only'}
+      style={hasMessage ? style : undefined}
+    >
+      {hasMessage ? message : null}
+    </div>
+  )
+}
+
+/**
  * ラベルと入力コントロールを `htmlFor` + `useId()` で紐づける共通ラッパー。
  * `visuallyHiddenLabel` が true のときは `.sr-only` ラベルを Fragment で並べ、
  * コンパクトなツールバー（チャット入力・検索バー等）のフレックス配置を崩さない。
+ * `error` が渡されたときは `aria-invalid="true"`（ARIA21）と `aria-describedby`（ARIA1）を
+ * 子コントロールへ付与し、常時マウントされた `InlineError` を関連付ける。
  * @param {{
  *   label: string,
  *   id?: string,
  *   visuallyHiddenLabel?: boolean,
  *   className?: string,
  *   style?: React.CSSProperties,
- *   children: React.ReactElement | ((id: string) => React.ReactNode),
+ *   error?: string|null,
+ *   errorClassName?: string,
+ *   children: React.ReactElement | ((id: string, meta?: { errorId?: string, invalid: boolean }) => React.ReactNode),
  * }} props
  */
-export function FormField({ label, id, visuallyHiddenLabel = false, className = '', style, children }) {
+export function FormField({
+  label,
+  id,
+  visuallyHiddenLabel = false,
+  className = '',
+  style,
+  error,
+  errorClassName = 'ak-error',
+  children,
+}) {
   const autoId = useId()
+  const errorId = useId()
   const resolvedId = id || (React.isValidElement(children) ? children.props?.id : undefined) || autoId
-  const control =
-    typeof children === 'function'
-      ? children(resolvedId)
-      : React.isValidElement(children)
-        ? React.cloneElement(children, { id: resolvedId })
-        : children
+  const hasError = Boolean(error)
+  const hasErrorWiring = error !== undefined
+
+  let control = children
+  if (typeof children === 'function') {
+    control = children(resolvedId, { errorId: hasError ? errorId : undefined, invalid: hasError })
+  } else if (React.isValidElement(children)) {
+    const describedBy = [children.props?.['aria-describedby'], hasError ? errorId : null].filter(Boolean).join(' ') || undefined
+    const nextProps = { id: resolvedId }
+    if (hasError) nextProps['aria-invalid'] = 'true'
+    if (describedBy) nextProps['aria-describedby'] = describedBy
+    control = React.cloneElement(children, nextProps)
+  }
+
+  const inlineError = hasErrorWiring ? (
+    <InlineError id={errorId} message={error} className={errorClassName} />
+  ) : null
 
   if (visuallyHiddenLabel) {
     return (
@@ -483,6 +539,7 @@ export function FormField({ label, id, visuallyHiddenLabel = false, className = 
           {label}
         </label>
         {control}
+        {inlineError}
       </>
     )
   }
@@ -493,6 +550,7 @@ export function FormField({ label, id, visuallyHiddenLabel = false, className = 
         {label}
       </label>
       {control}
+      {inlineError}
     </div>
   )
 }

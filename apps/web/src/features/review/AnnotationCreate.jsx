@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { Sheet } from '../../components/Ui.jsx'
+import { InlineError, Sheet } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { readActiveChatId } from '../../lib/chatReports.js'
 import { rememberReviewRepo } from '../../lib/repoPicker.js'
@@ -239,7 +239,7 @@ export function NewAnnotationSheet({ onCreated, onClose, notify, initialTarget =
             </button>
           </div>
         ) : null}
-        {error ? <div className="ak-error">{error}</div> : null}
+        <InlineError message={error} />
         <div className="ak-new-sub">{t('review.librarySub', { n: shownItems ? shownItems.length : '…' })}</div>
         {shownItems && !shownItems.length ? (
           <div className="ak-worker-empty">

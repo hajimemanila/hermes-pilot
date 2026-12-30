@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, withLang } from '../../api.js'
-import { FormField, Spinner } from '../../components/Ui.jsx'
+import { FormField, InlineError, Spinner } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { readActiveChatId } from '../../lib/chatReports.js'
 import { parsePastedReply } from '../../lib/reviewPaste.js'
@@ -146,7 +146,7 @@ export function StandardForm({ item, data, onSubmitted }) {
           />
         </FormField>
       </section>
-      {error ? <div className="ak-error">{error}</div> : null}
+      <InlineError message={error} />
       <div className="ak-actions">
         <button
           className="btn primary hm-btn-inner"
@@ -254,7 +254,7 @@ export function IframeForm({ item, onSubmitted, notify }) {
       />
       <details className="ak-paste">
         <summary>{t('review.pasteSummary')}</summary>
-        <FormField label={t('review.pasteLabel')}>
+        <FormField label={t('review.pasteLabel')} error={error} errorClassName="ak-error">
           <textarea
             value={pasted}
             onChange={(e) => setPasted(e.target.value)}
@@ -262,7 +262,6 @@ export function IframeForm({ item, onSubmitted, notify }) {
             rows={6}
           />
         </FormField>
-        {error ? <div className="ak-error">{error}</div> : null}
         <button
           className="btn primary hm-btn-inner"
           type="button"

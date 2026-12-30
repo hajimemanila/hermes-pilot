@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { FormField, Sheet } from '../components/Ui.jsx'
+import { FormField, InlineError, Sheet } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { celebrate } from '../lib/vibe.js'
 import {
@@ -189,6 +189,7 @@ export function RefactorSheet({ board = '', repo = null, initialPreset = '', onC
   const touched = useRef(Boolean(String(initialPreset ?? '').trim()))
   const detailsRef = useRef(null)
   const targetRef = useRef(null)
+  const errorId = useId()
   const repoId = typeof repo === 'string' ? repo : ''
 
   useEffect(() => {
@@ -516,6 +517,8 @@ export function RefactorSheet({ board = '', repo = null, initialPreset = '', onC
         value={target}
         placeholder={t('coherence.targetPh')}
         aria-label={t('coherence.targetLabel')}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error ? errorId : undefined}
         enterKeyHint="done"
         onChange={(e) => setTarget(e.target.value)}
       />
@@ -531,7 +534,7 @@ export function RefactorSheet({ board = '', repo = null, initialPreset = '', onC
         </label>
       ) : null}
 
-      {error ? <div className="seed-error" style={{ marginTop: 8 }}>{error}</div> : null}
+      <InlineError id={errorId} message={error} className="seed-error" style={{ marginTop: 8 }} />
 
       <div className="coh-actions">
         <button

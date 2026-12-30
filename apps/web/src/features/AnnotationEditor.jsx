@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { FormField, HoldButton, Sheet } from '../components/Ui.jsx'
+import { FormField, HoldButton, InlineError, Sheet } from '../components/Ui.jsx'
 import {
   STAMPS,
   applyStampToStrokes,
@@ -698,7 +698,7 @@ export function AnnotationEditor({
           </div>
           ) : null}
 
-          {error ? <div className="ak-error ak-anno-error">{error}</div> : null}
+          <InlineError message={error} className="ak-error ak-anno-error" />
 
           <div className="ak-anno-tools">
             {TOOLS.map((toolDef) => (

@@ -90,7 +90,7 @@ function TabError({ error, onRetry }) {
   const { t } = useI18n()
   return (
     <div className="pane">
-      <div className="card">
+      <div className="card" role="alert">
         <div className="row-title">{t('app.tabError')}</div>
         <div className="row-sub" style={{ marginTop: 6, lineHeight: 1.7 }}>
           {String(error?.message ?? error)}

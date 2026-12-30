@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { HoldButton, Loader, Sheet, relTime } from './Ui.jsx'
+import { HoldButton, InlineError, Loader, Sheet, relTime } from './Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { useI18n } from '../i18n/index.js'
@@ -146,7 +146,7 @@ export function SpecMarkdownSheet({ board = null, repo = null, path, title = nul
       {data?.truncated ? <div className="spec-md-warn">{t('tasks.specMdTruncated')}</div> : null}
       <div className="spec-md-body">
         {state.loading ? <Loader label={t('tasks.specMdLoading')} /> : null}
-        {state.error ? <div className="spec-md-error">{state.error}</div> : null}
+        <InlineError message={state.error} className="spec-md-error" />
         {data?.markdown
           ? renderMarkdown(data.markdown, {
               onCopyCode: copyText,

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { CloseActions } from '../components/CloseActions.jsx'
-import { FormField, Icon, Loader, RefreshButton, Sheet, relTime } from '../components/Ui.jsx'
+import { FormField, Icon, InlineError, Loader, RefreshButton, Sheet, relTime } from '../components/Ui.jsx'
 import { WorkerFeed } from '../components/WorkerFeed.jsx'
 import { AutopilotSwipeLink } from '../components/AutopilotControls.jsx'
 import { haptic } from '../lib/haptic.js'
@@ -386,7 +386,7 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
         {open.review?.mode !== 'annotation' ? <SheetLink item={open} /> : null}
         {isWaiting(open) ? (
           <>
-            {dataError ? <div className="ak-error">{t('review.openSheetDirectly', { error: dataError })}</div> : null}
+            <InlineError message={dataError ? t('review.openSheetDirectly', { error: dataError }) : null} />
             {data?.questions?.length ? (
               <StandardForm item={open} data={data} onSubmitted={(r) => handleSubmitted(open.id, r)} />
             ) : dataLoading ? (
@@ -512,7 +512,7 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
         ))}
       </div>
 
-      {state.error ? <div className="ak-error">{state.error}</div> : null}
+      <InlineError message={state.error} />
       {state.loading ? <Loader label={t('common.loading')} /> : null}
 
       {!state.loading && !hasItems ? (
