@@ -82,6 +82,40 @@ test('認証: 期限切れの Cookie は落ちる', async () => {
   assert.equal(auth.authorized({ url: '/', headers: { cookie: `hm_session=${value}` }, method: 'GET' }), false)
 })
 
+test('認証: 壊れたパーセントエンコードの Cookie や不正 URL でも例外を投げない', () => {
+  const dir = tmp('hm-auth-malformed-')
+  const auth = createAuth(cfgFor(dir))
+  const value = auth.exchange(auth.token)
+  assert.ok(value)
+
+  // hm_session 自体が壊れたパーセントエンコード -> false（URIError を投げない）
+  assert.equal(
+    auth.authorized({ url: '/api/me', headers: { cookie: 'hm_session=%E0%A4%A' }, method: 'GET' }),
+    false,
+  )
+
+  // 無関係な Cookie が壊れていても有効な hm_session は通る
+  assert.equal(
+    auth.authorized({
+      url: '/api/me',
+      headers: { cookie: `bad=%E0%A4%A; hm_session=${value}` },
+      method: 'GET',
+    }),
+    true,
+  )
+  assert.equal(
+    auth.authorized({
+      url: '/api/me',
+      headers: { cookie: `hm_session=${value}; bad=%ZZ` },
+      method: 'GET',
+    }),
+    true,
+  )
+
+  // 不正な req.url -> false（TypeError を投げない）
+  assert.equal(auth.authorized({ url: 'http://[invalid', headers: {}, method: 'GET' }), false)
+})
+
 /** 合成カンバン DB を作る。 */
 function makeBoard(dir, slug) {
   const boardDir = path.join(dir, 'kanban', 'boards', slug)

@@ -660,96 +660,106 @@ function logAssetAccess(cfg, req, url) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`)
-  logAssetAccess(cfg, req, url)
+  try {
+    let url
+    try {
+      url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`)
+    } catch {
+      return sendError(res, 400, 'BAD_REQUEST')
+    }
+    logAssetAccess(cfg, req, url)
 
-  if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, version: VERSION })
+    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, version: VERSION })
 
-  // 認証（GET /auth はログイン画面表示のみ、POST /auth でトークン交換）
-  if (url.pathname === '/auth') {
-    const htmlHeaders = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }
-    if (req.method === 'GET') {
-      if (!url.searchParams.has('t')) {
-        res.writeHead(200, htmlHeaders).end(loginPage(req))
+    // 認証（GET /auth はログイン画面表示のみ、POST /auth でトークン交換）
+    if (url.pathname === '/auth') {
+      const htmlHeaders = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }
+      if (req.method === 'GET') {
+        if (!url.searchParams.has('t')) {
+          res.writeHead(200, htmlHeaders).end(loginPage(req))
+          return
+        }
+        if (!loginAllowed()) {
+          res.writeHead(429, htmlHeaders).end(loginPage(req, { error: 'rate_limited' }))
+          return
+        }
+        auth.audit({ kind: 'auth.login', ok: false })
+        res.writeHead(401, htmlHeaders).end(loginPage(req, { error: 'invalid' }))
         return
       }
+      if (req.method !== 'POST') return sendError(res, 405, 'METHOD_NOT_ALLOWED')
       if (!loginAllowed()) {
         res.writeHead(429, htmlHeaders).end(loginPage(req, { error: 'rate_limited' }))
         return
       }
-      auth.audit({ kind: 'auth.login', ok: false })
-      res.writeHead(401, htmlHeaders).end(loginPage(req, { error: 'invalid' }))
+      let form
+      try {
+        form = await readForm(req, 4096)
+      } catch {
+        auth.audit({ kind: 'auth.login', ok: false })
+        res.writeHead(400, { ...htmlHeaders, connection: 'close' }).end(loginPage(req, { error: 'invalid' }))
+        return
+      }
+      const given = (form.get('t') ?? '').trim()
+      const value = auth.exchange(given)
+      if (!value) {
+        auth.audit({ kind: 'auth.login', ok: false })
+        res.writeHead(401, htmlHeaders).end(loginPage(req, { error: 'invalid' }))
+        return
+      }
+      auth.audit({ kind: 'auth.login', ok: true })
+      res.writeHead(302, { 'set-cookie': auth.cookieHeader(value), location: '/', 'cache-control': 'no-store' }).end()
       return
     }
-    if (req.method !== 'POST') return sendError(res, 405, 'METHOD_NOT_ALLOWED')
-    if (!loginAllowed()) {
-      res.writeHead(429, htmlHeaders).end(loginPage(req, { error: 'rate_limited' }))
-      return
-    }
-    let form
-    try {
-      form = await readForm(req, 4096)
-    } catch {
-      auth.audit({ kind: 'auth.login', ok: false })
-      res.writeHead(400, { ...htmlHeaders, connection: 'close' }).end(loginPage(req, { error: 'invalid' }))
-      return
-    }
-    const given = (form.get('t') ?? '').trim()
-    const value = auth.exchange(given)
-    if (!value) {
-      auth.audit({ kind: 'auth.login', ok: false })
-      res.writeHead(401, htmlHeaders).end(loginPage(req, { error: 'invalid' }))
-      return
-    }
-    auth.audit({ kind: 'auth.login', ok: true })
-    res.writeHead(302, { 'set-cookie': auth.cookieHeader(value), location: '/', 'cache-control': 'no-store' }).end()
-    return
-  }
 
-  // ワンタップ QR ペアリング: `?token=` を HttpOnly Cookie に交換する（SPEC §8.2）。
-  // 殻（/ と /assets）は公開なので、未ログインでもこの 1 本だけは叩ける。
-  // 照合は auth.exchange（定数時間比較）に任せ、成功時だけ Cookie を返す。
-  if (url.pathname === '/api/auth/login') {
-    if (req.method !== 'POST') return sendError(res, 405, 'METHOD_NOT_ALLOWED')
-    if (!loginAllowed()) return sendError(res, 429, 'RATE_LIMITED')
-    let body = {}
-    try {
-      body = await readJson(req, 4096)
-    } catch {
-      body = {}
+    // ワンタップ QR ペアリング: `?token=` を HttpOnly Cookie に交換する（SPEC §8.2）。
+    // 殻（/ と /assets）は公開なので、未ログインでもこの 1 本だけは叩ける。
+    // 照合は auth.exchange（定数時間比較）に任せ、成功時だけ Cookie を返す。
+    if (url.pathname === '/api/auth/login') {
+      if (req.method !== 'POST') return sendError(res, 405, 'METHOD_NOT_ALLOWED')
+      if (!loginAllowed()) return sendError(res, 429, 'RATE_LIMITED')
+      let body = {}
+      try {
+        body = await readJson(req, 4096)
+      } catch {
+        body = {}
+      }
+      const given = typeof body?.token === 'string' ? body.token : (url.searchParams.get('token') ?? '')
+      const value = auth.exchange(given)
+      if (!value) {
+        auth.audit({ kind: 'auth.login', ok: false })
+        return sendError(res, 401, 'AUTH_REQUIRED')
+      }
+      auth.audit({ kind: 'auth.login', ok: true })
+      const payload = JSON.stringify({ ok: true })
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'content-length': Buffer.byteLength(payload),
+        'cache-control': 'no-store',
+        'set-cookie': auth.cookieHeader(value),
+      })
+      return res.end(payload)
     }
-    const given = typeof body?.token === 'string' ? body.token : (url.searchParams.get('token') ?? '')
-    const value = auth.exchange(given)
-    if (!value) {
-      auth.audit({ kind: 'auth.login', ok: false })
+
+    if (!isPublicPath(url.pathname) && !auth.authorized(req)) {
+      if (url.pathname.startsWith('/api/')) return sendError(res, 401, 'AUTH_REQUIRED')
+      res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(loginPage(req))
+      return
+    }
+
+    // 殻は公開、API は認証必須（殻の中の /api/* 呼び出しで 401 を受けたら UI がログインを出す）
+    if (url.pathname.startsWith('/api/') && !auth.authorized(req)) {
       return sendError(res, 401, 'AUTH_REQUIRED')
     }
-    auth.audit({ kind: 'auth.login', ok: true })
-    const payload = JSON.stringify({ ok: true })
-    res.writeHead(200, {
-      'content-type': 'application/json; charset=utf-8',
-      'content-length': Buffer.byteLength(payload),
-      'cache-control': 'no-store',
-      'set-cookie': auth.cookieHeader(value),
-    })
-    return res.end(payload)
-  }
 
-  if (!isPublicPath(url.pathname) && !auth.authorized(req)) {
-    if (url.pathname.startsWith('/api/')) return sendError(res, 401, 'AUTH_REQUIRED')
-    res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(loginPage(req))
-    return
-  }
-
-  // 殻は公開、API は認証必須（殻の中の /api/* 呼び出しで 401 を受けたら UI がログインを出す）
-  if (url.pathname.startsWith('/api/') && !auth.authorized(req)) {
-    return sendError(res, 401, 'AUTH_REQUIRED')
-  }
-
-  try {
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url)
     return distFiles.serveStatic(req, res, url.pathname)
   } catch (err) {
+    if (res.writableEnded) return
+    if (res.headersSent) {
+      res.destroy()
+      return
+    }
     const status = err?.statusCode ?? 500
     if (status >= 500) console.error('[api] failed:', err)
     // `ApiError` など `code` / `params` を持つ throw はそのコードで返す（SPEC-i18n-resp B1）。
@@ -767,27 +777,36 @@ const wssChat = new WebSocketServer({ noServer: true })
 const wssTerm = new WebSocketServer({ noServer: true })
 
 server.on('upgrade', (req, socket, head) => {
-  if (!isAllowedWsOrigin(req)) {
-    socket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
+  try {
+    if (!isAllowedWsOrigin(req)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
+      socket.destroy()
+      return
+    }
+    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`)
+    if (!auth.authorized(req)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n')
+      socket.destroy()
+      return
+    }
+    if (url.pathname === '/ws/chat') {
+      wssChat.handleUpgrade(req, socket, head, (ws) => proxyChat(ws))
+      return
+    }
+    if (url.pathname === '/ws/term') {
+      wssTerm.handleUpgrade(req, socket, head, (ws) => openTerm(ws))
+      return
+    }
+    socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
     socket.destroy()
-    return
-  }
-  const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-  if (!auth.authorized(req)) {
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n')
+  } catch {
+    try {
+      socket.write('HTTP/1.1 400 Bad Request\r\n\r\n')
+    } catch {
+      /* noop */
+    }
     socket.destroy()
-    return
   }
-  if (url.pathname === '/ws/chat') {
-    wssChat.handleUpgrade(req, socket, head, (ws) => proxyChat(ws))
-    return
-  }
-  if (url.pathname === '/ws/term') {
-    wssTerm.handleUpgrade(req, socket, head, (ws) => openTerm(ws))
-    return
-  }
-  socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
-  socket.destroy()
 })
 
 

@@ -108,7 +108,13 @@ export function createAuth(cfg, { pairCodes = null } = {}) {
     for (const part of String(header ?? '').split(';')) {
       const i = part.indexOf('=')
       if (i < 0) continue
-      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim())
+      const name = part.slice(0, i).trim()
+      if (!name) continue
+      try {
+        out[name] = decodeURIComponent(part.slice(i + 1).trim())
+      } catch {
+        /* 壊れたパーセントエンコードの Cookie は無視する */
+      }
     }
     return out
   }
@@ -141,10 +147,15 @@ export function createAuth(cfg, { pairCodes = null } = {}) {
 
     /** @param {import('node:http').IncomingMessage} req リクエスト @returns {boolean} */
     authorized(req) {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      let url
+      try {
+        url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      } catch {
+        return false
+      }
       const byToken = tokenMatches(url.searchParams.get('t'))
       if (!byToken) {
-        const cookie = parseCookies(req.headers.cookie)[cfg.cookieName]
+        const cookie = parseCookies(req.headers?.cookie)[cfg.cookieName]
         if (!cookie) return false
         const key = hash(cookie)
         const rec = store.sessions[key]
@@ -160,7 +171,7 @@ export function createAuth(cfg, { pairCodes = null } = {}) {
         dirty = true
         flush()
       }
-      if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers['x-client'] !== 'mobile') return false
+      if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers?.['x-client'] !== 'mobile') return false
       return true
     },
 
