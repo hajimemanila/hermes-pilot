@@ -1011,13 +1011,22 @@ async function main() {
   await cdp.send('Runtime.enable', {}, sessionId)
   debug('page session enabled')
 
-  // 認証: 一度だけ `/auth?t=…` を踏んで Cookie にする（トークンは出力しない）
-  debug('auth navigate')
-  await cdp.send('Page.navigate', { url: `${base}/auth?t=${encodeURIComponent(token)}` }, sessionId)
+  // 認証: POST /api/auth/login で Cookie を確立する（トークンは URL や出力に出さない）
+  debug('auth post')
+  await cdp.send('Page.navigate', { url: `${base}/auth` }, sessionId)
   await waitFor(async () => {
     const r = await cdp.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, sessionId)
     return r.result?.value === 'complete'
   }, 10000)
+  await cdp.send(
+    'Runtime.evaluate',
+    {
+      expression: `fetch('/api/auth/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-client': 'mobile' }, body: JSON.stringify({ token: ${JSON.stringify(token)} }) }).then((r) => r.ok)`,
+      awaitPromise: true,
+      returnByValue: true,
+    },
+    sessionId,
+  )
 
   // `--shot` を指定したら監査はせず、スクショだけ撮って終わる（§2.4 の目視用 2 枚）
   if (args.shots.length) {

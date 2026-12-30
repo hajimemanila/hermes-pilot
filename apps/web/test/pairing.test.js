@@ -139,3 +139,13 @@ test('consumePairToken: トークンが無ければ何もしない（通常起�
   assert.deepEqual(r, { handled: false, ok: false })
   assert.equal(called, false)
 })
+
+test('App.jsx: ログイン画面は GET /auth?t= ではなく loginWithToken（POST）を使う', async () => {
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  const appSrc = fs.readFileSync(path.resolve(here, '../src/App.jsx'), 'utf8')
+  assert.equal(appSrc.includes('/auth?t='), false, 'App.jsx に GET /auth?t= への遷移が残っている')
+  assert.match(appSrc, /\bloginWithToken\s*\(/)
+})

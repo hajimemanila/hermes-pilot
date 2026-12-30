@@ -49,3 +49,8 @@
   font-size: 0.71875rem;
 }
 
+.login .login-error {
+  color: var(--bad);
+  font-size: 0.8125rem;
+}
+

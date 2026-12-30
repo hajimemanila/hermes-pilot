@@ -479,8 +479,17 @@ async function runCapture(args) {
           await sleep(600)
         } else {
           if (!token) throw new Error('App token not found; required for authenticated shots')
-          await send('Page.navigate', { url: `${base}/auth?t=${encodeURIComponent(token)}` }, sessionId)
+          await send('Page.navigate', { url: `${base}/auth` }, sessionId)
           await waitReady(`document.readyState === 'complete'`)
+          await send(
+            'Runtime.evaluate',
+            {
+              expression: `fetch('/api/auth/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-client': 'mobile' }, body: JSON.stringify({ token: ${JSON.stringify(token)} }) }).then((r) => r.ok)`,
+              awaitPromise: true,
+              returnByValue: true,
+            },
+            sessionId,
+          )
           await evalInPage([
             `localStorage.setItem('hm.lang', ${JSON.stringify(args.lang)})`,
             entry.id === 'MN10' ? `localStorage.setItem('hm.memosView', ${JSON.stringify(sizeKey === '390' ? 'one' : 'two')})` : '',
