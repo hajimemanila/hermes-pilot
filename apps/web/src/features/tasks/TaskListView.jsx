@@ -8,7 +8,7 @@
  *
  * 行の key（`task.id` / `b.id`）・空状態の文言・スクロール位置は変えない。
  */
-import React from 'react'
+import React, { useMemo } from 'react'
 import { DescribedButton, HoldButton, Icon, Loader, RefreshButton, relTime } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { ArchitectJobBar } from '../../components/ArchitectJobBar.jsx'
@@ -103,12 +103,24 @@ export function TaskListView({
   const { t } = useI18n()
 
   // 一覧の表示（D92）: 既定はアーカイブを隠し、N はサーバの件数を優先する。
-  const archivedShown = archivedTaskCount(tasks, archivedTaskTotal)
-  const shownTasks = visibleTasks(tasks, showArchivedTasks)
-  const organizeTargets = archivableTasks(tasks)
-  const brokenSelection = selectableBrokenTasks(tasks)
-  const running = tasks.filter((task) => task.status === 'running').length
-  const currentBoard = boards.find((b) => b.slug === board) ?? null
+  const archivedShown = useMemo(
+    () => archivedTaskCount(tasks, archivedTaskTotal),
+    [tasks, archivedTaskTotal],
+  )
+  const shownTasks = useMemo(
+    () => visibleTasks(tasks, showArchivedTasks),
+    [tasks, showArchivedTasks],
+  )
+  const organizeTargets = useMemo(() => archivableTasks(tasks), [tasks])
+  const brokenSelection = useMemo(() => selectableBrokenTasks(tasks), [tasks])
+  const running = useMemo(
+    () => tasks.filter((task) => task.status === 'running').length,
+    [tasks],
+  )
+  const currentBoard = useMemo(
+    () => boards.find((b) => b.slug === board) ?? null,
+    [boards, board],
+  )
 
   return (
     <>
