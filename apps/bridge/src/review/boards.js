@@ -321,3 +321,56 @@ export function shotWriteRoot({ preferredRoot = null, boardWorkdir = null, revie
   }
   return path.resolve(expandHome(reviewRoot))
 }
+
+/**
+ * 書き込み先パスが `rootDir` 配下に収まることを語彙・実パス（symlink 解決）の両面で検証する。
+ * 親ディレクトリが未作成の場合は存在する最も近い祖先まで遡って `fs.realpathSync` を確認する。
+ */
+export function resolveContainedWritePath(rootDir, relPath) {
+  const targetRoot = path.resolve(rootDir)
+  const abs = path.resolve(targetRoot, relPath)
+  const relToRoot = path.relative(targetRoot, abs)
+  if (!relToRoot || relToRoot === '..' || relToRoot.startsWith(`..${path.sep}`) || path.isAbsolute(relToRoot)) {
+    return null
+  }
+  let realRoot
+  try {
+    realRoot = fs.realpathSync(targetRoot)
+  } catch (err) {
+    if (err?.code === 'ENOENT') {
+      try {
+        fs.lstatSync(targetRoot)
+        return null
+      } catch (lstatErr) {
+        return lstatErr?.code === 'ENOENT' ? { abs, root: targetRoot } : null
+      }
+    }
+    return null
+  }
+  let cur = abs
+  while (true) {
+    let exists = false
+    try {
+      fs.lstatSync(cur)
+      exists = true
+    } catch (err) {
+      if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') return null
+    }
+    if (exists) {
+      let realCur
+      try {
+        realCur = fs.realpathSync(cur)
+      } catch {
+        return null
+      }
+      const relReal = path.relative(realRoot, realCur)
+      if (relReal === '..' || relReal.startsWith(`..${path.sep}`) || path.isAbsolute(relReal)) {
+        return null
+      }
+      return { abs, root: targetRoot }
+    }
+    const parent = path.dirname(cur)
+    if (parent === cur) return null
+    cur = parent
+  }
+}

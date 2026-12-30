@@ -501,6 +501,7 @@
   "err.REVIEW_ALREADY_ANSWERED": "The same answer is already saved",
   "err.APPROVAL_ALREADY_RECORDED": "Approval is already recorded",
   "err.NO_IMAGE": "This task has no base image",
+  "err.INVALID_IMAGE": "The image path is invalid",
   "err.IMAGE_MISSING": "Base image not found",
   "err.NO_COMPARE": "No previous image to compare against",
   "err.NO_ANNOTATION": "No annotations yet",

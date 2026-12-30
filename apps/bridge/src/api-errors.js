@@ -82,6 +82,7 @@ export const ERROR_MESSAGES = {
 
   // --- image / annotation（review.js） ---
   NO_IMAGE: 'This task has no base image',
+  INVALID_IMAGE: 'The image path is invalid',
   IMAGE_MISSING: 'Base image not found',
   NO_COMPARE: 'No previous image to compare against',
   NO_ANNOTATION: 'No annotations yet',

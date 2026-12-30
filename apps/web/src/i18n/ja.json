@@ -501,6 +501,7 @@
   "err.REVIEW_ALREADY_ANSWERED": "同じ回答が既に保存されています",
   "err.APPROVAL_ALREADY_RECORDED": "検収は既に記録されています",
   "err.NO_IMAGE": "このタスクには下地画像がありません",
+  "err.INVALID_IMAGE": "画像のパスが不正です",
   "err.IMAGE_MISSING": "下地画像が見つかりません",
   "err.NO_COMPARE": "比較できる前回の画像がありません",
   "err.NO_ANNOTATION": "まだ注釈はありません",

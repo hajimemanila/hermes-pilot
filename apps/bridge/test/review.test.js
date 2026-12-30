@@ -1657,3 +1657,102 @@ test('library は slice 後に targets を最大 1 回だけ引き、未一致�
   assert.equal(matched.find((x) => x.name === 'screen-mobile-1.png')?.repo?.id, 'alpha')
   assert.equal(matched.find((x) => x.name === 'screen-beta-1.png')?.repo?.id, 'beta')
 })
+
+test('parseReviewLine は絶対パスや親ディレクトリ参照の image= を拒否する', () => {
+  assert.equal(parseReviewLine('[review] label=canary-abs image=/tmp/outside/canary.png'), null)
+  assert.equal(parseReviewLine('[review] label=canary-rel image=../../outside/canary.png'), null)
+  assert.equal(parseReviewLine('[review] label=canary-mid image=shots/../../outside/canary.png'), null)
+  assert.equal(parseReviewLine('[review] label=canary-html image=/etc/passwd.html'), null)
+  const ok = parseReviewLine('[review] label=ok-01 image=shots/screen-1.png')
+  assert.equal(ok?.image, 'shots/screen-1.png')
+})
+
+test('approve は不正パス・非画像拡張子・symlink 脱出を拒否し、許可ルート外へ書き出しも削除もしない', async () => {
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-outside-'))
+  const outsideAbsFile = path.join(outsideDir, 'canary-abs.txt')
+  const outsideRelTarget = path.join(outsideDir, 'canary-rel.approval.json')
+  const outsideExisting = path.join(outsideDir, 'existing.json')
+  fs.writeFileSync(outsideExisting, JSON.stringify({ sentinel: true }))
+
+  const { root, workdir } = annoBoard([
+    {
+      id: 't_abs',
+      body: `[review] label=canary-abs image=${outsideAbsFile}`,
+      status: 'blocked',
+    },
+    {
+      id: 't_rel',
+      body: '[review] label=canary-rel image=../../../../../outside/canary-rel.png',
+      status: 'blocked',
+    },
+    {
+      id: 't_ext',
+      body: '[review] label=canary-ext image=shots/canary.txt',
+      status: 'blocked',
+    },
+    {
+      id: 't_symdir',
+      body: '[review] label=canary-symdir image=shots/escape-dir/sub/screen.png',
+      status: 'blocked',
+    },
+    {
+      id: 't_symfile',
+      body: '[review] label=canary-symfile image=shots/escape-file.png',
+      status: 'blocked',
+    },
+    {
+      id: 't_nested_ok',
+      body: '[review] label=nested-ok image=shots/nested/new-sub/screen-1.png',
+      status: 'blocked',
+    },
+  ])
+
+  fs.symlinkSync(outsideDir, path.join(workdir, 'shots', 'escape-dir'))
+  fs.symlinkSync(outsideExisting, path.join(workdir, 'shots', 'escape-file.approval.json'))
+
+  const calls = []
+  const api = createReview(
+    { kanbanRoot: path.join(root, 'kanban') },
+    {
+      runKanban: async (args) => {
+        calls.push(args)
+        return { code: 0, out: 'ok' }
+      },
+    },
+  )
+
+  const rAbs = await api.approve('t_abs', {})
+  assert.equal(rAbs.ok, false)
+  assert.equal(rAbs.code, 'NO_IMAGE')
+  assert.equal(fs.existsSync(outsideAbsFile), false)
+
+  const rRel = await api.approve('t_rel', {})
+  assert.equal(rRel.ok, false)
+  assert.equal(rRel.code, 'NO_IMAGE')
+  assert.equal(fs.existsSync(outsideRelTarget), false)
+
+  const rExt = await api.approve('t_ext', {})
+  assert.equal(rExt.ok, false)
+  assert.equal(rExt.code, 'INVALID_IMAGE')
+  assert.equal(fs.existsSync(path.join(workdir, 'shots', 'canary.txt')), false)
+
+  const rSymDir = await api.approve('t_symdir', {})
+  assert.equal(rSymDir.ok, false)
+  assert.equal(rSymDir.code, 'INVALID_IMAGE')
+  assert.equal(fs.existsSync(path.join(outsideDir, 'sub')), false)
+
+  const rSymFile = await api.approve('t_symfile', {})
+  assert.equal(rSymFile.ok, false)
+  assert.equal(rSymFile.code, 'INVALID_IMAGE')
+  assert.deepEqual(JSON.parse(fs.readFileSync(outsideExisting, 'utf8')), { sentinel: true })
+  assert.equal(calls.length, 0, '拒否されたリクエストで kanban CLI を呼ばない')
+
+  // 未作成のサブディレクトリ配下でも許可ルート内なら正常に承認できる
+  const rOk = await api.approve('t_nested_ok', {})
+  assert.equal(rOk.ok, true)
+  assert.equal(
+    fs.existsSync(path.join(workdir, 'shots', 'nested', 'new-sub', 'screen-1.approval.json')),
+    true,
+  )
+})
+

@@ -56,6 +56,7 @@ import {
   querySessionId,
   querySiblingIndex,
   readBoardMeta,
+  resolveContainedWritePath,
   resolveCreateBoard,
   shotWriteRoot,
 } from './review/boards.js'
@@ -605,12 +606,18 @@ export function createReview(cfg, opts = {}) {
     if (!b) return { ok: false, code: 'NOT_FOUND' }
     const ak = parseReviewLine(b.body)
     if (!ak?.image) return { ok: false, code: 'NO_IMAGE' }
-    if (payload?.chat) rememberTaskChat(id, payload.chat)
+    if (!isSafeRel(ak.image) || !/\.(png|jpe?g|webp)$/i.test(ak.image)) {
+      return { ok: false, code: 'INVALID_IMAGE' }
+    }
 
     const note = String(payload?.note ?? '').slice(0, 400)
     const by = String(payload?.by ?? 'mobile').slice(0, 40)
     const rel = ak.image.replace(/\.(png|jpe?g|webp)$/i, '.approval.json')
-    const abs = path.resolve(writeRootFor(ak.image, b), rel)
+    const targetRoot = path.resolve(writeRootFor(ak.image, b))
+    const resolved = resolveContainedWritePath(targetRoot, rel)
+    if (!resolved) return { ok: false, code: 'INVALID_IMAGE' }
+    const { abs } = resolved
+    if (payload?.chat) rememberTaskChat(id, payload.chat)
     const reason = ops.approved(note, false)
 
     const existing = readJsonIfExists(abs)
