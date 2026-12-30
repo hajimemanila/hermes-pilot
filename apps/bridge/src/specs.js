@@ -6,6 +6,7 @@ import { DEFAULT_CONCURRENCY, mapWithConcurrency } from './lib/async-pool.js'
 import { outcomeOf, runHermes } from './lib/cli.js'
 import { DEFAULT_LANG, normalizeLang } from './lang.js'
 import { writeFileAtomic } from './lib/atomic.js'
+import { isPathInside, realpathSafe, resolveCanonicalPath } from './lib/path-containment.js'
 import { CLOSED_STATUSES, extractExecutionMode, extractRecommendedRole } from './specs/mode.js'
 import { buildTaskBody, buildTaskTitle, findOpenBatchTask, sanitizeSpecChat } from './specs/task-body.js'
 import { appendRun, makeRunId } from './specs/runs.js'
@@ -222,18 +223,25 @@ export function partitionSpecs(list) {
  * @returns {Array<{path: string, title: string, mtime: number, batches: Array<object>, valid: boolean}>} mtime の新しい順
  */
 export function listSpecs(repoPath, deps = {}) {
-  const useCache = !deps || (!deps.readdir && !deps.stat && !deps.read)
+  const useCache = !deps || (!deps.readdir && !deps.stat && !deps.read && !deps.realpath)
   const readdir = deps?.readdir ?? ((dir) => fs.readdirSync(dir))
   const stat = deps?.stat ?? ((file) => fs.statSync(file))
   const read = deps?.read ?? ((file) => fs.readFileSync(file, 'utf8'))
+  const realpath = deps?.realpath ?? realpathSafe
   const root = path.resolve(String(repoPath ?? ''))
   if (!root) return []
+  const realRoot = realpath(root)
+  if (!realRoot && !deps?.readdir) return []
 
   const out = []
   const seen = new Set()
   const seenAbs = useCache ? new Set() : null
   for (const dir of SPEC_DIRS) {
     const abs = dir ? path.join(root, dir) : root
+    if (realRoot) {
+      const realDir = realpath(abs)
+      if (!isPathInside(realRoot, realDir)) continue
+    }
     let names = []
     try {
       names = readdir(abs)
@@ -243,6 +251,10 @@ export function listSpecs(repoPath, deps = {}) {
     for (const name of names) {
       if (!SPEC_FILE_RE.test(name)) continue
       const file = path.join(abs, name)
+      if (realRoot) {
+        const realFile = realpath(file)
+        if (!isPathInside(realRoot, realFile)) continue
+      }
       let st
       try {
         st = stat(file)
@@ -319,6 +331,11 @@ export function resolveSpecPath(repoPath, relPath) {
   if (path.isAbsolute(rel)) throw new ApiError('SPEC_PATH_NOT_RELATIVE', {}, 400)
   const abs = path.resolve(root, rel)
   if (abs !== root && !abs.startsWith(root + path.sep)) {
+    throw new ApiError('SPEC_PATH_OUTSIDE', {}, 400)
+  }
+  const realRoot = resolveCanonicalPath(root)
+  const realTarget = resolveCanonicalPath(abs)
+  if (!isPathInside(realRoot, realTarget)) {
     throw new ApiError('SPEC_PATH_OUTSIDE', {}, 400)
   }
   return abs
