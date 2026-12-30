@@ -123,6 +123,161 @@ test('openTerm: WS が閉じたら destroy() で master fd を即返す（GC 任
   assert.equal(killed, 0)
 })
 
+test('openTerm: resize の非有限値・負数・小数・過大値を安全な有限整数にクランプする', () => {
+  const resizes = []
+  const handlers = createWsHandlers({
+    cfg: { hermesBase: 'http://127.0.0.1:8642' },
+    hermes: { wsUrl: async () => '' },
+    auth: { audit: () => {} },
+    pty: {
+      spawn: () => ({
+        pid: 4444,
+        onData: () => {},
+        onExit: () => {},
+        write: () => {},
+        resize: (c, r) => resizes.push([c, r]),
+        destroy: () => {},
+      }),
+    },
+    listProfiles: async () => [],
+    checkFrame: (t) => ({ ok: true, text: t }),
+    rejectionFrame: () => '',
+    ptyGate: openGate(),
+  })
+
+  const ws = mockSocket()
+  handlers.openTerm(ws)
+
+  const frames = [
+    { t: 'resize', c: 'Infinity', r: 24 },
+    { t: 'resize', c: '-Infinity', r: 'NaN' },
+    { t: 'resize', c: NaN, r: 1e309 },
+    { t: 'resize', c: -50, r: -10 },
+    { t: 'resize', c: 120.9, r: 30.7 },
+    { t: 'resize', c: 99999, r: 99999 },
+    { t: 'resize', c: 19.9, r: 4.9 },
+    { t: 'resize', c: 500, r: 200 },
+    { t: 'resize', c: null, r: '' },
+  ]
+  for (const frame of frames) {
+    ws.emit('message', Buffer.from(JSON.stringify(frame)))
+  }
+
+  assert.deepEqual(resizes, [
+    [80, 24],
+    [80, 24],
+    [80, 24],
+    [20, 5],
+    [120, 30],
+    [500, 200],
+    [20, 5],
+    [500, 200],
+    [80, 24],
+  ])
+
+  ws.emit('message', Buffer.from(JSON.stringify({ t: 'ping' })))
+  assert.deepEqual(
+    ws.sent.map((s) => JSON.parse(s)),
+    [{ t: 'pong' }],
+  )
+  ws.close()
+})
+
+test('openTerm: proc.resize / proc.write が同期例外を投げても落ちず ping に応答できる', () => {
+  let resizeCalls = 0
+  let writeCalls = 0
+  const handlers = createWsHandlers({
+    cfg: { hermesBase: 'http://127.0.0.1:8642' },
+    hermes: { wsUrl: async () => '' },
+    auth: { audit: () => {} },
+    pty: {
+      spawn: () => ({
+        pid: 4545,
+        onData: () => {},
+        onExit: () => {},
+        write: () => {
+          writeCalls += 1
+          throw new Error('pty write failed')
+        },
+        resize: () => {
+          resizeCalls += 1
+          throw new Error('resizing must be done using positive cols and rows')
+        },
+        destroy: () => {},
+      }),
+    },
+    listProfiles: async () => [],
+    checkFrame: (t) => ({ ok: true, text: t }),
+    rejectionFrame: () => '',
+    ptyGate: openGate(),
+  })
+
+  const ws = mockSocket()
+  handlers.openTerm(ws)
+
+  assert.doesNotThrow(() => {
+    ws.emit('message', Buffer.from(JSON.stringify({ t: 'resize', c: 'Infinity', r: 24 })))
+    ws.emit('message', Buffer.from(JSON.stringify({ t: 'in', d: 'ls\r' })))
+    ws.emit('message', Buffer.from('raw non-json input'))
+    ws.emit('message', Buffer.from(JSON.stringify({ t: 'ping' })))
+  })
+
+  assert.equal(resizeCalls, 1)
+  assert.equal(writeCalls, 2)
+  assert.deepEqual(
+    ws.sent.map((s) => JSON.parse(s)),
+    [{ t: 'pong' }],
+  )
+  ws.close()
+})
+
+test('openTerm: proc.onExit 後に届いたメッセージ（ws close 前）は無視し PTY を触らない', () => {
+  let onExitCb = null
+  let writeCalls = 0
+  let resizeCalls = 0
+  const handlers = createWsHandlers({
+    cfg: { hermesBase: 'http://127.0.0.1:8642' },
+    hermes: { wsUrl: async () => '' },
+    auth: { audit: () => {} },
+    pty: {
+      spawn: () => ({
+        pid: 4646,
+        onData: () => {},
+        onExit: (cb) => {
+          onExitCb = cb
+        },
+        write: () => {
+          writeCalls += 1
+          throw new Error('write after exit')
+        },
+        resize: () => {
+          resizeCalls += 1
+          throw new Error('resize after exit')
+        },
+        destroy: () => {},
+      }),
+    },
+    listProfiles: async () => [],
+    checkFrame: (t) => ({ ok: true, text: t }),
+    rejectionFrame: () => '',
+    ptyGate: openGate(),
+  })
+
+  const ws = mockSocket()
+  // close() が同期で 'close' を emit しない状況（onExit と ws close の間のウィンドウ）を再現
+  ws.close = () => {}
+  handlers.openTerm(ws)
+  onExitCb({ exitCode: 0 })
+
+  assert.doesNotThrow(() => {
+    ws.emit('message', Buffer.from(JSON.stringify({ t: 'in', d: 'echo hi\r' })))
+    ws.emit('message', Buffer.from(JSON.stringify({ t: 'resize', c: 100, r: 40 })))
+    ws.emit('message', Buffer.from('raw input'))
+  })
+  assert.equal(writeCalls, 0)
+  assert.equal(resizeCalls, 0)
+})
+
 test('proxyChat: bridge.ping に上流へ流さず JSON-RPC ok で即応する', async () => {
   const audits = []
   let rejectUpstream = null

@@ -5,6 +5,29 @@
 import { WebSocket } from 'ws'
 import { createPtyGate, ptyUnavailableLine, reclaimDarwinSpawnLeak, reserveDarwinSpawnSlots } from './ptyGate.js'
 
+const TERM_COLS_DEFAULT = 80
+const TERM_COLS_MIN = 20
+const TERM_COLS_MAX = 500
+const TERM_ROWS_DEFAULT = 24
+const TERM_ROWS_MIN = 5
+const TERM_ROWS_MAX = 200
+
+function clampTermDimension(value, fallback, min, max) {
+  if (typeof value !== 'number' && typeof value !== 'string') return fallback
+  if (typeof value === 'string' && value.trim() === '') return fallback
+  const n = Number(value)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, Math.trunc(n)))
+}
+
+/** 端末リサイズ値を有限整数へ丸めて安全な上下限に収める。 */
+function normalizeTermSize(cols, rows) {
+  return {
+    cols: clampTermDimension(cols, TERM_COLS_DEFAULT, TERM_COLS_MIN, TERM_COLS_MAX),
+    rows: clampTermDimension(rows, TERM_ROWS_DEFAULT, TERM_ROWS_MIN, TERM_ROWS_MAX),
+  }
+}
+
 /** 端末側 WebSocket の半開き（VPN/回線切替）を検知して切断する keepalive。 */
 export function attachClientKeepalive(ws, { intervalMs = 25_000, timeoutMs = 60_000 } = {}) {
   let lastSeen = Date.now()
@@ -272,10 +295,13 @@ function openTerm(ws) {
   ptyGate.ok()
   auth.audit({ kind: 'term.open', pid: proc.pid, shell })
   const stopClientKa = attachClientKeepalive(ws)
+  let ptyExited = false
+  let wsClosed = false
   proc.onData((d) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'out', d }))
+    if (!wsClosed && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'out', d }))
   })
   proc.onExit(({ exitCode }) => {
+    ptyExited = true
     stopClientKa()
     auth.audit({ kind: 'term.exit', pid: proc.pid, exitCode })
     try {
@@ -285,21 +311,39 @@ function openTerm(ws) {
     }
   })
   ws.on('message', (raw) => {
+    if (ptyExited || wsClosed) return
     let msg
     try {
       msg = JSON.parse(raw.toString())
     } catch {
-      proc.write(raw.toString())
+      try {
+        proc.write(raw.toString())
+      } catch {
+        /* noop */
+      }
       return
     }
     if (msg?.t === 'ping') {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'pong' }))
       return
     }
-    if (msg?.t === 'in') proc.write(String(msg.d ?? ''))
-    else if (msg?.t === 'resize') proc.resize(Math.max(20, Number(msg.c) || 80), Math.max(5, Number(msg.r) || 24))
+    if (msg?.t === 'in') {
+      try {
+        proc.write(String(msg.d ?? ''))
+      } catch {
+        /* noop */
+      }
+    } else if (msg?.t === 'resize') {
+      const { cols, rows } = normalizeTermSize(msg.c, msg.r)
+      try {
+        proc.resize(cols, rows)
+      } catch {
+        /* noop */
+      }
+    }
   })
   ws.on('close', () => {
+    wsClosed = true
     stopClientKa()
     auth.audit({ kind: 'term.close', pid: proc.pid })
     try {
