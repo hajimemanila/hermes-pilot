@@ -7,9 +7,8 @@
  *   （`api.js` のようにフックを使えない場所からも `getLang()` を読める）
  */
 
-import en from './en.json' with { type: 'json' }
-import ja from './ja.json' with { type: 'json' }
 import { setLocale } from '../lib/format.js'
+import { retryImport } from '../lib/lazyRetry.js'
 import { HM_EVENTS, emitHmEvent } from '../contracts/events.js'
 import { HM_STORAGE } from '../contracts/storage.js'
 
@@ -19,7 +18,74 @@ export const DEFAULT_LANG = 'en'
 export const STORAGE_KEY = HM_STORAGE.LANG
 
 /** @type {Record<string, Record<string, string>>} */
-export const DICTS = { en, ja }
+export const DICTS = { en: {}, ja: {} }
+
+const LOADERS = {
+  en: () => import('./en.json', { with: { type: 'json' } }),
+  ja: () => import('./ja.json', { with: { type: 'json' } }),
+}
+
+const loadedLangs = new Set()
+const inFlightLoads = new Map()
+
+// Node テスト環境（Vite なし）では同期 import 直後から DICTS / translate() が使えるよう事前読み込みする。
+// `process.getBuiltinModule` は実行時呼び出しなので Vite のブラウザバンドルには一切入らない。
+if (typeof globalThis.process?.getBuiltinModule === 'function') {
+  try {
+    const fs = globalThis.process.getBuiltinModule('node:fs')
+    const url = globalThis.process.getBuiltinModule('node:url')
+    const path = globalThis.process.getBuiltinModule('node:path')
+    const dir = path.dirname(url.fileURLToPath(import.meta.url))
+    for (const code of LANGS) {
+      DICTS[code] = JSON.parse(fs.readFileSync(path.join(dir, `${code}.json`), 'utf8'))
+      loadedLangs.add(code)
+    }
+  } catch {
+    /* ブラウザ・制限環境では動的 import に任せる */
+  }
+}
+
+/**
+ * 指定言語の辞書が読み込み済みかどうか。
+ * @param {unknown} lang 言語
+ * @returns {boolean}
+ */
+export function isLangLoaded(lang) {
+  const l = normalizePref(lang) === 'ja' ? 'ja' : DEFAULT_LANG
+  return loadedLangs.has(l) && Boolean(DICTS[l] && Object.keys(DICTS[l]).length > 0)
+}
+
+/**
+ * 指定言語の辞書チャンクをオンデマンドで読み込み、`DICTS[lang]` を埋める。
+ * 既に読み込み済みなら即座に解決し、同時呼び出しは 1 本の Promise を共有する。
+ *
+ * @param {unknown} lang 言語（`ja` 以外は `en`）
+ * @returns {Promise<Record<string, string>>} 読み込んだ辞書
+ */
+export async function ensureLangLoaded(lang) {
+  const l = normalizePref(lang) === 'ja' ? 'ja' : DEFAULT_LANG
+  if (isLangLoaded(l)) return DICTS[l]
+  if (inFlightLoads.has(l)) return inFlightLoads.get(l)
+
+  const promise = retryImport(LOADERS[l], {
+    expect: (m) => {
+      const dict = m?.default ?? m
+      return Boolean(dict && typeof dict === 'object' && Object.keys(dict).length > 0)
+    },
+  })
+    .then((mod) => {
+      const dict = mod?.default ?? mod
+      DICTS[l] = dict
+      loadedLangs.add(l)
+      return dict
+    })
+    .finally(() => {
+      inFlightLoads.delete(l)
+    })
+
+  inFlightLoads.set(l, promise)
+  return promise
+}
 
 /**
  * 保存値を `en` / `ja` / `auto` に正規化する（未知は null）。
@@ -104,7 +170,7 @@ export function placeholders(template) {
 export function translate(lang, key, vars) {
   const l = normalizePref(lang) === 'ja' ? 'ja' : DEFAULT_LANG
   const dict = DICTS[l] ?? DICTS.en
-  const raw = dict[key] ?? DICTS.en[key]
+  const raw = dict?.[key] ?? DICTS.en?.[key]
   if (raw == null) return String(key)
   return formatMessage(raw, vars)
 }

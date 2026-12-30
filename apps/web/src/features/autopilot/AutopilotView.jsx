@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { useRovingTablist } from '../../components/Ui.jsx'
 import { HM_EVENTS, emitHmEvent } from '../../contracts/events.js'
 import { HM_STORAGE } from '../../contracts/storage.js'
 import { useI18n } from '../../i18n/index.js'
@@ -32,66 +31,6 @@ import {
 import { AutopilotDeck } from './AutopilotDeck.jsx'
 
 const AP_BOARD_KEY = HM_STORAGE.BOARD
-
-const LENS_TABS = ['autopilot', 'cockpit']
-
-export function AutopilotLensToggle({ lens, onChange, waitingCount = 0, runningCount = 0, idPrefix = 'ap-lens' }) {
-  const { t } = useI18n()
-  const { getTabProps } = useRovingTablist({
-    items: LENS_TABS,
-    activeId: lens,
-    idPrefix,
-    onSelect: (nextLens, _idx, e) => {
-      haptic('tap')
-      onChange?.(nextLens, e)
-    },
-  })
-  return (
-    <div className="ap-lens-toggle" role="tablist" aria-label={t('autopilot.lens.aria')}>
-      <button
-        type="button"
-        {...getTabProps('autopilot', 0)}
-        className={`ap-lens-btn${lens === 'autopilot' ? ' active' : ''}`}
-        onClick={(e) => {
-          haptic('tap')
-          onChange('autopilot', e)
-        }}
-      >
-        <span>✨ {t('autopilot.lens.autopilot')}</span>
-        {lens !== 'autopilot' && runningCount > 0 && <span className="ap-lens-live-dot" aria-hidden="true" />}
-        {waitingCount > 0 && <span className="ap-lens-badge">{waitingCount}</span>}
-      </button>
-      <button
-        type="button"
-        {...getTabProps('cockpit', 1)}
-        className={`ap-lens-btn${lens === 'cockpit' ? ' active' : ''}`}
-        onClick={(e) => {
-          haptic('tap')
-          onChange('cockpit', e)
-        }}
-      >
-        <span>🎛 {t('autopilot.lens.cockpit')}</span>
-      </button>
-    </div>
-  )
-}
-
-export function AutopilotSwipeLink({ count = 0 }) {
-  const { t } = useI18n()
-  return (
-    <button
-      type="button"
-      className="ap-swipe-link"
-      onClick={() => {
-        haptic('tap')
-        emitHmEvent(HM_EVENTS.OPEN_AUTOPILOT)
-      }}
-    >
-      <span>✨ {t('autopilot.swipeLink', { n: count })}</span>
-      <span aria-hidden="true">→</span>
-    </button>
-  )
-}
 
 /**
  * Zero-Fork Autopilot 統合ビュー（4 幕スタジオ投影）。

@@ -121,10 +121,10 @@ test('Ui.jsx exports useRovingTablist and wires it into AutopilotLensToggle, App
   assert.ok(ui.includes('tabIndex: selected ? 0 : -1'))
   assert.ok(ui.includes("role: 'tabpanel'"))
 
-  const apView = read('apps/web/src/features/autopilot/AutopilotView.jsx')
-  assert.ok(apView.includes('useRovingTablist'))
-  assert.ok(apView.includes("getTabProps('autopilot', 0)"))
-  assert.ok(apView.includes("getTabProps('cockpit', 1)"))
+  const apControls = read('apps/web/src/components/AutopilotControls.jsx')
+  assert.ok(apControls.includes('useRovingTablist'))
+  assert.ok(apControls.includes("getTabProps('autopilot', 0)"))
+  assert.ok(apControls.includes("getTabProps('cockpit', 1)"))
 
   const app = read('apps/web/src/App.jsx')
   assert.ok(app.includes('id="ap-lens-panel-autopilot" role="tabpanel" aria-labelledby="ap-lens-tab-autopilot"'))
