@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ApiError } from './api-errors.js'
+import { assertBoardSlug, isSafeBoardSlug, resolveBoardDir } from './lib/board-slug.js'
 import { outcomeOf, outputOf, runHermes } from './lib/cli.js'
 import { safeList } from './lib/safe.js'
 
@@ -37,7 +38,10 @@ function extractSpecFromBody(body) {
 export function createKanban(cfg, deps = {}) {
   const boardsRoot = path.join(cfg.kanbanRoot, 'boards')
   const defaultDb = cfg.kanbanDb
-  const runKanbanImpl = async (slug, args) => outcomeOf(await (deps.runKanban ?? cfg.runKanban ?? runKanban)(slug, args))
+  const runKanbanImpl = async (slug, args) => {
+    const safeSlug = assertBoardSlug(slug)
+    return outcomeOf(await (deps.runKanban ?? cfg.runKanban ?? runKanban)(safeSlug, args))
+  }
 
   /**
    * ボード一覧（board.json + 件数）。
@@ -105,9 +109,10 @@ export function createKanban(cfg, deps = {}) {
    * @returns {string|null} default_workdir（無ければ null）
    */
   function boardWorkdir(slug) {
-    if (!slug) return null
+    if (!isSafeBoardSlug(slug)) return null
     try {
-      const meta = JSON.parse(fs.readFileSync(path.join(boardsRoot, String(slug), 'board.json'), 'utf8'))
+      const dir = resolveBoardDir(boardsRoot, slug)
+      const meta = JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8'))
       return meta?.default_workdir ?? null
     } catch {
       return null
@@ -149,7 +154,8 @@ export function createKanban(cfg, deps = {}) {
 
   /** ボードの DB パス（旧: 単一 kanban.db のボードも拾う）。 */
   function dbFor(slug) {
-    const p = path.join(boardsRoot, slug, 'kanban.db')
+    const dir = resolveBoardDir(boardsRoot, slug)
+    const p = path.join(dir, 'kanban.db')
     if (fs.existsSync(p)) return p
     if (fs.existsSync(defaultDb)) return defaultDb
     throw new ApiError('BOARD_NOT_FOUND', { board: slug }, 404)
@@ -307,9 +313,10 @@ export function createKanban(cfg, deps = {}) {
    * @returns {{sessionId: string, db: string|null}|null} 見つからなければ null
    */
   function taskSession(slug, id) {
+    const safeSlug = assertBoardSlug(slug)
     let db
     try {
-      db = new DatabaseSync(dbFor(slug), { readOnly: true, timeout: 3000 })
+      db = new DatabaseSync(dbFor(safeSlug), { readOnly: true, timeout: 3000 })
     } catch {
       return null
     }
@@ -454,11 +461,12 @@ export function createKanban(cfg, deps = {}) {
    * @returns {Promise<{ok: boolean, reclaimed: boolean, blocked: boolean, output: string}>} 結果
    */
   async function abort(slug, id, reason = 'mobile kill switch', lang = 'en') {
-    const detail = task(slug, id)
+    const safeSlug = assertBoardSlug(slug)
+    const detail = task(safeSlug, id)
     if (detail.status !== 'running' && !detail.workerPid) {
       throw new ApiError('TASK_STATE_LOCKED', { status: detail.status }, 409)
     }
-    const reclaim = await runKanbanImpl(slug, ['reclaim', id, '--reason', reason])
+    const reclaim = await runKanbanImpl(safeSlug, ['reclaim', id, '--reason', reason])
     if (reclaim.code !== 0) {
       return {
         ok: false,
@@ -469,7 +477,7 @@ export function createKanban(cfg, deps = {}) {
       }
     }
     const note = lang === 'ja' ? `モバイルから中断: ${reason}` : `Interrupted from mobile: ${reason}`
-    const block = await runKanbanImpl(slug, ['block', id, note, '--kind', 'needs_input'])
+    const block = await runKanbanImpl(safeSlug, ['block', id, note, '--kind', 'needs_input'])
     return {
       ok: block.code === 0,
       reclaimed: true,
@@ -481,6 +489,7 @@ export function createKanban(cfg, deps = {}) {
 
   /** `hermes kanban --board <slug> ...` を実行する（戻り値は `lib/cli.js` の統一形）。 */
   function runKanban(slug, args) {
+    assertBoardSlug(slug)
     return runHermes(['kanban', '--board', slug, ...args], {
       bin: cfg.hermesBin,
       timeoutMs: 30_000,

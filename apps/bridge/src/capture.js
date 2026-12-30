@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ApiError } from './api-errors.js'
+import { assertBoardSlug } from './lib/board-slug.js'
 import { writeJsonAtomic } from './lib/atomic.js'
 import { outcomeOf, runHermes } from './lib/cli.js'
 
@@ -24,10 +25,7 @@ const CAPTURE_STATE_MAX = 500
  * @returns {{board: string, title: string, body: string, priority: number, assignee: string|null}} 正規化
  */
 export function normalizeCapture(input = {}) {
-  const board = String(input.board ?? '').trim()
-  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(board)) {
-    throw new ApiError('BOARD_NAME_INVALID', {}, 400)
-  }
+  const board = assertBoardSlug(String(input.board ?? '').trim())
   const title = String(input.title ?? '')
     .replace(/\s+/g, ' ')
     .trim()

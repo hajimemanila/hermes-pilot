@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ApiError } from './api-errors.js'
+import { isSafeBoardSlug } from './lib/board-slug.js'
 import { DEFAULT_CONCURRENCY, mapWithConcurrency } from './lib/async-pool.js'
 import { outcomeOf, runHermes } from './lib/cli.js'
 import { DEFAULT_LANG, normalizeLang } from './lang.js'
@@ -517,7 +518,7 @@ export function createSpecs(cfg = {}, deps = {}) {
    */
   async function launchSpec(input = {}) {
     const board = String(input.board ?? '').trim()
-    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(board)) {
+    if (!isSafeBoardSlug(board)) {
       return { ok: false, created: [], skipped: [], failed: [], code: 'BOARD_NAME_INVALID' }
     }
     const repoPath = String(input.repoPath ?? '').trim()

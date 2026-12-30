@@ -7,6 +7,7 @@
 import { injectReviewBridge, reviewMockHeaders, reviewSheetHeaders, reviewViewHeaders, reviewViewHtml } from '../review.js'
 import { detectProjectPreview, readPreviewFile } from '../preview.js'
 import { DEFAULT_CONCURRENCY, mapWithConcurrency } from '../lib/async-pool.js'
+import { isSafeBoardSlug } from '../lib/board-slug.js'
 
 export function createBoardsApi(ctx = {}) {
   const {
@@ -41,6 +42,7 @@ export function createBoardsApi(ctx = {}) {
     // /api/boards/:slug/tasks/:id/diff                   … そのタスクのコミット差分
     // POST /api/boards/:slug/tasks/:id/abort             … 実行中タスクの中断
     if (!b) return sendJson(res, 200, { boards: kanban.boards() })
+    if (!isSafeBoardSlug(b)) return sendError(res, 400, 'BOARD_NAME_INVALID')
     if (b && c === 'preview' && !d && req.method === 'GET') {
       const boardObj = typeof kanban.boards === 'function' ? kanban.boards().find((x) => x && x.slug === b) : null
       if (!boardObj) return sendError(res, 404, 'BOARD_NOT_FOUND', { board: b })
@@ -370,6 +372,9 @@ export function createBoardsApi(ctx = {}) {
         return sendError(res, 429, 'RATE_LIMITED')
       }
       const body = await readJson(req, 12_000_000)
+      if (body?.board !== undefined && body?.board !== null && body?.board !== '' && !isSafeBoardSlug(body.board)) {
+        return sendError(res, 400, 'BOARD_NAME_INVALID')
+      }
       const r = await review.createFromImage(body || {}, langOf(req, url))
       auth.audit({ kind: 'review.from_image', task: r.taskId ?? null, source: body?.source ?? 'upload', ok: Boolean(r.ok) })
       if (r.ok) nudgeWatchers()
