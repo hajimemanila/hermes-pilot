@@ -4,10 +4,10 @@
  * どの項目を開いているか・送信後の遷移は `ReviewPane.jsx` 側の責務のまま置く。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, withLang } from '../../api.js'
-import { FormField, InlineError, Spinner } from '../../components/Ui.jsx'
+import { FormField, InlineError, Spinner, ToggleChip, ToggleChipGroup } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { readActiveChatId } from '../../lib/chatReports.js'
 import { parsePastedReply } from '../../lib/reviewPaste.js'
@@ -27,6 +27,7 @@ function toZoom(taskId, option, qIndex, question, thumb) {
 
 export function StandardForm({ item, data, onSubmitted }) {
   const { t } = useI18n()
+  const formId = useId()
   const questions = data.questions || []
   const [answers, setAnswers] = useState(() => {
     const init = {}
@@ -73,64 +74,67 @@ export function StandardForm({ item, data, onSubmitted }) {
 
   return (
     <div className="ak-form">
-      {questions.map((q, i) => (
-        <section className="ak-q" key={q.id}>
-          <div className="ak-q-head">
-            <span className="ak-q-no">Q{i + 1}</span>
-            <span className="ak-q-text">{q.text}</span>
-          </div>
-          <div className="ak-opts">
-            {(q.options || []).map((o) => {
-              const on = answers[q.id]?.choice === o.id
-              return (
-                <button
-                  key={o.id}
-                  type="button"
-                  className={`ak-opt${on ? ' on' : ''}`}
-                  onClick={() => setChoice(q.id, on ? null : o.id)}
-                >
-                  <span className="ak-opt-head">
-                    <b>{o.id}</b>
-                    <span>{o.label}</span>
-                    {o.recommended ? <Chip tone="rec">{t('review.recommended')}</Chip> : null}
-                    <span className="ak-opt-check" aria-hidden="true">✓</span>
-                  </span>
-                  {o.detail ? <span className="ak-opt-detail">{o.detail}</span> : null}
-                  {o.thumb ? (
-                    <span
-                      className="ak-thumb-btn"
-                      role="button"
-                      tabIndex={0}
-                      aria-label={t('review.thumbZoomAria', { head: thumbCaption(`Q${i + 1}`, o).head })}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setZoom(toZoom(item.id, o, i, q, o.thumb))
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter' && e.key !== ' ') return
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setZoom(toZoom(item.id, o, i, q, o.thumb))
-                      }}
-                    >
-                      <img className="ak-opt-thumb" src={`/api/review/${item.id}/thumb/${o.thumb}`} alt="" />
+      {questions.map((q, i) => {
+        const qHeadId = `${formId}-q-${q.id}`
+        return (
+          <section className="ak-q" key={q.id}>
+            <div id={qHeadId} className="ak-q-head">
+              <span className="ak-q-no">Q{i + 1}</span>
+              <span className="ak-q-text">{q.text}</span>
+            </div>
+            <ToggleChipGroup className="ak-opts" labelledBy={qHeadId}>
+              {(q.options || []).map((o) => {
+                const on = answers[q.id]?.choice === o.id
+                return (
+                  <ToggleChip
+                    key={o.id}
+                    className="ak-opt"
+                    pressed={on}
+                    onClick={() => setChoice(q.id, on ? null : o.id)}
+                  >
+                    <span className="ak-opt-head">
+                      <b>{o.id}</b>
+                      <span>{o.label}</span>
+                      {o.recommended ? <Chip tone="rec">{t('review.recommended')}</Chip> : null}
+                      <span className="ak-opt-check" aria-hidden="true">✓</span>
                     </span>
-                  ) : null}
-                </button>
-              )
-            })}
-          </div>
-          <FormField label={t('review.noteLabel')} style={{ marginTop: 6 }}>
-            <input
-              className="ak-note"
-              value={answers[q.id]?.note || ''}
-              onChange={(e) => setNote(q.id, e.target.value)}
-              placeholder={t('review.notePlaceholder')}
-            />
-          </FormField>
-        </section>
-      ))}
+                    {o.detail ? <span className="ak-opt-detail">{o.detail}</span> : null}
+                    {o.thumb ? (
+                      <span
+                        className="ak-thumb-btn"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={t('review.thumbZoomAria', { head: thumbCaption(`Q${i + 1}`, o).head })}
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          setZoom(toZoom(item.id, o, i, q, o.thumb))
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter' && e.key !== ' ') return
+                          e.preventDefault()
+                          e.stopPropagation()
+                          setZoom(toZoom(item.id, o, i, q, o.thumb))
+                        }}
+                      >
+                        <img className="ak-opt-thumb" src={`/api/review/${item.id}/thumb/${o.thumb}`} alt="" />
+                      </span>
+                    ) : null}
+                  </ToggleChip>
+                )
+              })}
+            </ToggleChipGroup>
+            <FormField label={t('review.noteLabel')} style={{ marginTop: 6 }}>
+              <input
+                className="ak-note"
+                value={answers[q.id]?.note || ''}
+                onChange={(e) => setNote(q.id, e.target.value)}
+                placeholder={t('review.notePlaceholder')}
+              />
+            </FormField>
+          </section>
+        )
+      })}
       <section className="ak-q">
         <div className="ak-q-head">
           <span className="ak-q-no">{t('review.globalNo')}</span>

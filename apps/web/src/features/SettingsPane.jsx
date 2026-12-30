@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api.js'
 import { useInstallState, swState } from '../lib/useInstallState.js'
 import { diagnosePwa } from '../lib/pwaDiagnose.js'
-import { FormField, RefreshButton, Sheet, Spinner, fmtBytes, fmtDateTime, relTime } from '../components/Ui.jsx'
+import { FormField, RefreshButton, Sheet, Spinner, ToggleChip, ToggleChipGroup, fmtBytes, fmtDateTime, relTime } from '../components/Ui.jsx'
 import { haptic, isHapticEnabled, setHapticEnabled } from '../lib/haptic.js'
 import { getActiveVibe, onVibeChange } from '../lib/vibe.js'
 import { getActiveMotion, onMotionChange, setMotion } from '../lib/motion.js'
@@ -220,14 +220,14 @@ function SnippetsSection({ notify, lang, active = true }) {
         </span>
       </div>
 
-      <div className="chips" role="group" aria-label={t('settings.snippets')} style={{ marginBottom: 10 }}>
-        <button className={`chip${kind === 'chat' ? ' on' : ''}`} onClick={() => setKind('chat')}>
+      <ToggleChipGroup label={t('settings.snippets')} style={{ marginBottom: 10 }}>
+        <ToggleChip pressed={kind === 'chat'} onClick={() => setKind('chat')}>
           {t('settings.snippetChat')}
-        </button>
-        <button className={`chip${kind === 'term' ? ' on' : ''}`} onClick={() => setKind('term')}>
+        </ToggleChip>
+        <ToggleChip pressed={kind === 'term'} onClick={() => setKind('term')}>
           {t('settings.snippetTerm')}
-        </button>
-      </div>
+        </ToggleChip>
+      </ToggleChipGroup>
 
       <div className="list-head">
         <span>{t('settings.snippetBuiltin')}</span>
@@ -243,22 +243,22 @@ function SnippetsSection({ notify, lang, active = true }) {
                 {s.text.replace(/\n/g, ' ')}
               </span>
             </span>
-            <button
-              className={`chip${s.hot ? ' on' : ''}`}
+            <ToggleChip
+              pressed={Boolean(s.hot)}
               disabled={busy}
               onClick={() => toggleHot(s)}
               aria-label={`${t('settings.snippetHot')} ${s.label}`}
             >
               {t('settings.snippetHot')}
-            </button>
-            <button
-              className={`chip${s.hidden ? '' : ' on'}`}
+            </ToggleChip>
+            <ToggleChip
+              pressed={!s.hidden}
               disabled={busy}
               onClick={() => toggleHidden(s)}
-              aria-label={`${s.hidden ? t('settings.snippetShow') : t('settings.snippetHide')} ${s.label}`}
+              aria-label={`${t('settings.snippetShow')} ${s.label}`}
             >
-              {s.hidden ? t('settings.snippetShow') : t('settings.snippetHide')}
-            </button>
+              {t('settings.snippetShow')}
+            </ToggleChip>
           </div>
         ))}
         {!builtin.length ? <div className="empty">{t('settings.snippetsEmpty')}</div> : null}
