@@ -319,3 +319,112 @@ test('⑩ 取得が落ちても購読者全員へ error が届き、他のトピ
   assert.equal(others.length, 1, '別トピックは影響を受けない')
   scheduler.stop()
 })
+
+test('⑪ tickVisible(): 初回は即実行し、everyMs 未満の fresh トピックはスキップ・期限後は再実行する', async () => {
+  let clock = 10_000
+  const fetched = []
+  const topics = [
+    { id: 'tasks', everyMs: 5_000 },
+    { id: 'usage', everyMs: 60_000 },
+    { id: 'architectJobs', everyMsOf: (s) => (s.architectBusy ? 4_000 : 20_000) },
+  ]
+  const sources = {}
+  for (const topic of topics) {
+    sources[topic.id] = async () => {
+      fetched.push(topic.id)
+      return { ok: true }
+    }
+  }
+  const scheduler = createSyncScheduler({
+    topics,
+    sources,
+    isVisible: () => true,
+    currentTab: () => 'tasks',
+    now: () => clock,
+  })
+  for (const topic of topics) scheduler.subscribe(topic.id, () => {})
+
+  // 未実行（lastRunAt === 0）は即座に走る
+  assert.equal(scheduler.lastRunAtOf('tasks'), 0)
+  const first = scheduler.tickVisible()
+  await flush()
+  assert.deepEqual(first, ['tasks', 'usage', 'architectJobs'])
+  assert.equal(scheduler.lastRunAtOf('tasks'), 10_000)
+
+  // 2 秒以内の連続タブ切替では fresh トピックを一切叩かない
+  for (let i = 0; i < 3; i += 1) {
+    clock += 500
+    assert.deepEqual(scheduler.tickVisible(), [], '間隔内の tickVisible は重複取得しない')
+    await flush()
+  }
+  assert.equal(fetched.length, 3)
+
+  // 5 秒経過で tasks のみ stale になる（usage=60s, architectJobs=20s はまだ fresh）
+  clock = 15_000
+  assert.deepEqual(scheduler.tickVisible(), ['tasks'])
+  await flush()
+
+  // everyMsOf が動的に短くなった場合（architectBusy=true → 4s）は新しい間隔で stale 判定する
+  scheduler.setState({ architectBusy: true })
+  clock = 15_500 // architectJobs は 10_000 から 5.5s 経過 >= 4s、tasks は 500ms < 5s
+  assert.deepEqual(scheduler.tickVisible(), ['architectJobs'])
+  await flush()
+
+  // 60 秒経過で usage も再実行される
+  clock = 70_000
+  assert.deepEqual(scheduler.tickVisible(), ['tasks', 'usage', 'architectJobs'])
+  await flush()
+
+  scheduler.stop()
+})
+
+test('⑫ refresh() と forceAll() はクールダウンをバイパスしつつ lastRunAt を更新する', async () => {
+  let clock = 20_000
+  const fetched = []
+  const topics = [
+    { id: 'tasks', everyMs: 5_000 },
+    { id: 'usage', everyMs: 60_000 },
+  ]
+  const sources = {
+    tasks: async () => {
+      fetched.push('tasks')
+      return {}
+    },
+    usage: async () => {
+      fetched.push('usage')
+      return {}
+    },
+  }
+  const scheduler = createSyncScheduler({
+    topics,
+    sources,
+    isVisible: () => true,
+    currentTab: () => 'tasks',
+    now: () => clock,
+  })
+  scheduler.subscribe('tasks', () => {})
+  scheduler.subscribe('usage', () => {})
+
+  // 初回 tickVisible
+  assert.deepEqual(scheduler.tickVisible(), ['tasks', 'usage'])
+  await flush()
+
+  // 1 秒後でも refresh() は強制取得できる
+  clock += 1_000
+  const res = await scheduler.refresh('usage')
+  assert.equal(res.ran, true)
+  assert.equal(scheduler.lastRunAtOf('usage'), 21_000)
+
+  // forceAll() もクールダウンを無視して全トピックを実行する
+  clock += 500
+  assert.deepEqual(scheduler.forceAll(), ['tasks', 'usage'])
+  await flush()
+  assert.equal(scheduler.lastRunAtOf('tasks'), 21_500)
+  assert.equal(scheduler.lastRunAtOf('usage'), 21_500)
+
+  // forceAll() 直後の tickVisible() は fresh なのでスキップされる
+  clock += 1_000
+  assert.deepEqual(scheduler.tickVisible(), [])
+
+  scheduler.stop()
+})

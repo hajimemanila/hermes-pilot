@@ -978,6 +978,7 @@ export function App() {
                 <ErrorBoundary tab="notes">
                   <MemosPane
                     notify={notify}
+                    active={tab === 'notes'}
                     onOpenChat={(chatId) => {
                       setPendingChatOpen({ id: chatId })
                       setTab('chat')
@@ -1000,7 +1001,7 @@ export function App() {
             {mountedTabs.settings ? (
               <TabHost active={tab === 'settings'}>
                 <ErrorBoundary tab="settings">
-                  <SettingsPane overview={overview} notify={notify} refresh={refresh} />
+                  <SettingsPane overview={overview} notify={notify} refresh={refresh} active={tab === 'settings'} />
                 </ErrorBoundary>
               </TabHost>
             ) : null}

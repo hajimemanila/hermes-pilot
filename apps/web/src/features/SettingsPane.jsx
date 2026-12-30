@@ -93,7 +93,7 @@ function PairQr({ rows, margin = 4, size = 300 }) {
 }
 
 /** スニペット設定（チャット / 端末の共通モデル・SPEC §3.4 / D13）。 */
-function SnippetsSection({ notify, lang }) {
+function SnippetsSection({ notify, lang, active = true }) {
   const { t } = useI18n()
   const [kind, setKind] = useState('chat')
   const [data, setData] = useState({ chat: null, term: null })
@@ -126,7 +126,7 @@ function SnippetsSection({ notify, lang }) {
     load()
   }, [load])
 
-  useWakeSync(() => load({ silent: true }))
+  useWakeSync(() => load({ silent: true }), { active })
 
   const save = useCallback(
     async (body, done) => {
@@ -422,7 +422,7 @@ function CardHead({ icon, title, action }) {
   )
 }
 
-export function SettingsPane({ overview, notify, refresh }) {
+export function SettingsPane({ overview, notify, refresh, active = true }) {
   const { lang, t, pref, setPref } = useI18n()
   const { pref: themePref, setPref: setThemePref } = useTheme()
   const install = useInstallState()
@@ -543,7 +543,7 @@ export function SettingsPane({ overview, notify, refresh }) {
     loadAudit({ silent: true })
     loadRepos({ silent: true })
     loadSessions()
-  })
+  }, { active })
 
   const openLog = async (name) => {
     try {
@@ -772,7 +772,7 @@ export function SettingsPane({ overview, notify, refresh }) {
 
       {/* 3. スニペット（見出しは SnippetsSection 側が描く） */}
       <section id="sec-snippets" className="card settings-card">
-        <SnippetsSection notify={notify} lang={lang} />
+        <SnippetsSection notify={notify} lang={lang} active={active} />
       </section>
 
       {/* 4. パイプライン＆Architect（SPEC V5 §3.2・§3.3 / D25・D26①）
@@ -781,6 +781,7 @@ export function SettingsPane({ overview, notify, refresh }) {
         <CardHead icon="🏗️" title={t('settings.secPipeline')} />
         <PipelinePanel
           notify={notify}
+          active={active}
           board={
             (() => {
               try {

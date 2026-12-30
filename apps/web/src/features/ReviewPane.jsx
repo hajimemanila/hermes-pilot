@@ -362,9 +362,10 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
   }, [applyFeed, active])
 
   useWakeSync(() => {
+    if (!active) return
     load()
-    if (active) loadFeed()
-  })
+    loadFeed()
+  }, { active })
 
   /**
    * 送信後（レビュー回答 Q2-B）: 閉じずに次の判断待ちを開く。

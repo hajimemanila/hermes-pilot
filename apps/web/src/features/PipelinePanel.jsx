@@ -22,7 +22,7 @@ import { HM_EVENTS, emitHmEvent } from '../contracts/events.js'
  * @param {{notify?: Function, board?: string}} props トーストと対象ボード
  * @returns {any} カード本体
  */
-export function PipelinePanel({ notify, board = '' }) {
+export function PipelinePanel({ notify, board = '', active = true }) {
   const { t } = useI18n()
   const [status, setStatus] = useState(null)
   const [statusMissing, setStatusMissing] = useState(false)
@@ -57,7 +57,7 @@ export function PipelinePanel({ notify, board = '' }) {
     load()
   }, [load])
 
-  useWakeSync(() => load())
+  useWakeSync(() => load(), { active })
 
   /** SOUL.md ＋ スキル配置を 1 タップで適用する。 */
   const optimize = useCallback(async () => {
