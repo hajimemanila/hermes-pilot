@@ -4,7 +4,7 @@
  * SPEC-COHERENCE-SWEEP-3 CSW3-6 で `features/TasksPane.jsx` から移動した（挙動は変えない）。
  * SPEC 一覧そのものの取得は `useTasksData.js` が持ち、この hook は `specsInfo` を受け取る。
  */
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import { haptic } from '../../lib/haptic.js'
 import { celebrate } from '../../lib/vibe.js'
@@ -46,7 +46,82 @@ export function useSpecLaunchpad({
   /* Spec Launchpad（SPEC §5.4）: 既定選択は未起票バッチのみ。 */
   const specParts = { active: specsInfo?.active ?? [], archived: specsInfo?.archived ?? [] }
   const activeSpecRun = useMemo(() => activeSpecRunSummary(specParts.active, tasks), [specParts.active, tasks])
-  const specArchivedCount = specParts.archived.length
+  const specArchivedCount = Number.isFinite(Number(specsInfo?.archivedCount))
+    ? Number(specsInfo.archivedCount)
+    : specParts.archived.length
+
+  // 既定の `/api/specs` は軽量化のためアーカイブ SPEC を返さない。トグルや履歴シートを開いたときだけ取得する。
+  const needArchived = Boolean(specShowArchived || (specHistoryOpen && historyShowArchived))
+  const archivedFetchRef = useRef(null)
+  useEffect(() => {
+    if (!board || !needArchived) return
+    if (!specsInfo || specsInfo.archivedLoaded || specArchivedCount <= 0) return
+    const token = `${board}:${specArchivedCount}`
+    if (archivedFetchRef.current === token) return
+    archivedFetchRef.current = token
+    loadSpecs(board, { includeArchived: true }).finally(() => {
+      if (archivedFetchRef.current === token) archivedFetchRef.current = null
+    })
+  }, [board, needArchived, specsInfo, specArchivedCount, loadSpecs])
+
+  // バッチ本文（`batches[].section`）は展開時だけ `GET /api/specs/content` から取得し `(path, mtime)` でキャッシュする。
+  const sectionCacheRef = useRef(new Map())
+  const [sectionState, setSectionState] = useState({})
+  const specCacheKey = useCallback(
+    (spec) => (spec?.path ? `${board ?? ''}:${spec.path}:${Number(spec.mtime ?? 0)}` : ''),
+    [board],
+  )
+  const ensureSpecSections = useCallback(
+    async (spec) => {
+      const key = specCacheKey(spec)
+      if (!key || !spec?.path) return
+      const hasInline =
+        Array.isArray(spec.batches) &&
+        spec.batches.length > 0 &&
+        spec.batches.every((b) => typeof b?.section === 'string')
+      if (hasInline) return
+      const cached = sectionCacheRef.current.get(key)
+      if (cached && (cached.loading || cached.loaded)) return
+      const pending = { loading: true, loaded: false, batchesById: {} }
+      sectionCacheRef.current.set(key, pending)
+      setSectionState((prev) => ({ ...prev, [key]: pending }))
+      try {
+        const qs = new URLSearchParams()
+        if (board) qs.set('board', board)
+        if (specsInfo?.repo) qs.set('repo', specsInfo.repo)
+        qs.set('path', spec.path)
+        const d = await api(`/api/specs/content?${qs.toString()}`)
+        const batchesById = {}
+        for (const b of Array.isArray(d?.batches) ? d.batches : []) {
+          if (b?.id) batchesById[b.id] = String(b.section ?? '')
+        }
+        const entry = { loading: false, loaded: true, batchesById }
+        sectionCacheRef.current.set(key, entry)
+        setSectionState((prev) => ({ ...prev, [key]: entry }))
+      } catch {
+        sectionCacheRef.current.delete(key)
+        setSectionState((prev) => {
+          const next = { ...prev }
+          delete next[key]
+          return next
+        })
+      }
+    },
+    [board, specsInfo?.repo, specCacheKey],
+  )
+  const batchSectionFor = useCallback(
+    (spec, batch) => {
+      if (typeof batch?.section === 'string' && batch.section.length > 0) {
+        return { loading: false, section: batch.section }
+      }
+      const key = specCacheKey(spec)
+      const entry = key ? (sectionState[key] ?? sectionCacheRef.current.get(key)) : null
+      if (entry?.loading) return { loading: true, section: '' }
+      if (entry?.loaded) return { loading: false, section: entry.batchesById?.[batch?.id] ?? '' }
+      return { loading: false, section: batch?.section ?? '' }
+    },
+    [specCacheKey, sectionState],
+  )
   // `Show archived` の状態で並びを切り替える（既定はアクティブのみ・純関数でテスト済み）
   const specList = specPickerList(specParts, specShowArchived)
   const currentSpec = specList.find((s) => s.path === specPath) ?? specList[0] ?? null
@@ -93,7 +168,7 @@ export function useSpecLaunchpad({
 
   /** 全バッチ完了後の履歴シートを開く（Q3=A）。過去 SPEC もすぐ参照できるようアーカイブも開く。 */
   const openSpecHistory = () => {
-    if (!currentSpec && !historySpecList.length) return
+    if (!currentSpec && !historySpecList.length && specArchivedCount <= 0) return
     haptic('tap')
     setHistorySpecPath(currentSpec?.path ?? null)
     setHistoryShowArchived(true)
@@ -131,7 +206,10 @@ export function useSpecLaunchpad({
         body: { board, repo: specsInfo?.repo ?? null, path: target.path },
       })
       notify(r?.noop ? t('tasks.specArchiveNoop') : t('tasks.specArchiveDone'))
-      await Promise.all([loadSpecs(board), loadArchitectJobs()])
+      await Promise.all([
+        loadSpecs(board, { includeArchived: Boolean(specShowArchived || specHistoryOpen) }),
+        loadArchitectJobs(),
+      ])
     } catch (e) {
       notify(e?.message || t('tasks.specArchiveFailed'))
     }
@@ -211,6 +289,6 @@ export function useSpecLaunchpad({
     historySpecPath, setHistorySpecPath, specMd, setSpecMd,
     // 操作
     openSpecSheet, openSpecHistory, pickSpec, archiveCurrentSpec, archiveBannerSpec, openSpecMd,
-    launchBatches,
+    launchBatches, ensureSpecSections, batchSectionFor,
   }
 }

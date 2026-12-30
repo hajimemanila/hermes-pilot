@@ -9,6 +9,7 @@ import { writeJsonAtomic } from './lib/atomic.js'
 import { safeList } from './lib/safe.js'
 import { latestSessionForCwd } from './lib/session-db.js'
 import { LEGACY_REVIEW_TAG } from './review/legacy-tags.js'
+import { readTailText } from './tail.js'
 
 /**
  * パイプライン完走ウォッチャー（SPEC §3.2 / D20 / D21 / D110）。
@@ -585,44 +586,104 @@ export function buildPipelineReport({
  * @param {{board?: string|null, limit?: number}} [opts] 絞り込み
  * @returns {Array<object>} レポート（`at` は epoch ms、camelCase）
  */
+const PIPELINE_REPORTS_INITIAL_TAIL_BYTES = 256 * 1024
+const REPORT_AT_ISO_RE = /"at"\s*:\s*"([^"]+)"/
+
+/**
+ * `pipeline-reports.jsonl` の 1 行を API 応答形へ正規化する。
+ * 壊れた JSON・不正な時刻・別ボードは `null` を返して捨てる。
+ */
+function parsePipelineReportLine(line, board) {
+  if (!line || !line.trim()) return null
+  if (board && !line.includes(board)) return null
+  try {
+    const j = JSON.parse(line)
+    const at = Date.parse(String(j.at ?? ''))
+    if (!Number.isFinite(at)) return null
+    if (board && String(j.board ?? '') !== board) return null
+    return {
+      at,
+      kind: String(j.kind ?? PIPELINE_KIND),
+      status: String(j.status ?? ''),
+      sessionId: String(j.session_id ?? ''),
+      taskId: String(j.task_id ?? ''),
+      label: j.label ?? null,
+      board: j.board ?? null,
+      spec: j.spec ?? null,
+      repoPath: j.repo_path ?? null,
+      text: String(j.text ?? ''),
+      markdown: String(j.markdown ?? ''),
+      textEn: String(j.text_en ?? ''),
+      markdownEn: String(j.markdown_en ?? ''),
+      followUpPrompt: String(j.follow_up_prompt ?? ''),
+      counts: j.counts ?? null,
+      coherence_alert: j.coherence_alert ?? null,
+    }
+  } catch {
+    /* 書きかけ・壊れた行は捨てる（補助情報） */
+    return null
+  }
+}
+
+/**
+ * `pipeline-reports.jsonl` を読む（新しい順・ボードで絞れる）。API 用。
+ *
+ * 肥大化したログを毎回全文読まないよう、末尾 256 KiB から逆向きに走査し、
+ * `limit` 件が集まった後は時刻が新しい逆転行だけを拾う。
+ * 疎なボードで件数が足りないときだけウィンドウを倍増（最大ファイル全文）する。
+ *
+ * @param {string} rootDir レビューディレクトリ（`review/`）
+ * @param {{board?: string|null, limit?: number}} [opts] 絞り込み
+ * @returns {Array<object>} レポート（`at` は epoch ms、camelCase）
+ */
 export function readPipelineReports(rootDir, opts = {}) {
   const file = path.join(String(rootDir ?? ''), 'pipeline-reports.jsonl')
   const limit = Math.min(Math.max(Number(opts.limit) || 20, 1), 100)
   const board = String(opts.board ?? '').trim()
   if (!fs.existsSync(file)) return []
-  const raw = safeList('pipelineWatcher.readReports', () => fs.readFileSync(file, 'utf8'), '')
-  if (!raw) return []
-  const out = []
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue
-    try {
-      const j = JSON.parse(line)
-      const at = Date.parse(String(j.at ?? ''))
-      if (!Number.isFinite(at)) continue
-      if (board && String(j.board ?? '') !== board) continue
-      out.push({
-        at,
-        kind: String(j.kind ?? PIPELINE_KIND),
-        status: String(j.status ?? ''),
-        sessionId: String(j.session_id ?? ''),
-        taskId: String(j.task_id ?? ''),
-        label: j.label ?? null,
-        board: j.board ?? null,
-        spec: j.spec ?? null,
-        repoPath: j.repo_path ?? null,
-        text: String(j.text ?? ''),
-        markdown: String(j.markdown ?? ''),
-        textEn: String(j.text_en ?? ''),
-        markdownEn: String(j.markdown_en ?? ''),
-        followUpPrompt: String(j.follow_up_prompt ?? ''),
-        counts: j.counts ?? null,
-        coherence_alert: j.coherence_alert ?? null,
-      })
-    } catch {
-      /* 書きかけ・壊れた行は捨てる（補助情報） */
+  const fileSize = safeList('pipelineWatcher.readReports.stat', () => fs.statSync(file).size, 0)
+  if (fileSize <= 0) return []
+
+  let windowBytes = PIPELINE_REPORTS_INITIAL_TAIL_BYTES
+  while (true) {
+    const raw = safeList('pipelineWatcher.readReports', () => readTailText(file, windowBytes), '')
+    if (!raw) return []
+    const lines = raw.split('\n')
+    const out = []
+    let minAt = Infinity
+    let minAtIso = ''
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i]
+      if (!line || !line.trim()) continue
+      if (board && !line.includes(board)) continue
+      if (out.length >= limit) {
+        const atMatch = REPORT_AT_ISO_RE.exec(line)
+        if (atMatch) {
+          const iso = atMatch[1]
+          if (minAtIso && iso.length === minAtIso.length && iso.endsWith('Z') && iso <= minAtIso) continue
+          const candAt = Date.parse(iso)
+          if (Number.isFinite(candAt) && candAt <= minAt) continue
+        }
+      }
+      const rec = parsePipelineReportLine(line, board)
+      if (!rec) continue
+      out.push(rec)
+      if (out.length === limit) {
+        out.sort((a, b) => b.at - a.at)
+        minAt = out[limit - 1].at
+        minAtIso = new Date(minAt).toISOString()
+      } else if (out.length > limit) {
+        out.sort((a, b) => b.at - a.at)
+        out.length = limit
+        minAt = out[limit - 1].at
+        minAtIso = new Date(minAt).toISOString()
+      }
     }
+    if (out.length >= limit || windowBytes >= fileSize) {
+      return out.sort((a, b) => b.at - a.at).slice(0, limit)
+    }
+    windowBytes = Math.min(fileSize, windowBytes * 2)
   }
-  return out.sort((a, b) => b.at - a.at).slice(0, limit)
 }
 
 /** 1 行の末尾改行を保証して追記する（JSONL が連結しないように）。 */

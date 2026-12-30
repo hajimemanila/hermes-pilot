@@ -96,6 +96,18 @@ export function createSpecsApi(ctx = {}) {
     return sendError(res, 404, 'UNKNOWN_ENDPOINT', { path: url.pathname })
   }
 
+  function stripBatchSections(spec) {
+    if (!spec || !Array.isArray(spec.batches)) return spec
+    return {
+      ...spec,
+      batches: spec.batches.map((batch) => {
+        if (!batch || !Object.prototype.hasOwnProperty.call(batch, 'section')) return batch
+        const { section: _section, ...rest } = batch
+        return rest
+      }),
+    }
+  }
+
   async function handleSpecs(req, res, url, seg) {
     const [, a, b, c, d, e] = seg
     if (!b && req.method === 'GET') {
@@ -104,19 +116,21 @@ export function createSpecsApi(ctx = {}) {
         boardSlug: url.searchParams.get('board'),
       })
       if (!target) return sendError(res, 404, 'NOT_FOUND', { resource: 'repo' })
-      // 既定はアクティブ SPEC だけ（完了済みで Launchpad が埋まらないようにする。D84）。
-      // `?includeArchived=1` で全件（`specs` にアーカイブも含める）。
+      // 既定はアクティブ SPEC の軽量メタデータだけ（`batches[].section` と `archivedSpecs` を省く）。
+      // `?includeArchived=1` でアーカイブ含め全件、`?includeSections=1` で `batches[].section` を含める。
       const all = attachRunTaskIds(specs.listSpecs(target.path), readRuns(runsPathFor(cfg)))
       const parts = partitionSpecs(all)
       const includeArchived = url.searchParams.get('includeArchived') === '1'
+      const includeSections = url.searchParams.get('includeSections') === '1'
+      const shape = (list) => (includeSections ? list : list.map(stripBatchSections))
       return sendJson(res, 200, {
         ok: true,
         repo: target.repo,
         label: target.label,
         path: target.path,
         board: target.board,
-        specs: includeArchived ? all : parts.active,
-        archivedSpecs: parts.archived,
+        specs: shape(includeArchived ? all : parts.active),
+        archivedSpecs: includeArchived ? shape(parts.archived) : [],
         archivedCount: parts.archived.length,
       })
     }

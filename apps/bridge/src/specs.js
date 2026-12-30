@@ -62,6 +62,18 @@ export {
 /** 走査するディレクトリ（リポジトリ直下・`docs/`・アーカイブ置き場）。 */
 const SPEC_DIRS = ['docs', 'docs/archive', '']
 
+/**
+ * 解析済み SPEC のインメモリキャッシュ（絶対パス → `{ mtimeMs, size, parsed, declared }`）。
+ * 60 秒ポーリングのたびに全 SPEC を同期再解析しないための高速化。
+ */
+const specParseCache = new Map()
+
+/** テスト・明示的無効化用: SPEC 解析キャッシュを空にする（パス指定で 1 件のみ削除可）。 */
+export function clearSpecCache(absPath = null) {
+  if (absPath) specParseCache.delete(path.resolve(String(absPath)))
+  else specParseCache.clear()
+}
+
 /** ファイル名の規則（`SPEC*.md`。大文字小文字は問わない）。 */
 export const SPEC_FILE_RE = /^SPEC.*\.md$/i
 
@@ -208,14 +220,16 @@ export function partitionSpecs(list) {
  * @returns {Array<{path: string, title: string, mtime: number, batches: Array<object>, valid: boolean}>} mtime の新しい順
  */
 export function listSpecs(repoPath, deps = {}) {
-  const readdir = deps.readdir ?? ((dir) => fs.readdirSync(dir))
-  const stat = deps.stat ?? ((file) => fs.statSync(file))
-  const read = deps.read ?? ((file) => fs.readFileSync(file, 'utf8'))
+  const useCache = !deps || (!deps.readdir && !deps.stat && !deps.read)
+  const readdir = deps?.readdir ?? ((dir) => fs.readdirSync(dir))
+  const stat = deps?.stat ?? ((file) => fs.statSync(file))
+  const read = deps?.read ?? ((file) => fs.readFileSync(file, 'utf8'))
   const root = path.resolve(String(repoPath ?? ''))
   if (!root) return []
 
   const out = []
   const seen = new Set()
+  const seenAbs = useCache ? new Set() : null
   for (const dir of SPEC_DIRS) {
     const abs = dir ? path.join(root, dir) : root
     let names = []
@@ -237,26 +251,52 @@ export function listSpecs(repoPath, deps = {}) {
       if (typeof st?.isFile === 'function' && !st.isFile()) continue
       const rel = path.relative(root, file).split(path.sep).join('/')
       if (seen.has(rel)) continue
-      let text = ''
-      try {
-        text = String(read(file))
-      } catch {
-        continue
+      const mtimeMs = Number(st?.mtimeMs ?? st?.mtime ?? 0)
+      const size = Number(st?.size ?? -1)
+      let parsed
+      let declared
+      if (useCache) {
+        const hit = specParseCache.get(file)
+        if (hit && hit.mtimeMs === mtimeMs && hit.size === size) {
+          parsed = hit.parsed
+          declared = hit.declared
+        }
       }
-      const parsed = parseSpec(text)
+      if (!parsed) {
+        let text = ''
+        try {
+          text = String(read(file))
+        } catch {
+          continue
+        }
+        parsed = parseSpec(text)
+        declared = extractSpecStatus(text)
+        if (useCache) {
+          specParseCache.set(file, { mtimeMs, size, parsed, declared })
+        }
+      }
       seen.add(rel)
+      if (seenAbs) seenAbs.add(file)
       // `docs/archive/` 配下は宣言なしでもアーカイブ（置き場を移すだけで完結する規約・D84）。
-      const declared = extractSpecStatus(text)
       const status = rel.startsWith('docs/archive/') ? { archived: true, status: 'archived' } : declared
       out.push({
         path: rel,
         title: parsed.title || name.replace(/\.md$/i, ''),
-        mtime: Number(st?.mtimeMs ?? st?.mtime ?? 0),
+        mtime: mtimeMs,
         archived: status.archived,
         status: status.status,
         batches: parsed.batches,
         valid: parsed.valid,
       })
+    }
+  }
+
+  if (useCache) {
+    const prefix = root.endsWith(path.sep) ? root : root + path.sep
+    for (const key of specParseCache.keys()) {
+      if (key.startsWith(prefix) && !seenAbs.has(key)) {
+        specParseCache.delete(key)
+      }
     }
   }
 
@@ -335,6 +375,7 @@ export function readSpecContent(repoPath, specRelPath) {
     title: parsed.title || path.basename(abs).replace(/\.md$/i, ''),
     mtime: Number(st?.mtimeMs ?? st?.mtime ?? 0),
     batchCount: parsed.batches.length,
+    batches: parsed.batches,
     truncated,
     markdown,
     // 実際に返した本文のバイト数（PWA が「切り詰め」を出せるように）
@@ -401,6 +442,7 @@ export function archiveSpec(repoPath, specRelPath) {
   } catch {
     throw new ApiError('SPEC_ARCHIVE_FAILED', { path: rel }, 500)
   }
+  specParseCache.delete(abs)
 
   return { ok: true, path: rel, noop: false, archived: true, status: 'archived', insertedAt: insertAt }
 }

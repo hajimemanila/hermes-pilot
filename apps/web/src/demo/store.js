@@ -270,6 +270,7 @@ export function demoSpecContent(specPath, now = Date.now()) {
     title: spec.title,
     mtime: spec.mtime,
     batchCount: spec.batches.length,
+    batches: spec.batches.map((b) => ({ ...b })),
     truncated: false,
     markdown: lines.join('\n'),
     // D92: アーカイブ退避ボタンの表示判定（`SpecMarkdownSheet` が読む）
@@ -287,23 +288,39 @@ export function demoSpecContent(specPath, now = Date.now()) {
  * 並びは「本編が先頭」（`specPath` の既定値になるため。本物の `specs.listSpecs` は mtime 順）。
  * 先頭 SPEC だけが `[DEMO-n]` バッチを持つ（起票→進行→レシートのツアーはこの 3 件で回す）。
  */
-export function demoSpects(now = Date.now()) {
-  // Launchpad は既定でアクティブ SPEC だけを出す（`?includeArchived=1` は本番のみ）。
-  // アーカイブ済みは `archivedSpecs` に分けて返し、「Show archived (N)」の材料にする（D84）。
+function stripDemoBatchSections(spec) {
+  if (!spec || !Array.isArray(spec.batches)) return spec
+  return {
+    ...spec,
+    batches: spec.batches.map((batch) => {
+      if (!batch || !Object.prototype.hasOwnProperty.call(batch, 'section')) return batch
+      const { section: _section, ...rest } = batch
+      return rest
+    }),
+  }
+}
+
+export function demoSpects(now = Date.now(), { includeArchived = false, includeSections = false } = {}) {
+  // 本番 `GET /api/specs` と同じ契約: 既定はアクティブ SPEC のみ（`batches[].section` と `archivedSpecs` を省く）。
+  // `?includeArchived=1` でアーカイブを含め、`?includeSections=1` で `batches[].section` を含める。
   // D92: デモで退避した SPEC（`archivedSpecPaths`）も同じ扱いに落とす。
   const all = demoSpecsWithArchive(now)
   const active = all.filter((s) => !s.archived)
   const archived = all.filter((s) => s.archived)
   // `GET /api/specs` の応答契約（D91）: 各要素は `runTaskIds` を持つ（デモはラン記録を持たない）。
-  const withRuns = (list) => list.map((spec) => ({ ...spec, runTaskIds: [] }))
+  const withRuns = (list) =>
+    list.map((spec) => {
+      const shaped = includeSections ? spec : stripDemoBatchSections(spec)
+      return { ...shaped, runTaskIds: [] }
+    })
   return {
     ok: true,
     repo: DEMO_REPO,
     label: 'hermes-pilot (demo)',
     path: DEMO_REPO_PATH,
     board: DEMO_BOARD,
-    specs: withRuns(active),
-    archivedSpecs: withRuns(archived),
+    specs: withRuns(includeArchived ? all : active),
+    archivedSpecs: includeArchived ? withRuns(archived) : [],
     archivedCount: archived.length,
   }
 }

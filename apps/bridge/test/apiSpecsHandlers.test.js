@@ -309,3 +309,78 @@ test('POST /api/coherence/approve と /revoke はチェッカーの承認を切�
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('GET /api/specs は既定で軽量メタデータのみ返し、includeArchived=1 / includeSections=1 で展開する', async () => {
+  const h = makeHarness()
+  // batches[].section を持つ SPEC で上書き
+  const baseList = [
+    {
+      path: 'docs/SPEC-ACTIVE.md',
+      status: 'active',
+      archived: false,
+      batches: [{ id: 'A1', title: 'Active batch', objective: 'obj', section: '## Long markdown section A' }],
+    },
+    {
+      path: 'docs/SPEC-DONE.md',
+      status: 'archived',
+      archived: true,
+      batches: [{ id: 'D1', title: 'Archived batch', objective: 'obj', section: '## Long markdown section D' }],
+    },
+  ]
+  const slimApi = createSpecsApi({
+    cfg: { reviewDir: '/tmp/review', rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: () => {} },
+    specs: { listSpecs: () => baseList },
+    partitionSpecs: (all) => ({
+      active: all.filter((s) => !s.archived),
+      archived: all.filter((s) => s.archived),
+    }),
+    readRuns: () => [],
+    attachRunTaskIds: (s) => s,
+    readSpecContent: (_repoPath, p) => ({
+      ok: true,
+      path: p,
+      bytes: 42,
+      markdown: '# Spec\n',
+      batches: [{ id: 'A1', title: 'Active batch', section: '## Long markdown section A' }],
+    }),
+    runsPathFor: () => '/tmp/runs.json',
+    resolveSpecRepo: () => ({ repo: 'demo', label: 'Demo', path: '/tmp/demo', board: 'mobile' }),
+    sendJson,
+    sendError,
+    sendFailure,
+    langOf,
+  })
+
+  // 1. 既定: アクティブのみ・batches[].section 省略・archivedSpecs は空配列・archivedCount は正確
+  const def = (await invoke(slimApi.handleSpecs, 'GET', '/api/specs?board=mobile')).json()
+  assert.equal(def.specs.length, 1)
+  assert.equal(def.specs[0].path, 'docs/SPEC-ACTIVE.md')
+  assert.equal('section' in def.specs[0].batches[0], false, '既定では batches[].section を省略')
+  assert.deepEqual(def.archivedSpecs, [], '既定では archivedSpecs を空配列にする')
+  assert.equal(def.archivedCount, 1, 'archivedCount は正確な件数を保つ')
+
+  // 2. includeArchived=1: specs に全件、archivedSpecs にアーカイブ分（section はまだ省略）
+  const withArch = (await invoke(slimApi.handleSpecs, 'GET', '/api/specs?board=mobile&includeArchived=1')).json()
+  assert.equal(withArch.specs.length, 2)
+  assert.equal(withArch.archivedSpecs.length, 1)
+  assert.equal(withArch.archivedSpecs[0].path, 'docs/SPEC-DONE.md')
+  assert.equal('section' in withArch.archivedSpecs[0].batches[0], false)
+
+  // 3. includeSections=1: batches[].section を含める
+  const withSec = (await invoke(slimApi.handleSpecs, 'GET', '/api/specs?board=mobile&includeSections=1')).json()
+  assert.equal(withSec.specs[0].batches[0].section, '## Long markdown section A')
+  assert.deepEqual(withSec.archivedSpecs, [])
+
+  // 4. 両方指定: 全件 + section
+  const both = (await invoke(slimApi.handleSpecs, 'GET', '/api/specs?board=mobile&includeArchived=1&includeSections=1')).json()
+  assert.equal(both.specs.length, 2)
+  assert.equal(both.archivedSpecs[0].batches[0].section, '## Long markdown section D')
+
+  // 5. GET /api/specs/content は batches を返す
+  const content = (await invoke(slimApi.handleSpecs, 'GET', '/api/specs/content?board=mobile&path=docs/SPEC-ACTIVE.md')).json()
+  assert.equal(content.ok, true)
+  assert.equal(content.batches[0].section, '## Long markdown section A')
+  assert.ok(h.api)
+})
+

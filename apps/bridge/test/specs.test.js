@@ -24,6 +24,7 @@ import {
   buildTaskBody,
   buildTaskTitle,
   bodyHeadings,
+  clearSpecCache,
   createSpecs,
   extractRecommendedRole,
   extractSpecStatus,
@@ -43,6 +44,7 @@ import {
   runsPathFor,
   sanitizeSpecChat,
   taskStampMs,
+  writeRuns,
 } from '../src/specs.js'
 
 import { SPEC } from './helpers/specFixtures.js'
@@ -493,4 +495,104 @@ test('pruneRuns は 50 件上限で古い完了分から落とす（未報告は
 })
 
 // --- Execution Mode 解析 ＆ 行動契約の注入（SPEC-PILOT-V5 §3.2 / Batch V5-1） -------------
+
+test('listSpecs は (path, mtimeMs, size) でキャッシュし、編集・追加・削除・archiveSpec・deps 注入に正しく追従する', () => {
+  const root = tempDir()
+  const fileA = writeFile(root, 'docs/SPEC-CACHE-A.md', SPEC)
+  clearSpecCache()
+
+  const origReadFileSync = fs.readFileSync
+  let reads = 0
+  fs.readFileSync = function wrappedReadFileSync(p, ...args) {
+    if (String(p) === fileA) reads += 1
+    return origReadFileSync.call(this, p, ...args)
+  }
+  try {
+    const first = listSpecs(root)
+    assert.equal(first.length, 1)
+    assert.equal(reads, 1, '初回はディスクから読む')
+
+    const second = listSpecs(root)
+    assert.equal(second.length, 1)
+    assert.equal(reads, 1, '未変更ファイルの 2 回目はキャッシュヒットして readFileSync をスキップ')
+    assert.equal(second[0].title, first[0].title)
+
+    // 編集でサイズ・mtime が変わると再読込される
+    fs.writeFileSync(fileA, `${SPEC}\n### P3: Third batch\n\n- **Objective**: third\n`, 'utf8')
+    const edited = listSpecs(root)
+    assert.equal(reads, 2, '編集後はキャッシュ無効化されて再読込')
+    assert.deepEqual(edited[0].batches.map((b) => b.id), ['P1', 'P2', 'P3'])
+
+    // 追加・削除を即時反映する
+    const fileB = writeFile(root, 'docs/SPEC-CACHE-B.md', '# SPEC: B\n\n### B1: beta\n\nbody\n')
+    assert.equal(listSpecs(root).length, 2)
+    fs.unlinkSync(fileB)
+    assert.equal(listSpecs(root).length, 1)
+
+    // archiveSpec は書き込み成功後にキャッシュを無効化する
+    const archived = archiveSpec(root, 'docs/SPEC-CACHE-A.md')
+    assert.equal(archived.ok, true)
+    assert.equal(archived.noop, false)
+    const afterArchive = listSpecs(root)
+    assert.equal(afterArchive[0].archived, true, 'archiveSpec 直後にキャッシュが無効化される')
+    assert.equal(afterArchive[0].status, 'archived')
+
+    // カスタム deps を渡したときはキャッシュを使わない
+    let customReads = 0
+    const custom = listSpecs(root, {
+      read: (p) => {
+        customReads += 1
+        return origReadFileSync.call(fs, p, 'utf8')
+      },
+    })
+    assert.equal(custom.length, 1)
+    assert.equal(customReads, 1, 'カスタム deps 注入時はキャッシュをスキップ')
+  } finally {
+    fs.readFileSync = origReadFileSync
+  }
+})
+
+test('readRuns は (mtimeMs, size) でキャッシュし、writeRuns で即時無効化する', () => {
+  const root = tempDir()
+  const runsFile = path.join(root, 'pipeline-runs.json')
+  writeRuns(runsFile, [{ id: 'run_1', specRelPath: 'docs/SPEC-A.md', taskIds: ['t_1'], createdAt: 1 }])
+
+  const origReadFileSync = fs.readFileSync
+  let reads = 0
+  fs.readFileSync = function wrappedReadFileSync(p, ...args) {
+    if (path.resolve(String(p)) === path.resolve(runsFile)) reads += 1
+    return origReadFileSync.call(this, p, ...args)
+  }
+  try {
+    const first = readRuns(runsFile)
+    assert.equal(first.length, 1)
+    assert.equal(reads, 1, '初回はディスクから読む')
+
+    const second = readRuns(runsFile)
+    assert.equal(second.length, 1)
+    assert.equal(reads, 1, '未変更時はキャッシュヒット')
+
+    writeRuns(runsFile, [
+      { id: 'run_1', specRelPath: 'docs/SPEC-A.md', taskIds: ['t_1'], createdAt: 1 },
+      { id: 'run_2', specRelPath: 'docs/SPEC-B.md', taskIds: ['t_2'], createdAt: 2 },
+    ])
+    const afterWrite = readRuns(runsFile)
+    assert.equal(afterWrite.length, 2, 'writeRuns 後は新しい内容を返す')
+    assert.equal(reads, 2, 'writeRuns がキャッシュを無効化する')
+  } finally {
+    fs.readFileSync = origReadFileSync
+  }
+})
+
+test('readSpecContent は parsed batches（id / section を含む）を返す', () => {
+  const root = tempDir()
+  writeFile(root, 'docs/SPEC-CONTENT.md', SPEC)
+  const content = readSpecContent(root, 'docs/SPEC-CONTENT.md')
+  assert.equal(content.ok, true)
+  assert.equal(content.batchCount, 2)
+  assert.ok(Array.isArray(content.batches))
+  assert.deepEqual(content.batches.map((b) => b.id), ['P1', 'P2'])
+  assert.ok(content.batches[0].section.includes('受入条件（Verify）'))
+})
+
 
