@@ -28,6 +28,7 @@ export function parseReviewLine(body) {
   if (!out.sheet && out.image && /\.html?$/i.test(out.image)) out.sheet = out.image
   if (!out.sheet && !out.label) return null
   if (out.sheet && !isSafeRel(out.sheet)) return null
+  if (out.image && !isSafeRel(out.image)) return null
   return out
 }
 

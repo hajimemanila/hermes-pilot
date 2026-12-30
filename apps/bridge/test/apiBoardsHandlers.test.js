@@ -6,7 +6,12 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { createBoardsApi } from '../src/server/api-boards.js'
+import { createReview } from '../src/review.js'
 import { normalizeCapture } from '../src/capture.js'
 import { errorBody } from '../src/api-errors.js'
 import { langOf, sendError, sendFailure, sendJson } from '../src/http/respond.js'
@@ -465,4 +470,64 @@ test('POST /api/boards/:slug/tasks/bulk-archive runs eligible closes with bounde
     by: 'tester',
   })
 })
+
+test('POST /api/review/:id/approve は不正な image= パスや非画像拡張子に HTTP 400 を返し外部ファイルを作らない', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'api-approve-'))
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'api-approve-outside-'))
+  const boardDir = path.join(root, 'kanban', 'boards', 'mobile')
+  const workdir = path.join(root, 'work')
+  fs.mkdirSync(boardDir, { recursive: true })
+  fs.mkdirSync(path.join(workdir, 'shots'), { recursive: true })
+  fs.writeFileSync(path.join(boardDir, 'board.json'), JSON.stringify({ slug: 'mobile', default_workdir: workdir }))
+
+  const db = new DatabaseSync(path.join(boardDir, 'kanban.db'))
+  db.exec(`CREATE TABLE tasks (
+    id TEXT PRIMARY KEY, title TEXT, body TEXT, status TEXT NOT NULL, assignee TEXT,
+    priority INTEGER DEFAULT 0, created_at INTEGER, started_at INTEGER, completed_at INTEGER, result TEXT,
+    last_heartbeat_at INTEGER)`)
+  const insert = db.prepare('INSERT INTO tasks (id,title,body,status,assignee,created_at) VALUES (?,?,?,?,?,?)')
+  const now = Math.floor(Date.now() / 1000)
+  const absCanary = path.join(outsideDir, 'canary-abs.txt')
+  insert.run('t_abs', 'abs', `[review] label=canary-abs image=${absCanary}`, 'blocked', 'mobile', now)
+  insert.run('t_rel', 'rel', '[review] label=canary-rel image=../../../../../outside/canary-rel.png', 'blocked', 'mobile', now)
+  insert.run('t_ext', 'ext', '[review] label=canary-ext image=shots/canary.txt', 'blocked', 'mobile', now)
+  db.close()
+
+  const review = createReview(
+    { kanbanRoot: path.join(root, 'kanban') },
+    { runKanban: async () => ({ code: 0, out: 'ok' }) },
+  )
+  const audits = []
+  const api = createBoardsApi({
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: (e) => audits.push(e) },
+    review,
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async (req) => req._body ?? {},
+    langOf,
+    writeAllowed: () => true,
+    nudgeWatchers: () => {},
+  })
+
+  for (const [id, expectedCode] of [
+    ['t_abs', 'NO_IMAGE'],
+    ['t_rel', 'NO_IMAGE'],
+    ['t_ext', 'INVALID_IMAGE'],
+  ]) {
+    const res = mockRes()
+    await api.handleReview(
+      { method: 'POST', headers: { 'x-client': 'mobile' }, _body: {} },
+      res,
+      new URL(`http://127.0.0.1/api/review/${id}/approve`),
+      ['api', 'review', id, 'approve'],
+    )
+    assert.equal(res.status, 400, `${id} should return 400, got ${res.status}: ${res.body}`)
+    assert.equal(res.json().ok, false)
+    assert.equal(res.json().code, expectedCode)
+  }
+  assert.deepEqual(fs.readdirSync(outsideDir), [], 'outsideDir にファイルが作成されない')
+})
+
 
