@@ -92,7 +92,37 @@ async function startBridge() {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 
-  return { baseUrl, token, auditPath, stop }
+  return { baseUrl, port, token, auditPath, stop }
+}
+
+function sendRawTcp(port, payload) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host: '127.0.0.1', port })
+    let data = ''
+    const timer = setTimeout(() => {
+      socket.destroy()
+      reject(new Error(`raw TCP request timed out; partial response: ${data}`))
+    }, 5000)
+    socket.on('connect', () => {
+      socket.write(payload)
+    })
+    socket.on('data', (chunk) => {
+      data += chunk.toString('utf8')
+    })
+    socket.on('end', () => {
+      clearTimeout(timer)
+      resolve(data)
+    })
+    socket.on('close', () => {
+      clearTimeout(timer)
+      resolve(data)
+    })
+    socket.on('error', (err) => {
+      clearTimeout(timer)
+      if (data) resolve(data)
+      else reject(err)
+    })
+  })
 }
 
 function readAudit(auditPath) {
@@ -255,6 +285,65 @@ test('/auth and POST /api/auth/login share the same loginAllowed() 12-attempt wi
     })
     assert.equal(rApi.status, 429)
     assert.equal(rApi.headers.get('cache-control'), 'no-store')
+  } finally {
+    await srv.stop()
+  }
+})
+
+test('malformed Cookie, Host, and WebSocket upgrade requests return 400/401 without crashing bridge', async () => {
+  const srv = await startBridge()
+  try {
+    // 1. Malformed Cookie percent-encoding -> 401
+    const badCookieRes = await sendRawTcp(
+      srv.port,
+      `GET /api/me HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nCookie: hm_session=%E0%A4%A\r\nConnection: close\r\n\r\n`,
+    )
+    assert.match(badCookieRes, /^HTTP\/1\.1 401 /)
+
+    // 2. Malformed Host header -> 400
+    const badHostRes = await sendRawTcp(
+      srv.port,
+      'GET /healthz HTTP/1.1\r\nHost: bad host\r\nConnection: close\r\n\r\n',
+    )
+    assert.match(badHostRes, /^HTTP\/1\.1 400 /)
+
+    // 3. Missing Host header (HTTP/1.0) still falls back to 127.0.0.1 -> 200
+    const noHostRes = await sendRawTcp(srv.port, 'GET /healthz HTTP/1.0\r\nConnection: close\r\n\r\n')
+    assert.match(noHostRes, /^HTTP\/1\.1 200 /)
+
+    // 4. Malformed Cookie on WebSocket upgrade -> 401
+    const wsBadCookieRes = await sendRawTcp(
+      srv.port,
+      `GET /ws/chat HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nCookie: hm_session=%E0%A4%A\r\n\r\n`,
+    )
+    assert.match(wsBadCookieRes, /^HTTP\/1\.1 401 /)
+
+    // 5. Malformed Host on WebSocket upgrade -> 400
+    const wsBadHostRes = await sendRawTcp(
+      srv.port,
+      'GET /ws/chat HTTP/1.1\r\nHost: bad host\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',
+    )
+    assert.match(wsBadHostRes, /^HTTP\/1\.1 400 /)
+
+    // 6. Valid session cookie still works alongside an unrelated malformed cookie
+    const loginRes = await fetch(`${srv.baseUrl}/auth`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `t=${encodeURIComponent(srv.token)}`,
+      redirect: 'manual',
+    })
+    assert.equal(loginRes.status, 302)
+    const cookiePair = loginRes.headers.get('set-cookie').split(';')[0]
+    const mixedCookieRes = await fetch(`${srv.baseUrl}/api/capabilities`, {
+      headers: { cookie: `unrelated=%E0%A4%A; ${cookiePair}` },
+    })
+    assert.equal(mixedCookieRes.status, 200)
+
+    // 7. Server remains healthy
+    const healthRes = await fetch(`${srv.baseUrl}/healthz`)
+    assert.equal(healthRes.status, 200)
+    const healthBody = await healthRes.json()
+    assert.equal(healthBody.ok, true)
   } finally {
     await srv.stop()
   }
