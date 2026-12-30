@@ -12,6 +12,7 @@ import { rememberReviewRepo } from '../../lib/repoPicker.js'
 import { capturedLabel, repoLabel } from '../../lib/reviewView.js'
 import { t } from '../../i18n/lang.js'
 import { useI18n } from '../../i18n/index.js'
+import { createAnnotationPrefetcher } from '../../lib/annotationPrefetch.js'
 
 /** 端末画像を長辺1600px / JPEG 0.85 に縮小して dataURL にする。 */
 function downscaleFile(file) {
@@ -38,21 +39,15 @@ function downscaleFile(file) {
   })
 }
 
-/** 「＋ 注釈」シートを開く前から候補と対象リポジトリを先読みしておくキャッシュ。 */
-let cachedAnnoLibrary = null
-let cachedAnnoTargets = null
+/** 「＋ 注釈」シートを開く前から候補と対象リポジトリを先読みしておくキャッシュ（60秒 TTL + in-flight 重複排除）。 */
+const annotationPrefetcher = createAnnotationPrefetcher({ apiFn: api })
 
 export function prefetchAnnotationData() {
-  return Promise.allSettled([
-    api('/api/review/library?limit=36').then((r) => {
-      cachedAnnoLibrary = r.items || []
-      return cachedAnnoLibrary
-    }),
-    api('/api/review/targets').then((r) => {
-      cachedAnnoTargets = r.targets || []
-      return cachedAnnoTargets
-    }),
-  ])
+  return annotationPrefetcher.prefetch()
+}
+
+export function invalidateAnnotationCache() {
+  annotationPrefetcher.invalidate()
 }
 
 /**
@@ -78,11 +73,12 @@ function findTarget(list, want) {
 /** 「＋ 注釈」: 端末の画像 / library・直近スクショ から注釈タスクを作る。 */
 export function NewAnnotationSheet({ onCreated, onClose, notify, initialTarget = '' }) {
   const { t } = useI18n()
-  const [items, setItems] = useState(() => cachedAnnoLibrary)
-  const [targets, setTargets] = useState(() => cachedAnnoTargets || [])
+  const [items, setItems] = useState(() => annotationPrefetcher.getSnapshot().library)
+  const [targets, setTargets] = useState(() => annotationPrefetcher.getSnapshot().targets || [])
   const [target, setTarget] = useState(() => {
-    const hit = findTarget(cachedAnnoTargets, initialTarget)
-    return hit?.path || cachedAnnoTargets?.[0]?.path || ''
+    const cachedTargets = annotationPrefetcher.getSnapshot().targets
+    const hit = findTarget(cachedTargets, initialTarget)
+    return hit?.path || cachedTargets?.[0]?.path || ''
   })
   const [repoOnly, setRepoOnly] = useState(Boolean(initialTarget))
   const [busy, setBusy] = useState(false)
@@ -92,30 +88,23 @@ export function NewAnnotationSheet({ onCreated, onClose, notify, initialTarget =
 
   useEffect(() => {
     let alive = true
-    api('/api/review/library?limit=36')
-      .then((r) => {
-        const list = r.items || []
-        cachedAnnoLibrary = list
-        if (alive) setItems(list)
-      })
-      .catch((e) => {
-        if (!alive) return
-        if (!cachedAnnoLibrary) setItems([])
-        setError(e?.message || t('review.listFailed'))
-      })
-    api('/api/review/targets')
-      .then((r) => {
-        const list = r.targets || []
-        cachedAnnoTargets = list
-        if (!alive) return
-        setTargets(list)
-        const hit = findTarget(list, initialTarget)
+    prefetchAnnotationData().then(({ library, targets: nextTargets, libraryError, targetsError }) => {
+      if (!alive) return
+      if (libraryError) {
+        if (!library) setItems([])
+        setError(libraryError?.message || t('review.listFailed'))
+      } else if (library !== null) {
+        setItems(library)
+      }
+      if (targetsError) {
+        if (!nextTargets) setTargets([])
+      } else if (nextTargets !== null) {
+        setTargets(nextTargets)
+        const hit = findTarget(nextTargets, initialTarget)
         // 既定は指定リポジトリまたは先頭候補（サーバ側で先頭に並ぶ）
-        setTarget((prev) => prev || hit?.path || list[0]?.path || '')
-      })
-      .catch(() => {
-        if (alive && !cachedAnnoTargets) setTargets([])
-      })
+        setTarget((prev) => prev || hit?.path || nextTargets[0]?.path || '')
+      }
+    })
     return () => {
       alive = false
     }
@@ -129,6 +118,7 @@ export function NewAnnotationSheet({ onCreated, onClose, notify, initialTarget =
       const chat = readActiveChatId()
       const r = await api('/api/review/annotation/new', { method: 'POST', body: { ...body, chat } })
       if (!r?.ok) throw new Error(r?.message || t('review.createFailed'))
+      invalidateAnnotationCache()
       // 対象が確定したので覚える（次にシートを開いたとき同じリポジトリから始まる）
       const chosen = findTarget(targets, body?.target)
       if (chosen?.id) rememberReviewRepo(globalThis.localStorage, chosen.id)

@@ -31,7 +31,7 @@ import { useWakeSync } from '../lib/useWakeSync.js'
 import { Chip } from './review/Chip.jsx'
 import { IframeForm, SheetLink, StandardForm } from './review/ReviewForms.jsx'
 import { ReadOnlyDetail } from './review/ReviewDetail.jsx'
-import { NewAnnotationSheet, prefetchAnnotationData } from './review/AnnotationCreate.jsx'
+import { NewAnnotationSheet, invalidateAnnotationCache, prefetchAnnotationData } from './review/AnnotationCreate.jsx'
 import { refreshSync, setSyncParams, subscribeSync, tickSync } from '../lib/syncSources.js'
 
 /** WorkerFeed の取得先はトピックが決めるので、トピック → パラメータ名の対応表を 1 つだけ持つ。 */
@@ -216,8 +216,6 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
       } catch {
         /* noop */
       }
-      // 「注釈を作る」シートを開いた瞬間に段階的読み込みにならないよう先読みする
-      prefetchAnnotationData()
       return items
     },
     [t],
@@ -232,16 +230,24 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
   )
 
   const refreshReview = useCallback(async () => {
+    invalidateAnnotationCache()
     await load()
     return lastLoadOkRef.current
   }, [load])
 
-  /* 一覧は表の `reviewWaiting`（15 秒）。マウント中だけ購読する。 */
+  /* 一覧は表の `reviewWaiting`（15 秒）。表示中だけ購読する。 */
   useEffect(() => {
+    if (!active) return undefined
     const off = subscribeSync('reviewWaiting', applyItems)
     tickSync('reviewWaiting')
     return off
-  }, [applyItems])
+  }, [applyItems, active])
+
+  /* 「注釈を作る」シートの先読みは表示中へ遷移したときだけ（TTL 内はキャッシュを再利用）。 */
+  useEffect(() => {
+    if (!active) return
+    prefetchAnnotationData()
+  }, [active])
 
   const groups = useMemo(
     () => groupItems(state.items, showAllDone ? Number.MAX_SAFE_INTEGER : DONE_LIMIT),
