@@ -716,26 +716,109 @@ export function LiveAnnouncer({ polite = '', assertive = '' }) {
 }
 
 /**
- * WAI-ARIA tablist 用のロービング tabindex・キーボード移動フック（WCAG 2.2 SC 2.1.1 / 4.1.2）。
- * ArrowLeft / ArrowRight / Home / End でタブ移動し、一意の tab / tabpanel ID と aria-controls を提供する。
+ * WAI-ARIA 複合ウィジェット（tablist / radiogroup / listbox 等）共通の
+ * ロービング tabindex・要素 ref・矢印キー移動フック（WCAG 2.2 SC 2.1.1 / 4.1.2）。
  * @param {{
  *   items: Array<string|number|{id: string|number}>,
  *   activeId: string|number,
  *   onSelect?: (id: string, index: number, event: KeyboardEvent) => void,
- *   idPrefix?: string,
+ *   orientation?: 'horizontal'|'vertical'|'both',
  *   loop?: boolean,
+ *   onEscape?: (event: KeyboardEvent) => void,
  * }} opts
  */
-export function useRovingTablist({ items = [], activeId, onSelect, idPrefix, loop = true }) {
-  const autoId = useId()
-  const baseId = (idPrefix || `tablist-${autoId}`).replace(/[^a-zA-Z0-9_-]/g, '')
-  const tabRefs = useRef(new Map())
+export function useRovingGroup({
+  items = [],
+  activeId,
+  onSelect,
+  orientation = 'horizontal',
+  loop = true,
+  onEscape,
+} = {}) {
+  const itemRefs = useRef(new Map())
   const itemIds = items.map((item) =>
     typeof item === 'string' || typeof item === 'number' ? String(item) : String(item?.id ?? ''),
   )
   const activeKey = String(activeId ?? '')
   const matchedIndex = itemIds.indexOf(activeKey)
   const activeIndex = matchedIndex >= 0 ? matchedIndex : 0
+
+  const focusItem = useCallback((id) => {
+    const target = itemRefs.current.get(String(id))
+    if (target && typeof target.focus === 'function') target.focus()
+  }, [])
+
+  const focusActive = useCallback(() => {
+    const id = itemIds[activeIndex]
+    if (id !== undefined) focusItem(id)
+  }, [activeIndex, focusItem, itemIds])
+
+  const getItemProps = useCallback(
+    (id, index, extra = {}) => {
+      const key = String(id)
+      const selected = matchedIndex >= 0 ? key === activeKey : index === 0
+      return {
+        tabIndex: selected ? 0 : -1,
+        ref: (node) => {
+          if (node) itemRefs.current.set(key, node)
+          else itemRefs.current.delete(key)
+        },
+        onKeyDown: (e) => {
+          extra.onKeyDown?.(e)
+          if (e.defaultPrevented) return
+          if (e.key === 'Escape' && typeof onEscape === 'function') {
+            e.preventDefault()
+            e.stopPropagation?.()
+            onEscape(e)
+            return
+          }
+          const nextIdx = resolveRovingTabIndex(index, e.key, itemIds.length, { loop, orientation })
+          if (nextIdx === -1 || nextIdx === index) return
+          e.preventDefault()
+          const nextId = itemIds[nextIdx]
+          onSelect?.(nextId, nextIdx, e)
+          const target = itemRefs.current.get(nextId)
+          if (target && typeof target.focus === 'function') target.focus()
+        },
+      }
+    },
+    [activeKey, itemIds, loop, matchedIndex, onEscape, onSelect, orientation],
+  )
+
+  return { activeIndex, itemIds, getItemProps, focusItem, focusActive }
+}
+
+/**
+ * WAI-ARIA tablist 用のロービング tabindex・キーボード移動フック（WCAG 2.2 SC 2.1.1 / 4.1.2）。
+ * `useRovingGroup` をラップし、一意の tab / tabpanel ID と aria-controls を提供する。
+ * @param {{
+ *   items: Array<string|number|{id: string|number}>,
+ *   activeId: string|number,
+ *   onSelect?: (id: string, index: number, event: KeyboardEvent) => void,
+ *   idPrefix?: string,
+ *   loop?: boolean,
+ *   orientation?: 'horizontal'|'vertical'|'both',
+ * }} opts
+ */
+export function useRovingTablist({
+  items = [],
+  activeId,
+  onSelect,
+  idPrefix,
+  loop = true,
+  orientation = 'horizontal',
+}) {
+  const autoId = useId()
+  const baseId = (idPrefix || `tablist-${autoId}`).replace(/[^a-zA-Z0-9_-]/g, '')
+  const { activeIndex, itemIds, getItemProps } = useRovingGroup({
+    items,
+    activeId,
+    onSelect,
+    loop,
+    orientation,
+  })
+  const activeKey = String(activeId ?? '')
+  const matchedIndex = itemIds.indexOf(activeKey)
 
   const getTabId = useCallback((id) => `${baseId}-tab-${String(id)}`, [baseId])
   const getPanelId = useCallback((id) => `${baseId}-panel-${String(id)}`, [baseId])
@@ -749,25 +832,10 @@ export function useRovingTablist({ items = [], activeId, onSelect, idPrefix, loo
         role: 'tab',
         'aria-selected': selected,
         'aria-controls': getPanelId(key),
-        tabIndex: selected ? 0 : -1,
-        ref: (node) => {
-          if (node) tabRefs.current.set(key, node)
-          else tabRefs.current.delete(key)
-        },
-        onKeyDown: (e) => {
-          extra.onKeyDown?.(e)
-          if (e.defaultPrevented) return
-          const nextIdx = resolveRovingTabIndex(index, e.key, itemIds.length, { loop })
-          if (nextIdx === -1 || nextIdx === index) return
-          e.preventDefault()
-          const nextId = itemIds[nextIdx]
-          onSelect?.(nextId, nextIdx, e)
-          const target = tabRefs.current.get(nextId)
-          if (target && typeof target.focus === 'function') target.focus()
-        },
+        ...getItemProps(key, index, extra),
       }
     },
-    [activeKey, getPanelId, getTabId, itemIds, loop, matchedIndex, onSelect],
+    [activeKey, getItemProps, getPanelId, getTabId, matchedIndex],
   )
 
   const getPanelProps = useCallback(

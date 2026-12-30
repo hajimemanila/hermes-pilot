@@ -7,6 +7,7 @@ import { draftSnapshot, hasDraftContent, isDraftDirty } from '../lib/memoDraft.j
 import { memoMenuRows, showsCardButtons, showsListMenu } from '../lib/memoListMenu.js'
 import { checklistPreview, readMemosView, rememberMemosView } from '../lib/memoView.js'
 import { celebrate } from '../lib/vibe.js'
+import { useInlineFocusHandoff } from '../lib/useModalDialog.js'
 import { HM_EVENTS, emitHmEvent } from '../contracts/events.js'
 import { useWakeSync } from '../lib/useWakeSync.js'
 
@@ -29,6 +30,8 @@ function parseTagsInput(raw) {
 export function MemosPane({ notify, onOpenChat, active = true }) {
   const { t } = useI18n()
   const colorLabelId = useId()
+  const unsavedTitleId = useId()
+  const unsavedDescId = useId()
   const [memos, setMemos] = useState([])
   const [reports, setReports] = useState([])
   const [loading, setLoading] = useState(true)
@@ -322,6 +325,11 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
     setConfirming(false)
     setSheetArm((n) => n + 1)
   }
+
+  const { containerRef: unsavedRef } = useInlineFocusHandoff({
+    active: Boolean(editing && confirming),
+    onEscape: keepEditing,
+  })
 
   const deleteEditing = async () => {
     if (!editing?.id || saving) return
@@ -645,9 +653,16 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
         >
           {/* 未保存のときだけ出す 3 択（シートを重ねず本文へインラインで置く） */}
           {confirming ? (
-            <div className="memo-unsaved" role="alertdialog" aria-label={t('notes.unsavedTitle')}>
-              <div className="memo-unsaved-title">{t('notes.unsavedTitle')}</div>
-              <div className="memo-unsaved-sub">{t('notes.unsavedSub')}</div>
+            <div
+              ref={unsavedRef}
+              className="memo-unsaved"
+              role="alertdialog"
+              tabIndex={-1}
+              aria-labelledby={unsavedTitleId}
+              aria-describedby={unsavedDescId}
+            >
+              <div id={unsavedTitleId} className="memo-unsaved-title">{t('notes.unsavedTitle')}</div>
+              <div id={unsavedDescId} className="memo-unsaved-sub">{t('notes.unsavedSub')}</div>
               <div className="memo-unsaved-actions">
                 <button type="button" className="btn primary" disabled={saving} onClick={saveAndClose}>
                   {t('notes.saveAndClose')}

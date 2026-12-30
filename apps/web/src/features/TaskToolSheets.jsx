@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { CheckItem, FormField, InlineError, Sheet, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
+import { CheckItem, FormField, InlineError, Sheet, ToggleChip, ToggleChipGroup, useRovingGroup } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { celebrate } from '../lib/vibe.js'
 import {
@@ -329,6 +329,12 @@ export function RefactorSheet({ board = '', repo = null, initialPreset = '', onC
   const shownSoftCount = archivedSoft.length ? activeSoft.length : (report?.counts?.softSignalCount ?? 0)
   const activeSignalCount = hardList.length + activeSoft.length
   const hasSignals = activeSignalCount + archivedSoft.length > 0
+  const presetGroup = useRovingGroup({
+    items: SWEEP_PRESETS,
+    activeId: preset,
+    orientation: 'both',
+    onSelect: (id) => pick(id),
+  })
 
   return (
     <Sheet title={`🛠 ${t('refactor.title')}`} onClose={() => !busy && onClose?.()}>
@@ -486,7 +492,7 @@ export function RefactorSheet({ board = '', repo = null, initialPreset = '', onC
 
       <div className="list-head">{t('coherence.preset')}</div>
       <div className="coh-presets" role="radiogroup" aria-label={t('coherence.preset')}>
-        {SWEEP_PRESETS.map((id) => {
+        {SWEEP_PRESETS.map((id, idx) => {
           const on = preset === id
           return (
             <button
@@ -495,6 +501,7 @@ export function RefactorSheet({ board = '', repo = null, initialPreset = '', onC
               role="radio"
               aria-checked={on}
               className={`coh-preset${on ? ' on' : ''}`}
+              {...presetGroup.getItemProps(id, idx)}
               onClick={() => pick(id)}
             >
               <span className="coh-preset-head">

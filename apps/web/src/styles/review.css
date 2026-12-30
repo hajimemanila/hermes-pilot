@@ -57,15 +57,30 @@
 .ak-q-no { flex-shrink: 0; font-size: var(--fs-xs); font-weight: 700; color: var(--accent); border: 1px solid rgba(45,212,191,.4); border-radius: 6px; padding: 1px 6px; }
 .ak-q-text { min-width: 0; overflow-wrap: anywhere; font-size: 0.84375rem; color: var(--text); line-height: 1.5; }
 .ak-opts { display: flex; flex-direction: column; gap: 6px; }
+.ak-opt-card {
+  display: flex; flex-direction: column; min-width: 0;
+  background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: 10px;
+}
+.ak-opt-card.on {
+  border-color: var(--accent);
+  background: rgba(45, 212, 191, .16);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .ak-opt {
-  display: flex; flex-direction: column; gap: 3px; text-align: left; min-width: 0;
+  display: flex; flex-direction: column; gap: 3px; text-align: left; min-width: 0; width: 100%;
   background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: 10px;
   padding: 9px 11px; color: var(--text); cursor: pointer;
+}
+.ak-opt-card > .ak-opt {
+  background: transparent; border: 0; border-radius: 9px;
 }
 .ak-opt.on {
   border-color: var(--accent);
   background: rgba(45, 212, 191, .16);
   box-shadow: inset 3px 0 0 var(--accent);
+}
+.ak-opt-card > .ak-opt.on {
+  background: transparent; box-shadow: none;
 }
 .ak-opt-check {
   flex-shrink: 0; margin-left: auto; width: 18px; height: 18px; border-radius: 50%;
@@ -82,7 +97,8 @@
 }
 /* 挿絵はタップで拡大（72px 固定では案の違いが判断できない） */
 .ak-thumb-btn {
-  position: relative; display: inline-block; max-width: 46%; margin: 6px 0 0 8px;
+  position: relative; display: inline-block; align-self: flex-start; max-width: 46%;
+  margin: 0 11px 9px 19px; padding: 0; border: 0; background: transparent;
   cursor: zoom-in; border-radius: 6px;
 }
 .ak-thumb-btn::after {
