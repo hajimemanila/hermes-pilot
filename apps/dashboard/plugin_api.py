@@ -124,6 +124,20 @@ def put_config(payload: Optional[dict] = Body(default=None)) -> Any:
             },
             status_code=400,
         )
+    new_port = result["value"].get("servicePort")
+    if isinstance(payload, dict) and "servicePort" in payload and new_port != current.get("servicePort"):
+        token = logic.read_token(paths)
+        base = f"http://{logic.BRIDGE_HOST}:{int(new_port)}"
+        if logic.probe_bridge_identity(base, token, use_cache=False) == "unverified":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "code": "INVALID_CONFIG",
+                    "errors": {"servicePort": "not_bridge"},
+                    "messages": {"servicePort": f"Port {new_port} is in use by a non-bridge service"},
+                },
+                status_code=400,
+            )
     try:
         logic.write_config_atomic(paths["configPath"], result["value"])
     except OSError as exc:
