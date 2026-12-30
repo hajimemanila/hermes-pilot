@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { api } from '../api.js'
-import { FormField, Icon, Loader, RefreshButton, Sheet } from '../components/Ui.jsx'
+import { CheckItem, FormField, Icon, Loader, RefreshButton, Sheet, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { haptic } from '../lib/haptic.js'
 import { draftSnapshot, hasDraftContent, isDraftDirty } from '../lib/memoDraft.js'
@@ -28,6 +28,7 @@ function parseTagsInput(raw) {
 
 export function MemosPane({ notify, onOpenChat, active = true }) {
   const { t } = useI18n()
+  const colorLabelId = useId()
   const [memos, setMemos] = useState([])
   const [reports, setReports] = useState([])
   const [loading, setLoading] = useState(true)
@@ -457,27 +458,26 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
       </div>
 
       {/* タグ・種別フィルタ */}
-      <div className="chips memos-filter-chips">
-        <button type="button" className={`chip${filter === 'all' ? ' on' : ''}`} onClick={() => setFilter('all')}>
+      <ToggleChipGroup className="chips memos-filter-chips" label={t('notes.filterGroupAria')}>
+        <ToggleChip pressed={filter === 'all'} onClick={() => setFilter('all')}>
           {t('notes.filterAll')}
-        </button>
-        <button type="button" className={`chip${filter === 'pinned' ? ' on' : ''}`} onClick={() => setFilter('pinned')}>
+        </ToggleChip>
+        <ToggleChip pressed={filter === 'pinned'} onClick={() => setFilter('pinned')}>
           {t('notes.filterPinned')}
-        </button>
-        <button type="button" className={`chip${filter === 'report' ? ' on' : ''}`} onClick={() => setFilter('report')}>
+        </ToggleChip>
+        <ToggleChip pressed={filter === 'report'} onClick={() => setFilter('report')}>
           {t('notes.filterReports')}
-        </button>
+        </ToggleChip>
         {allTags.map((tg) => (
-          <button
+          <ToggleChip
             key={tg}
-            type="button"
-            className={`chip${filter === `tag:${tg}` ? ' on' : ''}`}
+            pressed={filter === `tag:${tg}`}
             onClick={() => setFilter(filter === `tag:${tg}` ? 'all' : `tag:${tg}`)}
           >
             #{tg}
-          </button>
+          </ToggleChip>
         ))}
-      </div>
+      </ToggleChipGroup>
 
       {/* 定期・完了レポート受信箱（未保存分） */}
       {unreadReports.length ? (
@@ -543,20 +543,13 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
                       // 二列カード（高さ 220px 固定）では行は表示専用にする。1 行 17px の
                       // 付け外しは誤タップで別の項目を反転させるため、44px を確保できない
                       // ここではボタンにしない（付け外しはカード全体タップ→編集シート）。
-                      <span key={c.id} className={`memo-check-row${c.done ? ' done' : ''}`}>
-                        <span aria-hidden="true">{c.done ? '☑' : '☐'}</span>
-                        <span>{c.text}</span>
-                      </span>
+                      <CheckItem key={c.id} checked={c.done} readOnly>
+                        {c.text}
+                      </CheckItem>
                     ) : (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`memo-check-row${c.done ? ' done' : ''}`}
-                        onClick={(e) => toggleChecklistItem(m, c.id, e)}
-                      >
-                        <span aria-hidden="true">{c.done ? '☑' : '☐'}</span>
-                        <span>{c.text}</span>
-                      </button>
+                      <CheckItem key={c.id} checked={c.done} onClick={(e) => toggleChecklistItem(m, c.id, e)}>
+                        {c.text}
+                      </CheckItem>
                     ),
                   )}
                   {/* 二列は高さ 220px に収めるため残りを「+N」に畳む（タップはカード全体＝編集シート） */}
@@ -754,19 +747,18 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
               />
             </label>
             <div className="memo-color-row">
-              <span>{t('notes.colorLabel')}</span>
-              <div className="chips" style={{ padding: 0 }}>
+              <span id={colorLabelId}>{t('notes.colorLabel')}</span>
+              <ToggleChipGroup labelledBy={colorLabelId} style={{ padding: 0 }}>
                 {COLORS.map((c) => (
-                  <button
+                  <ToggleChip
                     key={c}
-                    type="button"
-                    className={`chip${editing.color === c ? ' on' : ''}`}
+                    pressed={editing.color === c}
                     onClick={() => setEditing((cur) => ({ ...cur, color: c }))}
                   >
                     {c}
-                  </button>
+                  </ToggleChip>
                 ))}
-              </div>
+              </ToggleChipGroup>
             </div>
             <div className="memo-editor-actions">
               <button

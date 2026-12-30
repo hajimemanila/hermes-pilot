@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { InlineError, Sheet } from '../../components/Ui.jsx'
+import { InlineError, Sheet, ToggleChip, ToggleChipGroup } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { readActiveChatId } from '../../lib/chatReports.js'
 import { rememberReviewRepo } from '../../lib/repoPicker.js'
@@ -216,28 +216,26 @@ export function NewAnnotationSheet({ onCreated, onClose, notify, initialTarget =
         ) : null}
         <div className="list-head" style={{ marginTop: 4 }}>{t('review.sourceLibrary')}</div>
         {selectedTarget && items?.length ? (
-          <div className="chips" style={{ padding: 0 }}>
-            <button
-              type="button"
-              className={`chip${repoOnly ? ' on' : ''}`}
+          <ToggleChipGroup label={t('review.scopeGroupAria')} style={{ padding: 0 }}>
+            <ToggleChip
+              pressed={repoOnly}
               onClick={() => {
                 haptic('tap')
                 setRepoOnly(true)
               }}
             >
               {t('review.onlyRepo', { id: selectedTarget.id })}
-            </button>
-            <button
-              type="button"
-              className={`chip${!repoOnly ? ' on' : ''}`}
+            </ToggleChip>
+            <ToggleChip
+              pressed={!repoOnly}
               onClick={() => {
                 haptic('tap')
                 setRepoOnly(false)
               }}
             >
               {t('review.all')}
-            </button>
-          </div>
+            </ToggleChip>
+          </ToggleChipGroup>
         ) : null}
         <InlineError message={error} />
         <div className="ak-new-sub">{t('review.librarySub', { n: shownItems ? shownItems.length : '…' })}</div>

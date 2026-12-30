@@ -589,6 +589,91 @@ export const DescribedButton = React.forwardRef(function DescribedButton(
 })
 
 /**
+ * 選択状態を `aria-pressed` と `.on` クラスで一貫して公開する共通トグルチップボタン
+ * （WCAG 2.2 SC 4.1.2 Name, Role, Value / G108 / F15）。
+ * @param {{
+ *   pressed?: boolean,
+ *   className?: string,
+ *   type?: 'button'|'submit'|'reset',
+ *   children?: React.ReactNode,
+ * } & React.ButtonHTMLAttributes<HTMLButtonElement>} props
+ */
+export const ToggleChip = React.forwardRef(function ToggleChip(
+  { pressed = false, className = 'chip', type = 'button', children, ...rest },
+  ref,
+) {
+  const isPressed = Boolean(pressed)
+  const cls = [className, isPressed ? 'on' : ''].filter(Boolean).join(' ')
+  return (
+    <button ref={ref} type={type} className={cls} aria-pressed={isPressed} {...rest}>
+      {children}
+    </button>
+  )
+})
+
+/**
+ * 関連するトグルチップ群を `role="group"` とアクセシブルネーム（`aria-label` または
+ * `aria-labelledby`）でまとめる共通コンテナ（WCAG 2.2 SC 1.3.1 / ARIA17）。
+ * @param {{
+ *   label?: string,
+ *   labelledBy?: string,
+ *   className?: string,
+ *   children?: React.ReactNode,
+ * } & React.HTMLAttributes<HTMLDivElement>} props
+ */
+export function ToggleChipGroup({ label, labelledBy, className = 'chips', children, ...rest }) {
+  return (
+    <div
+      role="group"
+      aria-label={labelledBy ? undefined : label}
+      aria-labelledby={labelledBy || undefined}
+      className={className || undefined}
+      {...rest}
+    >
+      {children}
+    </div>
+  )
+}
+
+/**
+ * チェックリスト行（`.memo-check-row`）の共通プリミティブ
+ * （WCAG 2.2 SC 4.1.2 / SC 1.3.1 / G108 / G117）。
+ * - 通常モード: `<button type="button" role="checkbox" aria-checked={...}>`
+ * - `readOnly` モード: 2 列カードプレビュー等の表示専用 `<span>` に
+ *   ローカライズ済み `.sr-only` 完了状態を添える。
+ * @param {{
+ *   checked?: boolean,
+ *   readOnly?: boolean,
+ *   className?: string,
+ *   children?: React.ReactNode,
+ * } & React.HTMLAttributes<HTMLElement>} props
+ */
+export function CheckItem({ checked = false, readOnly = false, className = '', children, ...rest }) {
+  const { t } = useI18n()
+  const isChecked = Boolean(checked)
+  const cls = ['memo-check-row', isChecked ? 'done' : '', className].filter(Boolean).join(' ')
+
+  if (readOnly) {
+    return (
+      <span className={cls} {...rest}>
+        <span aria-hidden="true">{isChecked ? '☑' : '☐'}</span>
+        <span>
+          {children}{' '}
+          <span className="sr-only">{isChecked ? t('common.checkDone') : t('common.checkTodo')}</span>
+        </span>
+      </span>
+    )
+  }
+
+  return (
+    <button type="button" role="checkbox" aria-checked={isChecked} className={cls} {...rest}>
+      <span aria-hidden="true">{isChecked ? '☑' : '☐'}</span>
+      <span>{children}</span>
+    </button>
+  )
+}
+
+/**
  * キーボード利用者がヘッダーや計器盤を 1 回の Tab + Enter で飛び越えて
  * メイン領域へ移動するためのスキップリンク（WCAG 2.2 SC 2.4.1 / G1）。
  * @param {{href?: string, label?: string, className?: string}} props

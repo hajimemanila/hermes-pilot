@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { FormField, InlineError, Sheet } from '../components/Ui.jsx'
+import { CheckItem, FormField, InlineError, Sheet, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { celebrate } from '../lib/vibe.js'
 import {
@@ -28,6 +28,7 @@ import { HM_STORAGE } from '../contracts/storage.js'
 
 export function BrainstormSheet({ initialSeed = '', board = '', repo = null, onClose, notify }) {
   const { t } = useI18n()
+  const anglesLabelId = useId()
   const [seed, setSeed] = useState(initialSeed)
   const [angles, setAngles] = useState(['feature', 'ux'])
   const [items, setItems] = useState(() =>
@@ -95,36 +96,33 @@ export function BrainstormSheet({ initialSeed = '', board = '', repo = null, onC
           onChange={(e) => setSeed(e.target.value)}
         />
       </FormField>
-      <div className="list-head" style={{ marginTop: 10 }}>
+      <div id={anglesLabelId} className="list-head" style={{ marginTop: 10 }}>
         {t('brainstorm.angles')}
       </div>
-      <div className="chips" style={{ padding: 0, flexWrap: 'wrap' }}>
+      <ToggleChipGroup labelledBy={anglesLabelId} style={{ padding: 0, flexWrap: 'wrap' }}>
         {BRAINSTORM_ANGLES.map((a) => (
-          <button
+          <ToggleChip
             key={a.id}
-            type="button"
-            className={`chip${angles.includes(a.id) ? ' on' : ''}`}
+            pressed={angles.includes(a.id)}
             onClick={() => toggleAngle(a.id)}
           >
             {t(a.key)}
-          </button>
+          </ToggleChip>
         ))}
-      </div>
+      </ToggleChipGroup>
       <button type="button" className="btn" style={{ width: '100%', marginTop: 10 }} disabled={!seed.trim()} onClick={expand}>
         {t('brainstorm.generate')}
       </button>
       {items.length ? (
         <div className="memo-checklist" style={{ marginTop: 10 }}>
           {items.map((c) => (
-            <button
+            <CheckItem
               key={c.id}
-              type="button"
-              className={`memo-check-row${c.done ? ' done' : ''}`}
+              checked={c.done}
               onClick={() => setItems((cur) => cur.map((x) => (x.id === c.id ? { ...x, done: !x.done } : x)))}
             >
-              <span aria-hidden="true">{c.done ? '☑' : '☐'}</span>
-              <span>{c.text}</span>
-            </button>
+              {c.text}
+            </CheckItem>
           ))}
         </div>
       ) : null}

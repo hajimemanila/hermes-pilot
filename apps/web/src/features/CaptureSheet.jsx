@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { DescribedButton, FormField, Sheet, Spinner } from '../components/Ui.jsx'
+import { DescribedButton, FormField, Sheet, Spinner, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { useI18n } from '../i18n/index.js'
 import { localizeError } from '../i18n/lang.js'
@@ -154,22 +154,22 @@ export function CaptureSheet({ board, boards, defaultBoard, onClose, onCreated, 
               style={{ resize: 'vertical', fontFamily: 'inherit' }}
             />
           </FormField>
-          <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+          <ToggleChipGroup label={t('capture.priorityGroupAria')} style={{ padding: 0, marginTop: 10 }}>
             {[
               { v: 0, key: 'capture.priorityNone' },
               { v: 1, key: 'capture.priorityLow' },
               { v: 5, key: 'capture.priorityMid' },
               { v: 8, key: 'capture.priorityHigh' },
             ].map((p) => (
-              <button
+              <ToggleChip
                 key={p.v}
-                className={`chip${priority === p.v ? ' on' : ''}`}
+                pressed={priority === p.v}
                 onClick={() => setPriority(p.v)}
               >
                 {t(p.key)}
-              </button>
+              </ToggleChip>
             ))}
-          </div>
+          </ToggleChipGroup>
           <FormField label={t('capture.assigneeLabel')} style={{ marginTop: 10 }}>
             <input
               className="inp"
