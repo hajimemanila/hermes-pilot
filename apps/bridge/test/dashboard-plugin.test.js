@@ -784,3 +784,115 @@ print(json.dumps({
   assert.equal(out.profCall.length, 1)
   assert.equal(out.profCall[0][1], 'POST')
 })
+
+test('pilot_dashboard.py: build_pipeline skips /api/architect/config and runs the two bridge calls concurrently', () => {
+  const script = `
+import importlib.util, json, sys, tempfile, threading, time
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("pd_par", ${JSON.stringify(path.join(DASH, 'pilot_dashboard.py'))})
+m = importlib.util.module_from_spec(spec); sys.modules["pd_par"] = m; spec.loader.exec_module(m)
+
+tmp = Path(tempfile.mkdtemp())
+(tmp / "token").write_text("0123456789abcdef" * 4)
+(tmp / "config.json").write_text(json.dumps({"lang": "en", "scanDirs": ["~/Projects"], "servicePort": 4097}))
+paths = {"home": tmp, "hermesHome": tmp / ".hermes", "dataDir": tmp, "configPath": tmp / "config.json", "tokenPath": tmp / "token"}
+
+lock = threading.Lock()
+calls = []
+def online_fake(base, path, tok, *, method="GET", body=None, timeout=4.0):
+    time.sleep(0.15)
+    with lock:
+        calls.append((method, path))
+    if path == "/api/pipeline/status":
+        return {"ok": True, "soul": {"applied": True}, "hermes": {"present": ["quick-review"], "missing": []}}
+    if path.startswith("/api/architect/jobs"):
+        return {"ok": True, "jobs": [{"id": "j1", "status": "spec_ready", "runner": "hermes", "autoStart": False, "spec": "s.md", "createdAt": 1}],
+                "pending": [], "specReady": []}
+    raise AssertionError(f"unexpected path: {path}")
+
+t0 = time.perf_counter()
+online = m.build_pipeline(paths, request=online_fake)
+online_elapsed = time.perf_counter() - t0
+
+offline_calls = []
+def offline_fake(base, path, tok, *, method="GET", body=None, timeout=4.0):
+    time.sleep(0.15)
+    with lock:
+        offline_calls.append((method, path))
+    if path == "/api/pipeline/status":
+        raise m.BridgeUnavailable("status offline")
+    raise m.BridgeUnavailable("jobs offline")
+
+t0 = time.perf_counter()
+offline = m.build_pipeline(paths, request=offline_fake)
+offline_elapsed = time.perf_counter() - t0
+
+def status_only_fail(base, path, tok, *, method="GET", body=None, timeout=4.0):
+    if path == "/api/pipeline/status":
+        raise m.BridgeUnavailable("status timeout")
+    if path.startswith("/api/architect/jobs"):
+        return {"ok": True, "jobs": [{"id": "j2", "status": "running", "runner": "hermes", "autoStart": True, "spec": "b.md", "createdAt": 2}],
+                "pending": [{"path": "b.md", "title": "B", "pendingCount": 1}], "specReady": []}
+    raise AssertionError(f"unexpected path: {path}")
+
+partial_status_fail = m.build_pipeline(paths, request=status_only_fail)
+
+def jobs_only_fail(base, path, tok, *, method="GET", body=None, timeout=4.0):
+    if path == "/api/pipeline/status":
+        return {"ok": True, "soul": {"applied": True}, "hermes": {"present": ["annotation"], "missing": []}}
+    if path.startswith("/api/architect/jobs"):
+        raise m.BridgeUnavailable("jobs timeout")
+    raise AssertionError(f"unexpected path: {path}")
+
+partial_jobs_fail = m.build_pipeline(paths, request=jobs_only_fail)
+
+print(json.dumps({
+    "onlineCalls": sorted(calls),
+    "onlineElapsed": online_elapsed,
+    "onlineSource": online["source"],
+    "onlineNotice": online.get("notice"),
+    "onlineJobCount": online.get("jobCount"),
+    "offlineCalls": sorted(offline_calls),
+    "offlineElapsed": offline_elapsed,
+    "offlineSource": offline["source"],
+    "offlineNotice": offline.get("notice"),
+    "partialStatusFail": {
+        "source": partial_status_fail["source"],
+        "notice": partial_status_fail.get("notice"),
+        "pipeline": partial_status_fail["pipeline"],
+        "jobCount": partial_status_fail.get("jobCount"),
+        "jobsLen": len(partial_status_fail["jobs"]),
+        "pendingLen": len(partial_status_fail["pending"]),
+    },
+    "partialJobsFail": {
+        "source": partial_jobs_fail["source"],
+        "notice": partial_jobs_fail.get("notice"),
+        "soulApplied": (partial_jobs_fail.get("pipeline") or {}).get("soul", {}).get("applied"),
+        "jobsLen": len(partial_jobs_fail["jobs"]),
+    },
+}))`
+  const out = runPython(script)
+  assert.deepEqual(out.onlineCalls, [['GET', '/api/architect/jobs'], ['GET', '/api/pipeline/status']])
+  assert.ok(out.onlineElapsed < 0.25, `expected concurrent online fetch < 0.25s, got ${out.onlineElapsed}s`)
+  assert.equal(out.onlineSource, 'bridge')
+  assert.equal(out.onlineNotice, null)
+  assert.equal(out.onlineJobCount, 1)
+
+  assert.deepEqual(out.offlineCalls, [['GET', '/api/architect/jobs'], ['GET', '/api/pipeline/status']])
+  assert.ok(out.offlineElapsed < 0.25, `expected concurrent offline fallback < 0.25s, got ${out.offlineElapsed}s`)
+  assert.equal(out.offlineSource, 'offline')
+  assert.equal(out.offlineNotice, 'status offline')
+
+  assert.equal(out.partialStatusFail.source, 'bridge')
+  assert.equal(out.partialStatusFail.notice, 'status timeout')
+  assert.equal(out.partialStatusFail.pipeline, null)
+  assert.equal(out.partialStatusFail.jobCount, 1)
+  assert.equal(out.partialStatusFail.jobsLen, 1)
+  assert.equal(out.partialStatusFail.pendingLen, 1)
+
+  assert.equal(out.partialJobsFail.source, 'bridge')
+  assert.equal(out.partialJobsFail.notice, 'jobs timeout')
+  assert.equal(out.partialJobsFail.soulApplied, true)
+  assert.equal(out.partialJobsFail.jobsLen, 0)
+})
