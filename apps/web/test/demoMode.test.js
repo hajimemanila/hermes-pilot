@@ -520,3 +520,31 @@ test('タスク詳細と差分: 履歴の詳細カードと差分アコーディ
   assert.equal(unknown.ok, false)
   assert.equal(unknown.code, 'TASK_NOT_FOUND')
 })
+
+test('デモモードの /api/specs は軽量既定・includeArchived=1・includeSections=1・content.batches を本番と揃える', async () => {
+  resetDemoState()
+  const slim = await demoFetch('/api/specs?board=mobile')
+  assert.equal(slim.ok, true)
+  assert.deepEqual(slim.archivedSpecs, [], '既定では archivedSpecs は空配列')
+  assert.ok(slim.archivedCount >= 1, 'archivedCount は正確な件数を返す')
+  for (const s of slim.specs) {
+    assert.equal(Boolean(s.archived), false)
+    for (const b of s.batches) {
+      assert.equal('section' in b, false, '既定では batches[].section を省略する')
+    }
+  }
+
+  const withArch = await demoFetch('/api/specs?board=mobile&includeArchived=1')
+  assert.equal(withArch.archivedSpecs.length, slim.archivedCount)
+  assert.equal(withArch.specs.length, slim.specs.length + withArch.archivedSpecs.length)
+  assert.equal('section' in withArch.archivedSpecs[0].batches[0], false)
+
+  const withSec = await demoFetch('/api/specs?board=mobile&includeSections=1')
+  assert.ok(typeof withSec.specs[0].batches[0].section === 'string' && withSec.specs[0].batches[0].section.length > 0)
+
+  const content = await demoFetch(`/api/specs/content?board=mobile&path=${encodeURIComponent(DEMO_SPEC_PATH)}`)
+  assert.equal(content.ok, true)
+  assert.ok(Array.isArray(content.batches) && content.batches.length === 3)
+  assert.ok(typeof content.batches[0].section === 'string' && content.batches[0].section.length > 0)
+})
+

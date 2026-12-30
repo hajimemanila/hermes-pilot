@@ -74,7 +74,7 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
     specHistoryOpen, setSpecHistoryOpen, historyShowArchived, setHistoryShowArchived,
     setHistorySpecPath, specMd, setSpecMd,
     openSpecSheet, openSpecHistory, pickSpec, archiveCurrentSpec, archiveBannerSpec, openSpecMd,
-    launchBatches,
+    launchBatches, ensureSpecSections, batchSectionFor,
   } = launchpad
 
   const [detailTarget, setDetailTarget] = useState(null)
@@ -426,14 +426,20 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
                     aria-expanded={open}
                     onClick={() => {
                       haptic('tap')
+                      if (!open) ensureSpecSections(currentSpec)
                       setSpecBatchOpen((cur) => (cur.includes(b.id) ? cur.filter((x) => x !== b.id) : [...cur, b.id]))
                     }}
                   >
                     {t('tasks.specDetailToggle')} {open ? '▴' : '▾'}
                   </button>
-                  {open ? (
-                    <div className="spec-batch-detail">{renderMarkdown(b.section || b.title || '')}</div>
-                  ) : null}
+                  {open ? (() => {
+                    const sec = batchSectionFor(currentSpec, b)
+                    return (
+                      <div className="spec-batch-detail">
+                        {sec.loading ? <Loader label={t('common.loading')} /> : renderMarkdown(sec.section || b.title || '')}
+                      </div>
+                    )
+                  })() : null}
                 </div>
               )
             })}
@@ -561,9 +567,21 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
                         {`🔍 ${t('tasks.specOpenTask')}`}
                       </button>
                     ) : null}
-                    <details className="history-sub-details">
+                    <details
+                      className="history-sub-details"
+                      onToggle={(e) => {
+                        if (e.currentTarget.open) ensureSpecSections(historySpec)
+                      }}
+                    >
                       <summary>{t('tasks.specSection')}</summary>
-                      <div className="history-section">{renderMarkdown(b.section || b.title || '')}</div>
+                      <div className="history-section">
+                        {(() => {
+                          const sec = batchSectionFor(historySpec, b)
+                          return sec.loading
+                            ? <Loader label={t('common.loading')} />
+                            : renderMarkdown(sec.section || b.title || '')
+                        })()}
+                      </div>
                     </details>
                   </div>
                 </details>

@@ -705,7 +705,11 @@ test('D92: SPEC 退避は冪等で、アクティブ一覧からアーカイブ�
 
   const after = await demoFetch('/api/specs?board=mobile')
   assert.equal(after.specs.some((s) => s.path === target), false, 'アクティブから消える')
-  assert.ok(after.archivedSpecs.some((s) => s.path === target), 'アーカイブ側へ移る')
+  assert.deepEqual(after.archivedSpecs, [], '既定応答は archivedSpecs を省略する')
+  assert.equal(after.archivedCount, before.archivedCount + 1, 'archivedCount は即時反映される')
+
+  const afterWithArchived = await demoFetch('/api/specs?board=mobile&includeArchived=1')
+  assert.ok(afterWithArchived.archivedSpecs.some((s) => s.path === target), 'includeArchived=1 でアーカイブ側へ移る')
 
   const content = await demoFetch(`/api/specs/content?path=${encodeURIComponent(target)}`)
   assert.equal(content.archived, true, 'MD プレビューが退避済みと分かる')

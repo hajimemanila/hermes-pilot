@@ -231,7 +231,10 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
     case 'inbox':
       return { items: [] }
     case 'specs':
-      return demoSpects(state.now)
+      return demoSpects(state.now, {
+        includeArchived: route.params.get('includeArchived') === '1',
+        includeSections: route.params.get('includeSections') === '1',
+      })
     // SPEC-COHERENCE §3.4 / D82: スイープシートのライブ診断（バッジ・推奨プリセットの材料）
     case 'coherence.report':
       return demoCoherenceReport()

@@ -337,35 +337,58 @@ export function useTasksData({
   }, [applyUsage, applyLive, applyInbox])
   /* Spec Launchpad 用 SPEC 検出（SPEC §5.4 / D31: ボード変更・refreshAll・一括起票・architectJobs で呼ぶ）。 */
   /** SPEC 一覧の応答を反映する（取得は表の `specs`）。 */
-  const applySpecs = useCallback((slug, d) => {
+  const applySpecs = useCallback((slug, d, { includeArchived = false } = {}) => {
     if (!slug || slug !== boardRef.current) return
     specsBoardRef.current = slug
     const keep = (s) => (s.batches ?? []).length > 0
     const raw = (Array.isArray(d?.specs) ? d.specs : []).filter(keep)
-    const split = Array.isArray(d?.archivedSpecs)
-      ? { active: raw, archived: d.archivedSpecs.filter(keep) }
-      : splitSpecsByArchive(raw)
-    setSpecsInfo(
-      split.active.length + split.archived.length
-        ? { repo: d.repo ?? null, path: d.path ?? null, active: split.active, archived: split.archived }
-        : null,
-    )
+    const hasArchivedArray = Array.isArray(d?.archivedSpecs)
+    const active = hasArchivedArray ? raw.filter((s) => !s?.archived) : splitSpecsByArchive(raw).active
+    const responseArchived = hasArchivedArray
+      ? d.archivedSpecs.filter(keep)
+      : splitSpecsByArchive(raw).archived
+    const archivedCount = Number.isFinite(Number(d?.archivedCount))
+      ? Math.max(0, Number(d.archivedCount))
+      : responseArchived.length
+    const responseHasArchived = includeArchived || !hasArchivedArray || responseArchived.length > 0 || archivedCount === 0
+
+    setSpecsInfo((prev) => {
+      const keepPrevArchived =
+        !responseHasArchived &&
+        prev?.board === slug &&
+        prev?.archivedLoaded &&
+        prev?.archivedCount === archivedCount
+      const nextArchived = responseHasArchived ? responseArchived : keepPrevArchived ? prev.archived : []
+      const nextArchivedLoaded = responseHasArchived || keepPrevArchived
+      if (active.length + nextArchived.length + archivedCount === 0) return null
+      return {
+        repo: d.repo ?? null,
+        path: d.path ?? null,
+        board: slug,
+        active,
+        archived: nextArchived,
+        archivedCount,
+        archivedLoaded: nextArchivedLoaded,
+      }
+    })
     setSpecPath((cur) => {
-      const all = [...split.active, ...split.archived]
+      const all = [...active, ...responseArchived]
       if (cur && all.some((s) => s.path === cur)) return cur
-      return split.active[0]?.path ?? split.archived[0]?.path ?? null
+      if (cur && !responseHasArchived && archivedCount > 0) return cur
+      return active[0]?.path ?? responseArchived[0]?.path ?? null
     })
   }, [])
 
   const loadSpecs = useCallback(
-    async (slug) => {
+    async (slug, { includeArchived = false } = {}) => {
       if (!slug) {
         specsBoardRef.current = null
         setSpecsInfo(null)
         return
       }
       try {
-        applySpecs(slug, await api(`/api/specs?board=${encodeURIComponent(slug)}`))
+        const qs = `board=${encodeURIComponent(slug)}${includeArchived ? '&includeArchived=1' : ''}`
+        applySpecs(slug, await api(`/api/specs?${qs}`), { includeArchived })
       } catch {
         if (specsBoardRef.current !== slug) setSpecsInfo(null)
       }

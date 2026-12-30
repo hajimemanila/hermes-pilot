@@ -835,3 +835,89 @@ test('⑭ 純関数は予兆を汎用表現で受け、halted でも停止理由
   assert.equal(quiet.coherence_alert, null)
   assert.equal(quiet.markdown.includes('🧭'), false)
 })
+
+test('readPipelineReports は末尾ウィンドウ逆走査・疎ボード拡張・時刻逆転・壊れた行スキップで完全一致を保つ', () => {
+  const env = tempEnv()
+  const file = path.join(env.reviewDir, 'pipeline-reports.jsonl')
+  const base = Date.parse('2026-11-15T00:00:00.000Z')
+  const pad = 'x'.repeat(600)
+  const lines = []
+
+  // 先頭付近に疎なボード（sparse）のレコードを 1 件置く（256 KiB よりずっと前）
+  lines.push(
+    JSON.stringify({
+      at: new Date(base + 1_000).toISOString(),
+      board: 'sparse',
+      status: 'done',
+      task_id: 'pipeline:sparse:early',
+      label: 'Sparse Early',
+      text: 'early sparse',
+      markdown: 'sparse md',
+    }),
+  )
+
+  // 中間に大量の別ボード行を詰めてファイルサイズを > 400 KiB にする
+  for (let i = 0; i < 600; i += 1) {
+    lines.push(
+      JSON.stringify({
+        at: new Date(base + (i + 10) * 1_000).toISOString(),
+        board: i % 3 === 0 ? 'mobile' : 'other',
+        status: 'done',
+        task_id: `pipeline:bulk:${i}`,
+        label: `Run ${i}`,
+        text: pad,
+        markdown: pad,
+      }),
+    )
+  }
+
+  // 末尾ウィンドウ内に時刻逆転 + 壊れた JSONL 行 + 不正な時刻行を混ぜる
+  lines.push('{broken json line')
+  lines.push(
+    JSON.stringify({
+      at: new Date(base + 999_000).toISOString(),
+      board: 'mobile',
+      status: 'done',
+      task_id: 'pipeline:mobile:newest-out-of-order',
+      label: 'Newest Out Of Order',
+      text: 'newest',
+      markdown: 'newest md',
+    }),
+  )
+  lines.push(JSON.stringify({ at: 'not-a-date', board: 'mobile', task_id: 'bad-date' }))
+  lines.push(
+    JSON.stringify({
+      at: new Date(base + 900_000).toISOString(),
+      board: 'mobile',
+      status: 'done',
+      task_id: 'pipeline:mobile:older-last-line',
+      label: 'Older Last Line',
+      text: 'older',
+      markdown: 'older md',
+    }),
+  )
+
+  fs.writeFileSync(file, `${lines.join('\n')}\n`, 'utf8')
+  assert.ok(fs.statSync(file).size > 350 * 1024, 'テストファイルが 256 KiB 超であること')
+
+  // 1. 末尾ウィンドウ内の時刻逆転でも最新時刻を正しく返す（limit=1）
+  const top1 = readPipelineReports(env.reviewDir, { board: 'mobile', limit: 1 })
+  assert.equal(top1.length, 1)
+  assert.equal(top1[0].taskId, 'pipeline:mobile:newest-out-of-order')
+
+  // 2. limit=3 でも正確な降順
+  const top3 = readPipelineReports(env.reviewDir, { board: 'mobile', limit: 3 })
+  assert.equal(top3.length, 3)
+  assert.equal(top3[0].taskId, 'pipeline:mobile:newest-out-of-order')
+  assert.equal(top3[1].taskId, 'pipeline:mobile:older-last-line')
+  assert.ok(top3[0].at > top3[1].at && top3[1].at > top3[2].at)
+
+  // 3. 疎ボード（先頭行のみ）でもウィンドウ倍増で先頭まで辿って取得できる
+  const sparse = readPipelineReports(env.reviewDir, { board: 'sparse', limit: 1 })
+  assert.equal(sparse.length, 1)
+  assert.equal(sparse[0].taskId, 'pipeline:sparse:early')
+
+  // 4. 存在しないボードは空配列（無限ループしない）
+  assert.deepEqual(readPipelineReports(env.reviewDir, { board: 'nonexistent', limit: 5 }), [])
+})
+

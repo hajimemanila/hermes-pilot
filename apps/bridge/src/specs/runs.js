@@ -10,6 +10,9 @@ import { safeList } from '../lib/safe.js'
 
 /** `pipeline-runs.json` に保持するランの上限（古い完了分から剪定する）。 */
 export const RUNS_MAX = 50
+
+/** `pipeline-runs.json` のインメモリキャッシュ（絶対パス → `{ mtimeMs, size, runs }`）。 */
+const runsCache = new Map()
 /**
  * `pipeline-runs.json` のパス（レビューディレクトリ配下。`review-watcher` と同じ解決規則）。
  *
@@ -33,13 +36,29 @@ export function runsPathFor(cfg = {}) {
  * @returns {Array<object>} ラン（新しい順は保証しない）
  */
 export function readRuns(file) {
-  if (!file || !fs.existsSync(file)) return []
-  return safeList('specs.runs.readRuns', () => {
+  if (!file) return []
+  const key = path.resolve(String(file))
+  let st
+  try {
+    st = fs.statSync(file)
+  } catch {
+    runsCache.delete(key)
+    return []
+  }
+  const mtimeMs = Number(st?.mtimeMs ?? 0)
+  const size = Number(st?.size ?? -1)
+  const hit = runsCache.get(key)
+  if (hit && hit.mtimeMs === mtimeMs && hit.size === size) {
+    return hit.runs.slice()
+  }
+  const runs = safeList('specs.runs.readRuns', () => {
     const j = JSON.parse(fs.readFileSync(file, 'utf8'))
     const list = Array.isArray(j) ? j : j?.runs
     if (!Array.isArray(list)) return []
     return list.filter((r) => r && typeof r === 'object' && String(r.id ?? '').trim())
   })
+  runsCache.set(key, { mtimeMs, size, runs })
+  return runs.slice()
 }
 
 /**
@@ -114,6 +133,7 @@ export function pruneRuns(runs, max = RUNS_MAX) {
  */
 export function writeRuns(file, runs) {
   writeJsonAtomic(file, { version: 1, runs: pruneRuns(runs) })
+  if (file) runsCache.delete(path.resolve(String(file)))
 }
 
 /**
