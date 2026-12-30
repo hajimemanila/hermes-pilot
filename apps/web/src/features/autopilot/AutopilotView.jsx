@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import { useRovingTablist } from '../../components/Ui.jsx'
 import { HM_EVENTS, emitHmEvent } from '../../contracts/events.js'
@@ -15,6 +15,7 @@ import {
   readAutopilotRunAnchor,
   writeAutopilotRunAnchor,
 } from '../../lib/autopilot/studio.js'
+import { createSheetPrefetcher } from '../../lib/autopilot/sheetPrefetch.js'
 import { readActiveChatId } from '../../lib/chatReports.js'
 import { haptic } from '../../lib/haptic.js'
 import { buildSeedPayload } from '../../lib/specSeed.js'
@@ -217,23 +218,31 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
   }, [onReview, onJobs, onLive, onTasks, onReports, board])
 
   const waiting = useMemo(() => items.filter((x) => x.status === 'blocked'), [items])
+  const sheetPrefetcherRef = useRef(null)
+  if (!sheetPrefetcherRef.current) {
+    sheetPrefetcherRef.current = createSheetPrefetcher()
+  }
+  const mountedRef = useRef(true)
 
   useEffect(() => {
-    let alive = true
-    for (const item of waiting) {
-      if (Object.prototype.hasOwnProperty.call(sheetById, item.id) || item.review?.mode === 'annotation') continue
-      api(`/api/review/${encodeURIComponent(item.id)}/data`)
-        .then((res) => {
-          if (alive) setSheetById((prev) => ({ ...prev, [item.id]: res }))
-        })
-        .catch(() => {
-          if (alive) setSheetById((prev) => ({ ...prev, [item.id]: null }))
-        })
-    }
+    mountedRef.current = true
+    sheetPrefetcherRef.current.mount()
     return () => {
-      alive = false
+      mountedRef.current = false
+      sheetPrefetcherRef.current.unmount()
     }
-  }, [waiting, sheetById])
+  }, [])
+
+  useEffect(() => {
+    sheetPrefetcherRef.current.prefetch(
+      waiting,
+      (id) => api(`/api/review/${encodeURIComponent(id)}/data`),
+      (id, data) => {
+        setSheetById((prev) => ({ ...prev, [id]: data }))
+      },
+      () => mountedRef.current,
+    )
+  }, [waiting])
 
   const cards = useMemo(() => {
     const out = []
