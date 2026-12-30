@@ -76,3 +76,63 @@ test('profile を持たない RPC と壊れたフレームは素通し（検証�
   const list = frame('session.list', { profile: 'sample-app' })
   assert.equal(checkFrame(list, ALLOWED).text, list)
 })
+
+test('JSON-RPC バッチ配列（トップレベル配列）は検証迂回を防ぐため -32602 で拒否する', () => {
+  const cases = [
+    // 単一要素で禁止・パストラバーサルな session.create / session.resume
+    [
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'session.create',
+        params: { title: 'batch', profile: '../unlisted-marker' },
+      },
+    ],
+    [
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'session.resume',
+        params: { session_id: 's1', profile: '../../etc' },
+      },
+    ],
+    [
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'session.create',
+        params: { title: 'batch', profile: 'ghost' },
+      },
+    ],
+    // 正常要素と不正要素の混在バッチ
+    [
+      { jsonrpc: '2.0', id: 5, method: 'session.create', params: { title: 'ok', profile: 'default' } },
+      { jsonrpc: '2.0', id: 6, method: 'session.resume', params: { session_id: 's1', profile: '../unlisted-marker' } },
+    ],
+    // 正常要素のみのバッチ（監査迂回防止のため同じく拒否）
+    [{ jsonrpc: '2.0', id: 7, method: 'session.create', params: { title: 'ok', profile: 'sample-app' } }],
+    // 空配列・ネスト配列・プリミティブ / null を含む配列
+    [],
+    [[{ jsonrpc: '2.0', id: 8, method: 'session.create', params: { profile: '../etc' } }]],
+    [null, 1, 'str', true, undefined],
+  ]
+
+  for (const payload of cases) {
+    const raw = JSON.stringify(payload)
+    const r = checkFrame(raw, ALLOWED)
+    assert.equal(r.ok, false, raw)
+    assert.equal(r.id, null)
+    assert.equal(r.code, 'BAD_REQUEST')
+    assert.deepEqual(r.params, {})
+    assert.equal(r.profile, null)
+    assert.equal(r.method, null)
+    assert.doesNotMatch(r.message, /[\u3040-\u30ff\u4e00-\u9fff]/, '文言に日本語を残さない')
+
+    const err = JSON.parse(rejectionFrame(r.id, r.message))
+    assert.equal(err.jsonrpc, '2.0')
+    assert.equal(err.id, null)
+    assert.equal(err.error.code, -32602)
+    assert.match(err.error.message, /^profile: /)
+  }
+})
+

@@ -8,6 +8,7 @@ import { EventEmitter } from 'node:events'
 
 import { attachClientKeepalive, createWsHandlers } from '../src/server/ws-handlers.js'
 import { createPtyGate } from '../src/server/ptyGate.js'
+import { checkFrame, rejectionFrame } from '../src/chat-profile.js'
 
 /** PTY を作れる環境を装う門番（/dev/ptmx を実際に触らない）。 */
 const openGate = () => createPtyGate({ openImpl: () => 7, closeImpl: () => {} })
@@ -246,3 +247,92 @@ test('proxyChat: 上流が CONNECTING 中に client が閉じても Unhandled er
   await new Promise((r) => setImmediate(r))
   assert.equal(terminated, 1)
 })
+
+test('proxyChat: JSON-RPC バッチ配列と不正プロファイルは -32602 で拒否し上流へ流さない', async () => {
+  const audits = []
+  const upstreamSent = []
+  let upstreamRef = null
+  class MockUpstreamWs extends EventEmitter {
+    static CONNECTING = 0
+    static OPEN = 1
+    constructor() {
+      super()
+      this.readyState = 1
+      upstreamRef = this
+    }
+    send(d) {
+      upstreamSent.push(String(d))
+    }
+    ping() {}
+    close() {
+      this.readyState = 3
+    }
+    terminate() {
+      this.readyState = 3
+    }
+  }
+
+  const handlers = createWsHandlers({
+    cfg: { hermesBase: 'http://127.0.0.1:8642' },
+    hermes: { wsUrl: async () => 'ws://127.0.0.1:8642/api/ws' },
+    auth: { audit: (e) => audits.push(e) },
+    pty: null,
+    listProfiles: async () => [{ name: 'default' }],
+    checkFrame,
+    rejectionFrame,
+    WebSocket: MockUpstreamWs,
+  })
+
+  const client = mockSocket()
+  await handlers.proxyChat(client)
+  upstreamRef.emit('open')
+  await new Promise((r) => setImmediate(r))
+
+  // bridge.ready イベントを除いて応答を見る
+  client.sent.length = 0
+
+  const singleBad = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'session.create',
+    params: { title: 'single', profile: '../unlisted-marker' },
+  })
+  const batchBad = JSON.stringify([
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'session.create',
+      params: { title: 'batch', profile: '../unlisted-marker' },
+    },
+  ])
+  client.emit('message', Buffer.from(singleBad))
+  client.emit('message', Buffer.from(batchBad))
+
+  assert.equal(upstreamSent.length, 0, '不正単一オブジェクトもバッチ配列も上流に流さない')
+  const replies = client.sent.map((s) => JSON.parse(s))
+  assert.equal(replies.length, 2)
+  assert.equal(replies[0].id, 1)
+  assert.equal(replies[0].error.code, -32602)
+  assert.equal(replies[1].id, null)
+  assert.equal(replies[1].error.code, -32602)
+
+  assert.deepEqual(audits, [
+    { kind: 'chat.profile', method: 'session.create', profile: '../unlisted-marker', blocked: true },
+    { kind: 'chat.profile', method: null, profile: null, blocked: true },
+  ])
+
+  // 正常な単一オブジェクトは通る
+  const validSingle = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'session.create',
+    params: { title: 'ok', profile: 'default' },
+  })
+  client.emit('message', Buffer.from(validSingle))
+  assert.equal(upstreamSent.length, 1)
+  assert.equal(JSON.parse(upstreamSent[0]).params.profile, 'default')
+  assert.deepEqual(audits[2], { kind: 'chat.profile', method: 'session.create', profile: 'default' })
+
+  client.close()
+})
+
