@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api.js'
 import { useInstallState, swState } from '../lib/useInstallState.js'
 import { diagnosePwa } from '../lib/pwaDiagnose.js'
@@ -567,8 +567,14 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
   const kanbanStats = overview?.kanban
 
   // 監査ログは API が古い順で返すので、新しい順に直してから 8 件に折りたたむ（SPEC §3.4）
-  const auditNewestFirst = Array.isArray(audit) ? audit.slice().reverse() : []
-  const auditFold = foldAudit(auditNewestFirst, { expanded: auditExpanded })
+  const auditNewestFirst = useMemo(
+    () => (Array.isArray(audit) ? audit.slice().reverse() : []),
+    [audit],
+  )
+  const auditFold = useMemo(
+    () => foldAudit(auditNewestFirst, { expanded: auditExpanded }),
+    [auditNewestFirst, auditExpanded],
+  )
 
   const sourceKind = launchSourceKind()
   const sourceLabel =

@@ -473,7 +473,11 @@ test('App.jsx は setTimeout のタブ間リレーを使わず prop で渡す', 
     assert.doesNotMatch(m[1], /OPEN_INBOX|OPEN_SESSION/, `setTimeout 内のイベントリレーが残存: ${m[1]}`)
   }
   assert.match(app, /pendingInboxOpen=\{pendingInboxOpen\}/)
-  assert.match(app, /onConsumedPendingInboxOpen=\{\(\) => setPendingInboxOpen\(null\)\}/)
+  assert.match(
+    app,
+    /onConsumedPendingInboxOpen=\{(?:\(\) => setPendingInboxOpen\(null\)|onConsumedPendingInboxOpen)\}/,
+  )
+  assert.match(app, /setPendingInboxOpen\(null\)/)
   assert.match(app, /setPendingInboxOpen\(\{ task: task \?\? null, nonce: Date\.now\(\) \}\)/)
 
   // 検索 → チャットは `setPendingChatOpen` 渡し

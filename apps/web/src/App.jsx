@@ -1,14 +1,14 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { readDeepLink } from './lib/deeplink.js'
 import { appBadgeCount, navBadgeState, pendingCount, runningCount, unseenNotices, waitingCount } from './lib/reviewView.js'
 import { cachePercent, gwState, latestToolName, reviewJumpTarget, runningTotal } from './lib/telemetry.js'
 import { SEEN_MAP_KEY, SEEN_NAV_KEY, newerThan, otherUnreadReports, readActiveChatId, readSeenMap, unseenPipelineReports } from './lib/chatReports.js'
 import { switchLensWithTransition } from './lib/modeTransition.js'
-import { TasksPane } from './features/TasksPane.jsx'
+import { TasksPane as TasksPaneBase } from './features/TasksPane.jsx'
 import { AutopilotLensToggle } from './components/AutopilotControls.jsx'
 import { DescribedButton, FormField, Icon, LiveAnnouncer, Loader, SkipLink } from './components/Ui.jsx'
-import { FxLayer } from './components/FxLayer.jsx'
+import { FxLayer as FxLayerBase } from './components/FxLayer.jsx'
 import { haptic } from './lib/haptic.js'
 import { getActiveMotion, initMotion, onMotionChange, toggleMotion } from './lib/motion.js'
 import { celebrate, getActiveVibe, initVibe } from './lib/vibe.js'
@@ -23,19 +23,26 @@ import { WAKE_THROTTLE_MS, isConnectivityRecovery } from './lib/netRecovery.js'
 import { shouldShowBanner, transport } from './lib/transport.js'
 import { createSyncScheduler } from './lib/syncScheduler.js'
 import { createSyncSources, installSyncRuntime } from './lib/syncSources.js'
+import { stableState } from './lib/stableState.js'
+
+const TasksPane = memo(TasksPaneBase)
+const FxLayer = memo(FxLayerBase)
 
 /*
  * 非既定ペイン・モーダルシートは初回表示時のみ読み込む。チャンク喪失・空 200（undefined 解決）も
  * `retryImport` + `expect` で自動復旧させる（`lib/lazyRetry.js`）。
  */
 const lazyNamed = (importer, name) =>
-  lazy(() =>
-    retryImport(importer, { expect: (m) => Boolean(m && m[name]) }).then((m) => ({ default: m[name] })),
+  memo(
+    lazy(() =>
+      retryImport(importer, { expect: (m) => Boolean(m && m[name]) }).then((m) => ({ default: m[name] })),
+    ),
   )
 
 const TermPane = lazy(() =>
-  retryImport(() => import('./features/TermPane.jsx'), { expect: (m) => Boolean(m && m.TermPane) }).then((m) => ({ default: m.TermPane })),
+  retryImport(() => import('./features/TermPane.jsx'), { expect: (m) => Boolean(m && m.TermPane) }).then((m) => ({ default: memo(m.TermPane) })),
 )
+const MemoTermPane = memo(TermPane)
 const ReviewPane = lazyNamed(() => import('./features/ReviewPane.jsx'), 'ReviewPane')
 const ChatPane = lazyNamed(() => import('./features/ChatPane.jsx'), 'ChatPane')
 const MemosPane = lazyNamed(() => import('./features/MemosPane.jsx'), 'MemosPane')
@@ -533,7 +540,7 @@ export function App() {
       const prevHttp = transport.sourceState('http')
       const recovered = isConnectivityRecovery(connRef.current, 'ok')
       connRef.current = 'ok'
-      setOverview(data)
+      setOverview((prev) => stableState(prev, data))
       transport.report('http', 'ok')
       setAuthNeeded(false)
       // 本当のオフライン／初回未取得からの回復時だけ他トピックを一斉同期する（1 回の揺らぎは無音）
@@ -579,7 +586,7 @@ export function App() {
       const items = Array.isArray(data?.items) ? data.items : []
       // チャットタブを開いている間は常に既読（点が出ても意味がない）
       if (tabRef.current === 'chat') markChatSeen()
-      setChatReportItems(items)
+      setChatReportItems((prev) => stableState(prev, items))
       setChatUnread(newerThan(items, chatSeenRef.current).length)
       try {
         const seenMap = readSeenMap(localStorage.getItem(SEEN_MAP_KEY))
@@ -617,7 +624,7 @@ export function App() {
     // 取れないときは前の値を保つ（バッジは補助情報なので画面を壊さない）
     if (meta?.error || !mountedRef.current) return
     const items = Array.isArray(data?.items) ? data.items : []
-    setReviewItems(items)
+    setReviewItems((prev) => stableState(prev, items))
     setReviewWaiting(waitingCount(items))
     setReviewRunning(runningCount(items))
   }, [])
@@ -629,7 +636,7 @@ export function App() {
 
   const applyUsage = useCallback((data, meta) => {
     if (meta?.error || !mountedRef.current) return
-    if (data) setUsageData(data)
+    if (data) setUsageData((prev) => stableState(prev, data))
   }, [])
 
   /**
@@ -703,7 +710,7 @@ export function App() {
   useEffect(() => {
     const onItems = (e) => {
       const items = Array.isArray(e.detail?.items) ? e.detail.items : []
-      setReviewItems(items)
+      setReviewItems((prev) => stableState(prev, items))
       setReviewWaiting(waitingCount(items))
       setReviewRunning(runningCount(items))
     }
@@ -742,7 +749,7 @@ export function App() {
   useEffect(() => {
     const onTurns = (e) => {
       setLiveTurns(Number(e.detail?.turns ?? 0))
-      if (Array.isArray(e.detail?.items)) setLiveTurnsList(e.detail.items)
+      if (Array.isArray(e.detail?.items)) setLiveTurnsList((prev) => stableState(prev, e.detail.items))
       if (e.detail?.architect !== undefined) setLiveArchitect(Number(e.detail.architect) || 0)
     }
     window.addEventListener(HM_EVENTS.LIVE_TURNS, onTurns)
@@ -772,6 +779,17 @@ export function App() {
     setTab('tasks')
     requestInboxOpen(null)
   }, [reviewItems, inboxPending, requestInboxOpen])
+
+  const onConsumedFocusBoard = useCallback(() => setFocusBoard(null), [])
+  const onConsumedTaskTool = useCallback(() => setPendingTaskTool(null), [])
+  const onConsumedPendingInboxOpen = useCallback(() => setPendingInboxOpen(null), [])
+  const onConsumedFocus = useCallback(() => setReviewFocus(null), [])
+  const onOpenChat = useCallback((chatId) => {
+    setPendingChatOpen({ id: chatId })
+    setTab('chat')
+  }, [])
+  const onConsumedOpen = useCallback(() => setPendingChatOpen(null), [])
+  const onConsumedDiscuss = useCallback(() => setPendingDiscuss(null), [])
 
   // 殻は公開・データは認証の内側なので、未ログインならここでトークンを入れる
   if (authNeeded) {
@@ -959,11 +977,11 @@ export function App() {
                     notify={notify}
                     initialInbox={deepLink?.open === 'inbox' ? deepLink : null}
                     focusBoard={focusBoard}
-                    onConsumedFocusBoard={() => setFocusBoard(null)}
+                    onConsumedFocusBoard={onConsumedFocusBoard}
                     taskToolRequest={pendingTaskTool}
-                    onConsumedTaskTool={() => setPendingTaskTool(null)}
+                    onConsumedTaskTool={onConsumedTaskTool}
                     pendingInboxOpen={pendingInboxOpen}
-                    onConsumedPendingInboxOpen={() => setPendingInboxOpen(null)}
+                    onConsumedPendingInboxOpen={onConsumedPendingInboxOpen}
                     active={tab === 'tasks'}
                   />
                 </ErrorBoundary>
@@ -977,7 +995,7 @@ export function App() {
                     <ReviewPane
                       notify={notify}
                       focusRequest={reviewFocus}
-                      onConsumedFocus={() => setReviewFocus(null)}
+                      onConsumedFocus={onConsumedFocus}
                       active={tab === 'review'}
                     />
                   </Suspense>
@@ -992,10 +1010,7 @@ export function App() {
                     <MemosPane
                       notify={notify}
                       active={tab === 'notes'}
-                      onOpenChat={(chatId) => {
-                        setPendingChatOpen({ id: chatId })
-                        setTab('chat')
-                      }}
+                      onOpenChat={onOpenChat}
                     />
                   </Suspense>
                 </ErrorBoundary>
@@ -1006,7 +1021,7 @@ export function App() {
               <TabHost active={tab === 'term'}>
                 <ErrorBoundary tab="term">
                   <Suspense fallback={<Loader label={t('app.termLoading')} />}>
-                    <TermPane notify={notify} active={tab === 'term'} />
+                    <MemoTermPane notify={notify} active={tab === 'term'} />
                   </Suspense>
                 </ErrorBoundary>
               </TabHost>
@@ -1033,9 +1048,9 @@ export function App() {
                       liveTurns={liveTurnsList}
                       active={tab === 'chat'}
                       openRequest={pendingChatOpen}
-                      onConsumedOpen={() => setPendingChatOpen(null)}
+                      onConsumedOpen={onConsumedOpen}
                       discussRequest={pendingDiscuss}
-                      onConsumedDiscuss={() => setPendingDiscuss(null)}
+                      onConsumedDiscuss={onConsumedDiscuss}
                     />
                   </Suspense>
                 </ErrorBoundary>
