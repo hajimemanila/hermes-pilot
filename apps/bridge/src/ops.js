@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ApiError } from './api-errors.js'
+import { DEFAULT_CONCURRENCY, mapWithConcurrency } from './lib/async-pool.js'
 import { outcomeOf, outputOf, runHermes as runHermesCli } from './lib/cli.js'
 
 /**
@@ -243,19 +244,16 @@ export function createOps(cfg, hermes, auth, deps = {}) {
     } catch {
       targets = []
     }
-    for (const t of targets) {
-      try {
-        const r = await deps.kanban.abort(t.board, t.id, reason, lang)
-        if (r?.ok) abortedTasks.push({ board: t.board, id: t.id })
-        else
-          failed.push({
-            kind: 'abort',
-            board: t.board,
-            id: t.id,
-            code: 'CLI_FAILED',
-            detail: String(r?.output ?? '').slice(0, 400),
-          })
-      } catch (err) {
+    const abortOutcomes = await mapWithConcurrency(
+      targets,
+      (t) => deps.kanban.abort(t.board, t.id, reason, lang),
+      { concurrency: DEFAULT_CONCURRENCY },
+    )
+    for (let i = 0; i < targets.length; i += 1) {
+      const t = targets[i]
+      const outcome = abortOutcomes[i]
+      if (outcome.status === 'rejected') {
+        const err = outcome.reason
         failed.push({
           kind: 'abort',
           board: t.board,
@@ -263,7 +261,18 @@ export function createOps(cfg, hermes, auth, deps = {}) {
           code: String(err?.code ?? 'CLI_FAILED'),
           detail: String(err?.message ?? '').slice(0, 400),
         })
+        continue
       }
+      const r = outcome.value
+      if (r?.ok) abortedTasks.push({ board: t.board, id: t.id })
+      else
+        failed.push({
+          kind: 'abort',
+          board: t.board,
+          id: t.id,
+          code: 'CLI_FAILED',
+          detail: String(r?.output ?? '').slice(0, 400),
+        })
     }
 
     let remainingRunning = 0

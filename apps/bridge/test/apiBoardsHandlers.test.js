@@ -351,3 +351,118 @@ test('GET /api/boards/:slug/tasks は boardWorkdir / forTasks が無いモック
   assert.equal(body.tasks[0].git.head, 'def5678')
   assert.equal(body.tasks[0].discord.id, 'm9')
 })
+
+test('POST /api/boards/:slug/tasks/bulk-archive runs eligible closes with bounded concurrency, preserves order, and deduplicates IDs', async () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const audits = []
+  const closeCalls = []
+  let nudges = 0
+  let inFlight = 0
+  let maxInFlight = 0
+
+  const knownTasks = [
+    { id: 't_1', status: 'done', title: 'One' },
+    { id: 't_2', status: 'running', title: 'Running' },
+    { id: 't_3', status: 'archived', title: 'Already archived' },
+    { id: 't_4', status: 'done', title: 'Four (noop)' },
+    { id: 't_5', status: 'blocked', title: 'Five (throw)' },
+    { id: 't_6', status: 'done', title: 'Six' },
+    { id: 't_7', status: 'done', title: 'Seven' },
+    { id: 't_8', status: 'done', title: 'Eight' },
+    { id: 't_9', status: 'done', title: 'Nine' },
+  ]
+
+  const delays = new Map([
+    ['t_1', 60],
+    ['t_4', 45],
+    ['t_5', 30],
+    ['t_6', 25],
+    ['t_7', 20],
+    ['t_8', 15],
+    ['t_9', 10],
+  ])
+
+  const api = createBoardsApi({
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: (e) => audits.push(e) },
+    kanban: {
+      tasks: () => knownTasks,
+      task: (_b, id) => {
+        const hit = knownTasks.find((t) => t.id === id)
+        if (!hit) throw new Error('not found')
+        return hit
+      },
+    },
+    inbox: {
+      close: async (_b, id) => {
+        closeCalls.push(id)
+        inFlight += 1
+        if (inFlight > maxInFlight) maxInFlight = inFlight
+        try {
+          await sleep(delays.get(id) ?? 20)
+          if (id === 't_4') return { ok: true, id, status: 'archived_before', noop: true }
+          if (id === 't_5') {
+            const err = new Error('close failed')
+            err.code = 'CLI_FAILED'
+            throw err
+          }
+          return { ok: true, id, status: 'archived' }
+        } finally {
+          inFlight -= 1
+        }
+      },
+    },
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async (req) => req._body,
+    langOf,
+    writeAllowed: () => true,
+    BULK_ARCHIVE_MAX: 50,
+    TASK_ID_RE: /^t_[0-9a-z]+$/i,
+    nudgeWatchers: () => {
+      nudges += 1
+    },
+  })
+
+  // Include duplicate task IDs ('t_1', 't_2') and a missing ID ('t_missing').
+  const taskIds = ['t_1', 't_2', 't_3', 't_missing', 't_4', 't_5', 't_1', 't_6', 't_7', 't_8', 't_9', 't_2']
+  const res = mockRes()
+  await api.handleBoards(
+    { method: 'POST', headers: {}, _body: { taskIds, reason: 'cleanup', by: 'tester' } },
+    res,
+    new URL('http://127.0.0.1/api/boards/mobile/tasks/bulk-archive'),
+    ['api', 'boards', 'mobile', 'tasks', 'bulk-archive'],
+  )
+
+  assert.equal(res.status, 200)
+  // Must execute concurrently (> 1) and respect the default pool cap (<= 4).
+  assert.ok(maxInFlight > 1, `expected concurrent close execution, got maxInFlight=${maxInFlight}`)
+  assert.ok(maxInFlight <= 4, `expected maxInFlight <= 4, got ${maxInFlight}`)
+  // Duplicate IDs must not trigger duplicate inbox.close calls.
+  assert.deepEqual(closeCalls, ['t_1', 't_4', 't_5', 't_6', 't_7', 't_8', 't_9'])
+
+  const body = res.json()
+  assert.equal(body.ok, true)
+  assert.equal(body.board, 'mobile')
+  assert.deepEqual(body.archived, ['t_1', 't_6', 't_7', 't_8', 't_9'])
+  assert.deepEqual(body.skippedRunning, ['t_2'])
+  assert.deepEqual(body.skippedArchived, ['t_3', 't_4'])
+  assert.deepEqual(body.failed, [
+    { id: 't_missing', code: 'TASK_NOT_FOUND' },
+    { id: 't_5', code: 'CLI_FAILED' },
+  ])
+  assert.equal(nudges, 1)
+  assert.equal(audits.length, 1)
+  assert.deepEqual(audits[0], {
+    kind: 'kanban.bulk_archive',
+    board: 'mobile',
+    requested: taskIds.length,
+    archived: 5,
+    skippedRunning: 1,
+    skippedArchived: 2,
+    failed: 2,
+    by: 'tester',
+  })
+})
+

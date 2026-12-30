@@ -6,6 +6,7 @@
  */
 import { injectReviewBridge, reviewMockHeaders, reviewSheetHeaders, reviewViewHeaders, reviewViewHtml } from '../review.js'
 import { detectProjectPreview, readPreviewFile } from '../preview.js'
+import { DEFAULT_CONCURRENCY, mapWithConcurrency } from '../lib/async-pool.js'
 
 export function createBoardsApi(ctx = {}) {
   const {
@@ -142,36 +143,53 @@ export function createBoardsApi(ctx = {}) {
         body?.reason ?? (lang === 'ja' ? 'ゴミ整理（一括アーカイブ）' : 'Cleanup (bulk archive)'),
       ).slice(0, 200)
       const known = new Map(kanban.tasks(b, { limit: 200, withBody: false }).map((t) => [t.id, t.status]))
-      const archived = []
-      const skippedRunning = []
-      const skippedArchived = []
-      const failed = []
-      for (const id of ids) {
+      const uniqueIds = [...new Set(ids)]
+      const entries = uniqueIds.map((id) => {
         let status = known.get(id) ?? null
         if (status == null) {
           try {
             status = kanban.task(b, id).status
           } catch {
-            failed.push({ id, code: 'TASK_NOT_FOUND' })
-            continue
+            return { id, kind: 'not_found' }
           }
         }
-        if (status === 'running') {
-          skippedRunning.push(id)
+        if (status === 'running') return { id, kind: 'running' }
+        if (status === 'archived') return { id, kind: 'archived' }
+        return { id, kind: 'close' }
+      })
+      const toClose = entries.filter((item) => item.kind === 'close')
+      const closeOutcomes = await mapWithConcurrency(
+        toClose,
+        (item) => inbox.close(b, item.id, 'cancel', reason, by, lang),
+        { concurrency: DEFAULT_CONCURRENCY },
+      )
+      const closeById = new Map(toClose.map((item, idx) => [item.id, closeOutcomes[idx]]))
+      const archived = []
+      const skippedRunning = []
+      const skippedArchived = []
+      const failed = []
+      for (const entry of entries) {
+        if (entry.kind === 'not_found') {
+          failed.push({ id: entry.id, code: 'TASK_NOT_FOUND' })
           continue
         }
-        if (status === 'archived') {
-          skippedArchived.push(id)
+        if (entry.kind === 'running') {
+          skippedRunning.push(entry.id)
           continue
         }
-        try {
-          const out = await inbox.close(b, id, 'cancel', reason, by, lang)
-          if (out?.status === 'archived') archived.push(id)
-          else if (out?.noop) skippedArchived.push(id)
-          else failed.push({ id, reason: 'not_closed' })
-        } catch (err) {
-          failed.push({ id, code: err?.code ?? 'CLOSE_FAILED' })
+        if (entry.kind === 'archived') {
+          skippedArchived.push(entry.id)
+          continue
         }
+        const outcome = closeById.get(entry.id)
+        if (outcome.status === 'rejected') {
+          failed.push({ id: entry.id, code: outcome.reason?.code ?? 'CLOSE_FAILED' })
+          continue
+        }
+        const out = outcome.value
+        if (out?.status === 'archived') archived.push(entry.id)
+        else if (out?.noop) skippedArchived.push(entry.id)
+        else failed.push({ id: entry.id, reason: 'not_closed' })
       }
       auth.audit({
         kind: 'kanban.bulk_archive',

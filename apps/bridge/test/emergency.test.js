@@ -235,3 +235,91 @@ test('新しいコード PARTIAL_FAILURE は英語既定文と en/ja 辞書を�
   assert.equal(names(en['err.PARTIAL_FAILURE']), names(ja['err.PARTIAL_FAILURE']))
   assert.equal(names(en['err.PARTIAL_FAILURE']), 'aborted,failed')
 })
+
+test('stopAll: pause の後に最大 4 並列で abort を実行し、入力順の abortedTasks / failed を保つ', async () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const dir = home()
+  const auth = fakeAuth()
+  const nudges = []
+  const events = []
+  let pauseFinished = false
+  let inFlight = 0
+  let maxInFlight = 0
+
+  const running = Array.from({ length: 8 }, (_, i) => ({
+    board: i % 2 === 0 ? 'mobile' : 'hermes-pilot',
+    id: `t_p${i + 1}`,
+  }))
+  const live = new Map(running.map((t) => [`${t.board}/${t.id}`, t]))
+
+  const kanban = {
+    runningTasks: () => [...live.values()],
+    abort: async (board, id) => {
+      assert.equal(pauseFinished, true, 'pause must finish before any abort starts')
+      events.push(`start:${id}`)
+      inFlight += 1
+      if (inFlight > maxInFlight) maxInFlight = inFlight
+      try {
+        // Later tasks finish faster to verify deterministic input-order output assembly.
+        const idx = Number(id.slice(3))
+        await sleep((9 - idx) * 12)
+        if (id === 't_p3') return { ok: false, output: 'reclaim failed' }
+        if (id === 't_p6') throw new Error('abort exploded')
+        live.delete(`${board}/${id}`)
+        return { ok: true, reclaimed: true, blocked: true }
+      } finally {
+        inFlight -= 1
+      }
+    },
+  }
+
+  const o = createOps(
+    {
+      hermesHome: dir,
+      runner: async (args) => {
+        if (args[0] === 'pause') {
+          await sleep(20)
+          fs.writeFileSync(
+            path.join(dir, 'ESTOP'),
+            JSON.stringify({ reason: args[2] ?? 'mobile', engaged_at: '2026-11-21T00:00:00+00:00' }),
+          )
+          pauseFinished = true
+        }
+        return { code: 0, out: 'paused' }
+      },
+    },
+    { call: async () => ({ status: 200, data: {} }) },
+    auth,
+    { kanban, nudge: () => nudges.push(Date.now()) },
+  )
+
+  const out = await o.stopAll({ reason: 'concurrency test', by: 'unit' })
+
+  assert.ok(maxInFlight > 1, `expected concurrent abort execution, got maxInFlight=${maxInFlight}`)
+  assert.ok(maxInFlight <= 4, `expected maxInFlight <= 4, got ${maxInFlight}`)
+  assert.deepEqual(
+    events,
+    running.map((t) => `start:${t.id}`),
+  )
+  assert.equal(out.ok, false)
+  assert.equal(out.paused.engaged, true)
+  assert.equal(out.aborted, 6)
+  assert.deepEqual(
+    out.abortedTasks.map((t) => t.id),
+    ['t_p1', 't_p2', 't_p4', 't_p5', 't_p7', 't_p8'],
+  )
+  assert.deepEqual(
+    out.failed.map((f) => ({ kind: f.kind, id: f.id })),
+    [
+      { kind: 'abort', id: 't_p3' },
+      { kind: 'abort', id: 't_p6' },
+    ],
+  )
+  assert.equal(out.remainingRunning, 2)
+  assert.equal(nudges.length, 1)
+  const audit = auth.rows.find((r) => r.kind === 'emergency.stop_all')
+  assert.equal(audit.ok, false)
+  assert.equal(audit.aborted, 6)
+  assert.equal(audit.failed, 2)
+})
+
