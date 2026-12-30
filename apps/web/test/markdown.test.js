@@ -12,10 +12,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   SAFE_SCHEMES,
+  createIncrementalMarkdown,
   parseBlocks,
   parseInline,
   renderInline,
   renderMarkdown,
+  splitStableMarkdownPrefix,
   sanitizeUrl,
 } from '../src/lib/markdown.js'
 
@@ -300,4 +302,128 @@ test('renderMarkdown: フェンスコード内の `|` はテーブルにしな�
   const el = renderMarkdown('```\n| a | b |\n| --- | --- |\n```\n')
   assert.equal(findAll(el, 'table').length, 0)
   assert.match(textOf(el), /\| a \| b \|/)
+})
+
+/**
+ * Serializes a React element tree into a deterministic comparable structure
+ * (preserving type, key, non-function props, and children recursively).
+ */
+function serializeElement(node) {
+  if (node == null || typeof node === 'boolean') return node
+  if (typeof node === 'string' || typeof node === 'number') return node
+  if (Array.isArray(node)) return node.map(serializeElement)
+  const props = {}
+  for (const [k, v] of Object.entries(node.props ?? {})) {
+    if (k === 'children') props.children = serializeElement(v)
+    else if (typeof v === 'function') props[k] = '[Function]'
+    else props[k] = v
+  }
+  return { type: node.type, key: node.key ?? null, props }
+}
+
+test('splitStableMarkdownPrefix: only splits at completed top-level blank lines outside open fences', () => {
+  assert.deepEqual(splitStableMarkdownPrefix('hello\n   '), { prefix: '', tail: 'hello\n   ' })
+  assert.deepEqual(splitStableMarkdownPrefix('hello\n   \n'), { prefix: 'hello\n   \n', tail: '' })
+  assert.deepEqual(splitStableMarkdownPrefix('```js\nconst a = 1\n\nconst b = 2\n'), {
+    prefix: '',
+    tail: '```js\nconst a = 1\n\nconst b = 2\n',
+  })
+  assert.deepEqual(splitStableMarkdownPrefix('```js\nconst a = 1\n\n```\n\nafter'), {
+    prefix: '```js\nconst a = 1\n\n```\n\n',
+    tail: 'after',
+  })
+})
+
+test('createIncrementalMarkdown: produces exact same AST and React tree as full parseBlocks/renderMarkdown across all constructs', () => {
+  const sample = [
+    '# Heading 1',
+    '',
+    'Paragraph with **bold**, `code`, [safe](https://example.com), and [bad](javascript:alert(1)).',
+    'Second line in paragraph.',
+    '',
+    '```js',
+    'function demo() {',
+    '',
+    '  return "# not a heading"',
+    '}',
+    '```',
+    '',
+    '~~~py',
+    'print("tilde fence")',
+    '',
+    'print("still inside")',
+    '~~~',
+    '',
+    '| Col A | Col B | Col C |',
+    '| :--- | :---: | ---: |',
+    '| **v1** | `v2` | [link](https://example.com/a) |',
+    '| x | y | z |',
+    '',
+    '> Quote line 1',
+    '> Quote line 2 with **strong**',
+    '',
+    '- bullet 1',
+    '- bullet 2',
+    '',
+    '1. first',
+    '2. second',
+    '',
+    '```sh',
+    'echo "unclosed fence stays active"',
+  ].join('\n')
+
+  const copyFn = () => {}
+  const incParse = createIncrementalMarkdown()
+  const incRender = createIncrementalMarkdown()
+
+  // Stream in small irregular chunks to exercise mid-line, mid-fence, mid-table, and blank-line splits
+  const step = 7
+  for (let pos = step; pos <= sample.length + step; pos += step) {
+    const partial = sample.slice(0, pos)
+    assert.deepEqual(incParse.parse(partial), parseBlocks(partial), `AST mismatch at len=${partial.length}`)
+    assert.deepEqual(
+      serializeElement(incRender.render(partial, { onCopyCode: copyFn, copyLabel: 'Copy' })),
+      serializeElement(renderMarkdown(partial, { onCopyCode: copyFn, copyLabel: 'Copy' })),
+      `React element tree mismatch at len=${partial.length}`,
+    )
+  }
+})
+
+test('createIncrementalMarkdown: caches committed leading block elements and handles resets and option changes', () => {
+  const inc = createIncrementalMarkdown()
+  const onCopy1 = () => {}
+  const onCopy2 = () => {}
+
+  const el1 = inc.render('# Title\n\n```js\nconst x = 1\n```\n\nFirst para', { onCopyCode: onCopy1, copyLabel: 'Copy' })
+  assert.equal(inc.stats().committedBlockCount, 2)
+  const cachedHeading = el1.props.children[0]
+  const cachedCode = el1.props.children[1]
+
+  const el2 = inc.render('# Title\n\n```js\nconst x = 1\n```\n\nFirst para extended', {
+    onCopyCode: onCopy1,
+    copyLabel: 'Copy',
+  })
+  // Completed leading blocks must be reused by reference (no re-parse or re-render)
+  assert.equal(el2.props.children[0], cachedHeading)
+  assert.equal(el2.props.children[1], cachedCode)
+
+  // Option change re-renders cached blocks with updated handler/label without losing equivalence
+  const el3 = inc.render('# Title\n\n```js\nconst x = 1\n```\n\nFirst para extended', {
+    onCopyCode: onCopy2,
+    copyLabel: 'コピー',
+  })
+  assert.deepEqual(
+    serializeElement(el3),
+    serializeElement(renderMarkdown('# Title\n\n```js\nconst x = 1\n```\n\nFirst para extended', {
+      onCopyCode: onCopy2,
+      copyLabel: 'コピー',
+    })),
+  )
+
+  // Non-monotonic text replacement resets cleanly
+  const el4 = inc.render('## Replaced\n\nFresh body', { onCopyCode: onCopy2, copyLabel: 'コピー' })
+  assert.deepEqual(
+    serializeElement(el4),
+    serializeElement(renderMarkdown('## Replaced\n\nFresh body', { onCopyCode: onCopy2, copyLabel: 'コピー' })),
+  )
 })

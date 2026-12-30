@@ -100,6 +100,7 @@ export function useChatSession({
   markSessionRead,
   hydrateTranscriptTools,
   loadSessions,
+  flushPendingDeltas,
   setSid,
   setStoredSid,
   setTitle,
@@ -198,6 +199,7 @@ export function useChatSession({
             msgs.length,
           ),
         )
+        flushPendingDeltas?.()
         setBlocks(
           msgs
             .filter((m) => m.role === 'user' || m.role === 'assistant')
@@ -223,6 +225,7 @@ export function useChatSession({
       const next = prof || pilotDefault
       const chosen = pick?.path ? pick : null
       const boardSlug = board?.slug ?? ''
+      flushPendingDeltas?.()
       setSid(null)
       setStoredSid(null)
       setTitle('')
@@ -278,6 +281,7 @@ export function useChatSession({
             Array.isArray(d.messages) ? d.messages.length : 0,
           ),
         )
+        flushPendingDeltas?.()
         setBlocks(folded)
         setTranscriptMeta({
           sessionId,
@@ -303,6 +307,7 @@ export function useChatSession({
 
   const openSession = useCallback(
     async (storedTarget, focusId = null, prof = 'default') => {
+      flushPendingDeltas?.()
       setDrawer(false)
       setBlocks([])
       setTranscriptMeta(null)

@@ -79,7 +79,12 @@ export function useChatReports({
     [currentIds, chatReports, readonly, repoPath],
   )
   const reports = useMemo(() => reportLines(chatReports, reportIds), [chatReports, reportIds])
-  const timeline = useMemo(() => mergeTimeline(blocks, reports), [blocks, reports])
+  const prevTimelineRef = useRef(null)
+  const timeline = useMemo(() => {
+    const next = mergeTimeline(blocks, reports, prevTimelineRef.current)
+    prevTimelineRef.current = { blocks, reports, timeline: next }
+    return next
+  }, [blocks, reports])
   const lastReportKey = reports.length ? reports[reports.length - 1].key : ''
 
   const unreadIds = useMemo(() => unreadSessions(chatReports, seenMap), [chatReports, seenMap])

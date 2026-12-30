@@ -26,6 +26,7 @@ import { refreshSync, setSyncParams, subscribeSync } from '../../lib/syncSources
 import { haptic } from '../../lib/haptic.js'
 import { t } from '../../i18n/lang.js'
 import { DRAWER_REFRESH_THROTTLE_MS, commitProgressToBlocks } from './ChatParts.jsx'
+import { createDeltaBatcher, nextClientBlockId } from '../../lib/streamBatch.js'
 
 /**
  * @param {object} args
@@ -139,6 +140,40 @@ export function useChatConnection({
   const activeRef = useRef(active)
   activeRef.current = active
 
+  // Frame-batched delta buffer: at most one React state flush per animation frame.
+  const deltaBatcherRef = useRef(null)
+  if (!deltaBatcherRef.current) {
+    deltaBatcherRef.current = createDeltaBatcher({
+      onFlushThinking: (chunk) => {
+        setThinking((t) => (t + chunk).slice(-400))
+      },
+      onFlushMessage: (chunk) => {
+        setBlocks((prev) => {
+          const next = [...prev]
+          const last = next[next.length - 1]
+          if (last?.role === 'assistant' && last.open) {
+            next[next.length - 1] = { ...last, text: last.text + chunk }
+          } else {
+            next.push({ _cid: nextClientBlockId(), role: 'assistant', text: chunk, open: true, at: Date.now() })
+          }
+          return next
+        })
+      },
+    })
+  }
+
+  const flushPendingDeltas = useCallback(() => {
+    deltaBatcherRef.current?.flush()
+  }, [])
+
+  // Flush any buffered deltas synchronously on session switch or unmount.
+  useEffect(
+    () => () => {
+      deltaBatcherRef.current?.flush()
+    },
+    [sid, storedSid],
+  )
+
   /** 通知の処理。 */
   const onEvent = useCallback((msg) => {
     const type = msg?.params?.type
@@ -160,6 +195,7 @@ export function useChatConnection({
       return
     }
     if (type === 'message.start') {
+      deltaBatcherRef.current?.flush()
       const carried = progressRef.current
       setStreaming(true)
       setRunStartedAt(Date.now())
@@ -170,27 +206,22 @@ export function useChatConnection({
         const folded = carried.length ? commitProgressToBlocks(prev, carried) : prev
         const last = folded[folded.length - 1]
         if (last?.role === 'assistant' && last.open && !last.text) return folded
-        return [...folded, { role: 'assistant', text: '', open: true, at: Date.now() }]
+        return [...folded, { _cid: nextClientBlockId(), role: 'assistant', text: '', open: true, at: Date.now() }]
       })
       return
     }
     if (type === 'thinking.delta') {
-      setThinking((t) => (t + (p.text ?? '')).slice(-400))
+      deltaBatcherRef.current?.pushThinkingDelta(p.text ?? '')
       return
     }
     if (type === 'message.delta') {
       const chunk = p.text ?? ''
       if (!chunk) return
-      setBlocks((prev) => {
-        const next = [...prev]
-        const last = next[next.length - 1]
-        if (last?.role === 'assistant' && last.open) next[next.length - 1] = { ...last, text: last.text + chunk }
-        else next.push({ role: 'assistant', text: chunk, open: true, at: Date.now() })
-        return next
-      })
+      deltaBatcherRef.current?.pushMessageDelta(chunk)
       return
     }
     if (type === 'message.complete') {
+      deltaBatcherRef.current?.flush()
       const finishedTools = progressRef.current
       setRunStartedAt(null)
       setStreaming(false)
@@ -210,7 +241,14 @@ export function useChatConnection({
             tools: closedTools.length ? [...(last.tools ?? []), ...closedTools] : last.tools,
           }
         } else if (closedTools.length) {
-          next.push({ role: 'assistant', text: String(p.text ?? ''), open: false, tools: closedTools, at: Date.now() })
+          next.push({
+            _cid: nextClientBlockId(),
+            role: 'assistant',
+            text: String(p.text ?? ''),
+            open: false,
+            tools: closedTools,
+            at: Date.now(),
+          })
         }
         return next
       })
@@ -307,6 +345,18 @@ export function useChatConnection({
     }
   }, [active, linkedWorkerId])
 
+  const scrollRafRef = useRef(null)
+  const readonlyFocusIdRef = useRef(readonlyFocusId)
+  readonlyFocusIdRef.current = readonlyFocusId
+
+  useEffect(() => {
+    if (readonlyFocusId && scrollRafRef.current != null) {
+      const caf = typeof globalThis.cancelAnimationFrame === 'function' ? globalThis.cancelAnimationFrame : clearTimeout
+      caf(scrollRafRef.current)
+      scrollRafRef.current = null
+    }
+  }, [readonlyFocusId])
+
   useEffect(() => {
     const el = listRef.current
     if (!el) return
@@ -314,8 +364,31 @@ export function useChatConnection({
     if (readonlyFocusId) return
     // 進捗行と thinking も「新しい内容」なので追従対象。ここを deps に入れ忘れると
     // ツール行が増えてもスクロールせず、最後の行が下端（入力欄の裏）に隠れる（実測）。
-    if (stickRef.current) el.scrollTop = el.scrollHeight
+    if (!stickRef.current) return
+    if (scrollRafRef.current != null) return
+    const raf =
+      typeof globalThis.requestAnimationFrame === 'function'
+        ? globalThis.requestAnimationFrame
+        : (cb) => setTimeout(cb, 0)
+    scrollRafRef.current = raf(() => {
+      scrollRafRef.current = null
+      const cur = listRef.current
+      if (!cur || readonlyFocusIdRef.current || !stickRef.current) return
+      cur.scrollTop = cur.scrollHeight
+    })
   }, [blocks, isWorking, progress, thinking, linkedReview, workerFeed, readonlyFocusId, lastReportKey])
+
+  useEffect(
+    () => () => {
+      if (scrollRafRef.current != null) {
+        const caf =
+          typeof globalThis.cancelAnimationFrame === 'function' ? globalThis.cancelAnimationFrame : clearTimeout
+        caf(scrollRafRef.current)
+        scrollRafRef.current = null
+      }
+    },
+    [],
+  )
 
   // ヒットした発言が見える位置までスクロール（レイアウト確定後に2回）
   useEffect(() => {
@@ -542,5 +615,6 @@ export function useChatConnection({
     snippets,
     loadSnippets,
     hotSnippets,
+    flushPendingDeltas,
   }
 }
