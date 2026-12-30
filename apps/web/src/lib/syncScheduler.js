@@ -116,6 +116,8 @@ export function createSyncScheduler({
   const timers = new Map()
   /** @type {Set<string>} */
   const inflight = new Set()
+  /** @type {Map<string, number>} */
+  const lastRunAt = new Map()
   let state = {}
   let running = false
   let lastWakeAt = 0
@@ -160,6 +162,7 @@ export function createSyncScheduler({
     const at0 = Number(now())
     if (typeof source !== 'function') {
       if (!fns || fns.size === 0) return { ran: false, ok: false, value: undefined, error: null }
+      lastRunAt.set(id, at0)
       // 取得関数を持たないトピックは従来どおり「合図だけ」を配る（時計・再描画用）
       for (const fn of [...fns]) {
         try {
@@ -171,6 +174,7 @@ export function createSyncScheduler({
       }
       return { ran: true, ok: true, value: undefined, error: null }
     }
+    lastRunAt.set(id, at0)
     let value
     let error = null
     try {
@@ -179,6 +183,7 @@ export function createSyncScheduler({
       error = e instanceof Error ? e : new Error(String(e?.message ?? e))
     }
     const at = Number(now())
+    lastRunAt.set(id, at)
     for (const fn of [...(listeners.get(id) ?? [])]) {
       try {
         const out = fn(value, { error, at })
@@ -236,10 +241,16 @@ export function createSyncScheduler({
     return forceAll({ skip })
   }
 
-  /** 現在見えている画面の規則に従って表を 1 周する。 */
+  /** 現在見えている画面の規則に従って表を 1 周する（直近実行から間隔未満のトピックは skip）。 */
   function tickVisible() {
+    const at = Number(now())
     const ran = []
     for (const topic of list) {
+      const prev = lastRunAt.get(topic.id)
+      const everyMs = everyMsOf(topic, state)
+      if (prev !== undefined && Number.isFinite(everyMs) && everyMs > 0 && at >= prev && at - prev < everyMs) {
+        continue
+      }
       if (tick(topic.id)) ran.push(topic.id)
     }
     return ran
@@ -303,5 +314,6 @@ export function createSyncScheduler({
     /** テスト用: いま張っているタイマーの間隔。 */
     intervalOf: (id) => timers.get(id)?.everyMs ?? 0,
     subscriberCount: (id) => listeners.get(id)?.size ?? 0,
+    lastRunAtOf: (id) => lastRunAt.get(id) ?? 0,
   }
 }

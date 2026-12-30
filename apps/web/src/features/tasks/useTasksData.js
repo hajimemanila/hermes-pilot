@@ -489,18 +489,18 @@ export function useTasksData({
   }, [active, board, applyArchitectJobs])
   // スリープ復帰・回線回復・Review 回答の直後に未取得ボード／タスク一覧・進行バー・Coherence を再同期する
   useWakeSync(() => {
-    refreshSync('inbox')
-    refreshSync('live')
-    refreshSync('architectJobs')
+    tickSync('inbox')
+    tickSync('live')
+    tickSync('architectJobs')
     if (!board) {
-      refreshSync('boards')
+      tickSync('boards')
       return
     }
-    refreshSync('boards')
-    refreshSync('tasks')
-    refreshSync('specs')
-    refreshSync('coherence')
-  })
+    tickSync('boards')
+    tickSync('tasks')
+    tickSync('specs')
+    tickSync('coherence')
+  }, { active })
   useEffect(
     () =>
       onHmEvent(HM_EVENTS.REFRESH_REPORTS, () => {

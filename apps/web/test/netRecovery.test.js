@@ -21,6 +21,8 @@ import {
 } from '../src/lib/netRecovery.js'
 import { api } from '../src/api.js'
 import { demoSocket } from '../src/demo/sockets.js'
+import { HM_EVENTS, emitHmEvent } from '../src/contracts/events.js'
+import { createWakeSyncController } from '../src/lib/useWakeSync.js'
 import { stripComments } from './helpers/stripComments.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -132,10 +134,10 @@ test('回線復帰の契約が App・全主要ペイン・WebSocket に入って
   assert.match(app, /scheduler\.forceAll\(\)/)
 
   const tasks = readCode('features/tasks/useTasksData.js')
-  // 定期取得は表へ移した。復帰時は「取得を 1 回やり直す」だけを呼ぶ（ボード再試行は表の enabledWhen が持つ）
+  // 定期取得は表へ移した。復帰時は規則（enabledWhen）を尊重する tickSync を呼ぶ
   // CSW3-6: ペインのデータ層はこの hook が持つ（読み先を新しい置き場所へ）
-  assert.match(tasks, /refreshSync\('boards'\)/)
-  assert.match(tasks, /refreshSync\('tasks'\)/)
+  assert.match(tasks, /tickSync\('boards'\)/)
+  assert.match(tasks, /tickSync\('tasks'\)/)
   assert.match(tasks, /if\s*\(tasksBoardRef\.current\s*!==\s*slug\)\s*setTasks\(\[\]\)/)
   assert.match(tasks, /if\s*\(archBoardRef\.current\s*!==\s*board\)\s*setArchitectJobs\(null\)/)
   assert.match(tasks, /if\s*\(specsBoardRef\.current\s*!==\s*slug\)\s*setSpecsInfo\(null\)/)
@@ -177,4 +179,92 @@ test('demoSocket(/ws/term) は {t:"ping"} に {t:"pong"} を返す', async () =>
   await new Promise((r) => setTimeout(r, 10))
   assert.equal(frames.some((f) => f.t === 'pong'), true)
   sock.close()
+})
+
+test('createWakeSyncController: active=false では WAKE_SYNC を保留し、active=true で 1 回だけキャッチアップする', () => {
+  const prevWindow = globalThis.window
+  const target = new EventTarget()
+  globalThis.window = target
+  try {
+    // 既定（options 省略）は active=true と同じ後方互換動作
+    let defaultCalls = 0
+    const defaultCtrl = createWakeSyncController(() => {
+      defaultCalls += 1
+    })
+    const offDefault = defaultCtrl.subscribe()
+    emitHmEvent(HM_EVENTS.WAKE_SYNC)
+    assert.equal(defaultCalls, 1, 'options 省略時は即座に発火する')
+    offDefault()
+
+    // active=false の間は複数回 WAKE_SYNC が来ても発火せず、active=true で 1 回だけ実行する
+    let hiddenCalls = 0
+    const hiddenCtrl = createWakeSyncController(
+      () => {
+        hiddenCalls += 1
+      },
+      { active: false },
+    )
+    const offHidden = hiddenCtrl.subscribe()
+    emitHmEvent(HM_EVENTS.WAKE_SYNC)
+    emitHmEvent(HM_EVENTS.WAKE_SYNC)
+    assert.equal(hiddenCalls, 0, '非表示タブでは WAKE_SYNC で即座に叩かない')
+    assert.equal(hiddenCtrl.isPending(), true, '保留フラグが立つ')
+
+    hiddenCtrl.setActive(true)
+    assert.equal(hiddenCalls, 1, '表示復帰時に 1 回だけキャッチアップする')
+    assert.equal(hiddenCtrl.isPending(), false, '実行後に保留フラグは落ちる')
+
+    // WAKE_SYNC を挟まずに false -> true へ戻しても余分に走らない
+    hiddenCtrl.setActive(false)
+    hiddenCtrl.setActive(true)
+    assert.equal(hiddenCalls, 1, '保留が無ければタブ切替だけでは走らない')
+
+    // active=true 中の WAKE_SYNC は即座に走る
+    emitHmEvent(HM_EVENTS.WAKE_SYNC)
+    assert.equal(hiddenCalls, 2)
+    offHidden()
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window
+    else globalThis.window = prevWindow
+  }
+})
+
+test('active 伝播・useWakeSync ゲート・workerFeed の非表示停止契約が守られている', () => {
+  const app = readCode('App.jsx')
+  assert.match(app, /<MemosPane[\s\S]*?active=\{tab === 'notes'\}/, 'App.jsx が MemosPane に active を渡している')
+  assert.match(app, /<SettingsPane[\s\S]*?active=\{tab === 'settings'\}/, 'App.jsx が SettingsPane に active を渡している')
+
+  const memos = readCode('features/MemosPane.jsx')
+  assert.match(memos, /useWakeSync\([\s\S]*?,\s*\{\s*active\s*\}\s*\)/, 'MemosPane が { active } 付きで useWakeSync を呼ぶ')
+
+  const settings = readCode('features/SettingsPane.jsx')
+  assert.match(settings, /<SnippetsSection[\s\S]*?active=\{active\}/, 'SettingsPane が SnippetsSection に active を渡す')
+  assert.match(settings, /<PipelinePanel[\s\S]*?active=\{active\}/, 'SettingsPane が PipelinePanel に active を渡す')
+  assert.equal(
+    (settings.match(/useWakeSync\([\s\S]*?,\s*\{\s*active\s*\}\s*\)/g) ?? []).length,
+    2,
+    'SettingsPane と SnippetsSection の両方が { active } 付きで useWakeSync を呼ぶ',
+  )
+
+  const pipeline = readCode('features/PipelinePanel.jsx')
+  assert.match(pipeline, /useWakeSync\([\s\S]*?,\s*\{\s*active\s*\}\s*\)/, 'PipelinePanel が { active } 付きで useWakeSync を呼ぶ')
+
+  const review = readCode('features/ReviewPane.jsx')
+  const reviewWake = review.match(/useWakeSync\(\(\)\s*=>\s*\{([\s\S]*?)\},\s*\{\s*active\s*\}\s*\)/)
+  assert.ok(reviewWake, 'ReviewPane が { active } 付きで useWakeSync を呼ぶ')
+  assert.match(reviewWake[1], /if\s*\(!active\)\s*return/, 'ReviewPane の useWakeSync が load() を active でゲートしている')
+
+  const tasks = readCode('features/tasks/useTasksData.js')
+  const tasksWake = tasks.match(/useWakeSync\(\(\)\s*=>\s*\{([\s\S]*?)\},\s*\{\s*active\s*\}\s*\)/)
+  assert.ok(tasksWake, 'useTasksData が { active } 付きで useWakeSync を呼ぶ')
+  assert.doesNotMatch(tasksWake[1], /refreshSync\(/, 'useTasksData の useWakeSync は enabledWhen を回避する refreshSync を使わない')
+  assert.match(tasksWake[1], /tickSync\('boards'\)/)
+  assert.match(tasksWake[1], /tickSync\('coherence'\)/)
+
+  const chatConn = readCode('features/chat/useChatConnection.js')
+  const workerEffect = chatConn.match(/useEffect\(\(\)\s*=>\s*\{[\s\S]*?subscribeSync\('workerFeed'[\s\S]*?\},\s*\[([^\]]+)\]\)/)
+  assert.ok(workerEffect, 'useChatConnection に workerFeed の subscription effect がある')
+  assert.match(workerEffect[0], /if\s*\(!active\)/, 'workerFeed の購読が active でゲートされている')
+  assert.match(workerEffect[1], /\bactive\b/, 'workerFeed の依存配列に active が含まれる')
+  assert.match(workerEffect[1], /\blinkedWorkerId\b/, 'workerFeed の依存配列に linkedWorkerId が含まれる')
 })

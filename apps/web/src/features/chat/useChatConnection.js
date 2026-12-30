@@ -295,6 +295,7 @@ export function useChatConnection({
       setWorkerFeed(null)
       return undefined
     }
+    if (!active) return undefined
     setSyncParams({ workerFeedId: linkedWorkerId })
     const off = subscribeSync('workerFeed', (r, meta) => {
       if (!meta?.error) setWorkerFeed(r)
@@ -304,7 +305,7 @@ export function useChatConnection({
       off()
       setSyncParams({ workerFeedId: null })
     }
-  }, [linkedWorkerId])
+  }, [active, linkedWorkerId])
 
   useEffect(() => {
     const el = listRef.current

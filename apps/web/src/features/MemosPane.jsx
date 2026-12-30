@@ -26,7 +26,7 @@ function parseTagsInput(raw) {
     .filter(Boolean)
 }
 
-export function MemosPane({ notify, onOpenChat }) {
+export function MemosPane({ notify, onOpenChat, active = true }) {
   const { t } = useI18n()
   const [memos, setMemos] = useState([])
   const [reports, setReports] = useState([])
@@ -79,7 +79,7 @@ export function MemosPane({ notify, onOpenChat }) {
     return () => window.removeEventListener(HM_EVENTS.MEMOS_CHANGED, onChanged)
   }, [loadAll])
 
-  useWakeSync(() => loadAll())
+  useWakeSync(() => loadAll(), { active })
 
   const allTags = useMemo(() => {
     const set = new Set()
