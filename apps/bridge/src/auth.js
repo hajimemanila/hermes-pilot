@@ -146,9 +146,22 @@ export function createAuth(cfg, { pairCodes = null } = {}) {
     return crypto.timingSafeEqual(a, b)
   }
 
+  function bearerToken(header) {
+    const raw = Array.isArray(header) ? header[0] : header
+    if (typeof raw !== 'string') return null
+    const match = /^Bearer\s+(\S+)$/i.exec(raw.trim())
+    return match ? match[1] : null
+  }
+
   return {
     token,
     auditPath: cfg.auditPath,
+
+    /** `/healthz?nonce=...` 用の HMAC-SHA256 証明（生トークンを送らずにブリッジ本人性を確認）。 */
+    healthProof(nonce) {
+      if (typeof nonce !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(nonce)) return null
+      return crypto.createHmac('sha256', token).update(`hermes-pilot-healthz:${nonce}`).digest('hex')
+    },
 
     /** ワンタイム URL のトークンをセッション Cookie に交換する。 */
     exchange(given) {
@@ -172,7 +185,7 @@ export function createAuth(cfg, { pairCodes = null } = {}) {
       } catch {
         return false
       }
-      const byToken = tokenMatches(url.searchParams.get('t'))
+      const byToken = tokenMatches(bearerToken(req.headers?.authorization)) || tokenMatches(url.searchParams.get('t'))
       if (!byToken) {
         const cookie = parseCookies(req.headers?.cookie)[cfg.cookieName]
         if (!cookie) return false

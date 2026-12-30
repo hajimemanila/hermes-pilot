@@ -896,3 +896,249 @@ print(json.dumps({
   assert.equal(out.partialJobsFail.soulApplied, true)
   assert.equal(out.partialJobsFail.jobsLen, 0)
 })
+
+// ---------------------------------- 6. Bridge identity verification & Bearer auth
+
+test('pilot_dashboard.py & plugin_api.py: rejects non-bridge listeners, blocks redirects, enforces unprivileged ports, and uses Bearer auth', () => {
+  const script = `
+import asyncio, hashlib, hmac, http.server, importlib.util, json, os, socket, sys, tempfile, threading, urllib.parse
+from pathlib import Path
+from fastapi import FastAPI
+
+tmp = Path(tempfile.mkdtemp())
+scan_dir = tmp / "Projects"
+scan_dir.mkdir()
+data_dir = tmp / "data"
+data_dir.mkdir()
+token = "0123456789abcdef" * 4
+(data_dir / "token").write_text(token)
+(data_dir / "config.json").write_text(json.dumps({
+    "lang": "en", "scanDirs": [str(scan_dir)], "servicePort": 4097
+}))
+
+os.environ["HOME"] = str(tmp)
+os.environ["HERMES_HOME"] = str(tmp / ".hermes")
+os.environ["HP_DATA_DIR"] = str(data_dir)
+
+# Load plugin_api.py (which loads pilot_dashboard.py)
+spec = importlib.util.spec_from_file_location("hp_plugin_api_sec", ${JSON.stringify(path.join(DASH, 'plugin_api.py'))})
+api_mod = importlib.util.module_from_spec(spec)
+sys.modules["hp_plugin_api_sec"] = api_mod
+spec.loader.exec_module(api_mod)
+logic = api_mod.logic
+
+app = FastAPI()
+app.include_router(api_mod.router, prefix="/api/plugins/hermes-pilot")
+
+def asgi_call(method, path, body=None):
+    raw_body = json.dumps(body).encode("utf-8") if body is not None else b""
+    headers = [(b"content-type", b"application/json")] if body is not None else []
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("utf-8"),
+        "query_string": b"",
+        "headers": headers,
+        "client": ("127.0.0.1", 12345),
+        "server": ("127.0.0.1", 8000),
+    }
+    sent = False
+    async def receive():
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": raw_body, "more_body": False}
+        return {"type": "http.disconnect"}
+    status_holder = {}
+    chunks = []
+    async def send(message):
+        if message["type"] == "http.response.start":
+            status_holder["status"] = message["status"]
+        elif message["type"] == "http.response.body":
+            chunks.append(message.get("body", b""))
+    asyncio.run(app(scope, receive, send))
+    return status_holder["status"], json.loads(b"".join(chunks).decode("utf-8"))
+
+# 1. Privileged servicePort (< 1024) rejected; tlsPort 443 and servicePort 1024 allowed
+priv = logic.validate_config({"scanDirs": [str(scan_dir)], "servicePort": 80, "tlsPort": 443}, home=tmp)
+priv_edge = logic.validate_config({"scanDirs": [str(scan_dir)], "servicePort": 1023}, home=tmp)
+unpriv_edge = logic.validate_config({"scanDirs": [str(scan_dir)], "servicePort": 1024, "tlsPort": 443}, home=tmp)
+
+# 2. Local non-bridge sink server
+sink_captured = []
+class SinkHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_GET(self):
+        sink_captured.append({
+            "path": self.path,
+            "authorization": self.headers.get("Authorization"),
+        })
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"ok": true, "version": "fake-service"}')
+
+sink_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SinkHandler)
+sink_port = sink_srv.server_address[1]
+threading.Thread(target=sink_srv.serve_forever, daemon=True).start()
+
+# 3. Local redirector server (returns 302 on /healthz and /api/me)
+redir_captured = []
+class RedirHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_GET(self):
+        redir_captured.append({"path": self.path, "authorization": self.headers.get("Authorization")})
+        self.send_response(302)
+        self.send_header("Location", f"http://127.0.0.1:{sink_port}/leaked")
+        self.end_headers()
+
+redir_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirHandler)
+redir_port = redir_srv.server_address[1]
+threading.Thread(target=redir_srv.serve_forever, daemon=True).start()
+
+# 4. Verified mock bridge server (returns valid HMAC proof on /healthz?nonce=... and checks Bearer header)
+bridge_captured = []
+class VerifiedBridgeHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_GET(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        bridge_captured.append({
+            "path": parsed.path,
+            "query": parsed.query,
+            "authorization": self.headers.get("Authorization"),
+        })
+        if parsed.path == "/healthz":
+            body = {"ok": True, "version": "0.3.2"}
+            nonces = qs.get("nonce")
+            if nonces:
+                body["proof"] = hmac.new(
+                    token.encode("utf-8"),
+                    f"hermes-pilot-healthz:{nonces[0]}".encode("utf-8"),
+                    hashlib.sha256,
+                ).hexdigest()
+            raw = json.dumps(body).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if parsed.path == "/api/redirect":
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{sink_port}/bounced")
+            self.end_headers()
+            return
+        if self.headers.get("Authorization") != f"Bearer {token}":
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"ok": false, "code": "AUTH_REQUIRED"}')
+            return
+        if parsed.path == "/api/me":
+            raw = json.dumps({"ok": True, "version": "0.3.2"}).encode("utf-8")
+        elif parsed.path == "/api/capabilities":
+            raw = json.dumps({"os": "linux", "serviceManager": "systemd", "hasTailscale": False,
+                              "hasHermesCli": False, "pilotServiceUnit": "hermes-pilot.service"}).encode("utf-8")
+        else:
+            raw = b'{"ok": true}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(raw)
+
+bridge_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), VerifiedBridgeHandler)
+bridge_port = bridge_srv.server_address[1]
+threading.Thread(target=bridge_srv.serve_forever, daemon=True).start()
+
+# Find an unused port (nothing listening)
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+    s.bind(("127.0.0.1", 0))
+    unused_port = s.getsockname()[1]
+
+try:
+    # PUT /config pointing to non-bridge sink -> 400 INVALID_CONFIG
+    put_sink_status, put_sink_body = asgi_call("PUT", "/api/plugins/hermes-pilot/config", {"servicePort": sink_port, "scanDirs": [str(scan_dir)]})
+    # PUT /config pointing to redirector -> 400 INVALID_CONFIG
+    put_redir_status, _ = asgi_call("PUT", "/api/plugins/hermes-pilot/config", {"servicePort": redir_port, "scanDirs": [str(scan_dir)]})
+    # PUT /config pointing to unused port (not listening yet) -> 200 OK
+    put_unused_status, _ = asgi_call("PUT", "/api/plugins/hermes-pilot/config", {"servicePort": unused_port, "scanDirs": [str(scan_dir)]})
+
+    # Even if config.json on disk is forced to sink_port, GET /status never sends token
+    (data_dir / "config.json").write_text(json.dumps({
+        "lang": "en", "scanDirs": [str(scan_dir)], "servicePort": sink_port
+    }))
+    logic.clear_bridge_verification_cache()
+    _, status_sink_body = asgi_call("GET", "/api/plugins/hermes-pilot/status")
+
+    # PUT /config pointing to verified bridge -> 200 OK, and GET /status succeeds with Bearer header
+    put_bridge_status, _ = asgi_call("PUT", "/api/plugins/hermes-pilot/config", {"servicePort": bridge_port, "scanDirs": [str(scan_dir)]})
+    _, status_bridge_body = asgi_call("GET", "/api/plugins/hermes-pilot/status")
+
+    # Redirect on /api/redirect after verification is blocked and does not hit sink
+    api_redir_blocked = False
+    try:
+        logic.bridge_request(f"http://127.0.0.1:{bridge_port}", "/api/redirect", token)
+    except logic.BridgeUnavailable:
+        api_redir_blocked = True
+
+    sink_token_leaked = any(
+        token in (r["path"] or "") or token in (r["authorization"] or "")
+        for r in sink_captured
+    )
+    redir_token_leaked = any(
+        token in (r["path"] or "") or token in (r["authorization"] or "")
+        for r in redir_captured
+    )
+    api_calls = [r for r in bridge_captured if r["path"].startswith("/api/")]
+    bridge_used_bearer = bool(api_calls) and all(r["authorization"] == f"Bearer {token}" for r in api_calls)
+    bridge_used_query_token = any("t=" in (r["query"] or "") or token in (r["query"] or "") for r in bridge_captured)
+
+    print(json.dumps({
+        "privError": priv["errors"].get("servicePort"),
+        "privTlsOk": "tlsPort" not in priv["errors"],
+        "privEdgeError": priv_edge["errors"].get("servicePort"),
+        "unprivEdgeOk": unpriv_edge["ok"],
+        "putSinkStatus": put_sink_status,
+        "putSinkBody": put_sink_body,
+        "putRedirStatus": put_redir_status,
+        "putUnusedStatus": put_unused_status,
+        "statusSinkReachable": status_sink_body["bridge"]["reachable"],
+        "sinkTokenLeaked": sink_token_leaked,
+        "redirTokenLeaked": redir_token_leaked,
+        "putBridgeStatus": put_bridge_status,
+        "statusBridgeReachable": status_bridge_body["bridge"]["reachable"],
+        "statusBridgeVersion": status_bridge_body["bridge"]["version"],
+        "bridgeUsedBearer": bridge_used_bearer,
+        "bridgeUsedQueryToken": bridge_used_query_token,
+        "apiRedirBlocked": api_redir_blocked,
+    }))
+finally:
+    sink_srv.shutdown()
+    redir_srv.shutdown()
+    bridge_srv.shutdown()
+`
+  const out = runPython(script)
+  assert.equal(out.privError, 'out_of_range')
+  assert.equal(out.privTlsOk, true, 'tlsPort 443 must remain allowed')
+  assert.equal(out.privEdgeError, 'out_of_range')
+  assert.equal(out.unprivEdgeOk, true)
+  assert.equal(out.putSinkStatus, 400)
+  assert.equal(out.putSinkBody.code, 'INVALID_CONFIG')
+  assert.equal(out.putSinkBody.errors.servicePort, 'not_bridge')
+  assert.equal(out.putRedirStatus, 400)
+  assert.equal(out.putUnusedStatus, 200, 'unused port with no listener can still be saved')
+  assert.equal(out.statusSinkReachable, false)
+  assert.equal(out.sinkTokenLeaked, false, 'non-bridge listener must never receive the app token')
+  assert.equal(out.redirTokenLeaked, false, 'redirector must never receive the app token')
+  assert.equal(out.putBridgeStatus, 200)
+  assert.equal(out.statusBridgeReachable, true)
+  assert.equal(out.statusBridgeVersion, '0.3.2')
+  assert.equal(out.bridgeUsedBearer, true, 'bridge API calls must authenticate with Authorization: Bearer')
+  assert.equal(out.bridgeUsedQueryToken, false, 'bridge calls must not pass token in query string')
+  assert.equal(out.apiRedirBlocked, true, '3xx redirects on bridge API calls must be blocked')
+})
+

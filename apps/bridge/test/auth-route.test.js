@@ -9,6 +9,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -397,3 +398,58 @@ test('POST /auth and POST /api/auth/login emit Secure cookie under loopback X-Fo
     await srv.stop()
   }
 })
+
+test('/healthz returns HMAC proof for nonce and API accepts Authorization: Bearer', async () => {
+  const srv = await startBridge()
+  try {
+    // Plain /healthz omits proof
+    const plainHealth = await fetch(`${srv.baseUrl}/healthz`)
+    assert.equal(plainHealth.status, 200)
+    const plainBody = await plainHealth.json()
+    assert.equal(plainBody.ok, true)
+    assert.equal('proof' in plainBody, false)
+
+    // /healthz?nonce=... returns HMAC-SHA256 proof keyed by the bridge app token
+    const nonce = 'test-nonce-0123456789abcdef'
+    const proofRes = await fetch(`${srv.baseUrl}/healthz?nonce=${encodeURIComponent(nonce)}`)
+    assert.equal(proofRes.status, 200)
+    const proofBody = await proofRes.json()
+    const expected = crypto
+      .createHmac('sha256', srv.token)
+      .update(`hermes-pilot-healthz:${nonce}`)
+      .digest('hex')
+    assert.equal(proofBody.ok, true)
+    assert.equal(proofBody.proof, expected)
+
+    // Invalid nonce (invalid chars / too long) omits proof
+    const badNonceRes = await fetch(`${srv.baseUrl}/healthz?nonce=${encodeURIComponent('bad nonce!')}`)
+    assert.equal(badNonceRes.status, 200)
+    const badNonceBody = await badNonceRes.json()
+    assert.equal('proof' in badNonceBody, false)
+
+    // Valid Authorization: Bearer token authorizes GET /api/me
+    const bearerOk = await fetch(`${srv.baseUrl}/api/me`, {
+      headers: { authorization: `Bearer ${srv.token}` },
+    })
+    assert.equal(bearerOk.status, 200)
+    const meBody = await bearerOk.json()
+    assert.equal(meBody.ok, true)
+
+    // Wrong Authorization: Bearer token is rejected with 401
+    const bearerBad = await fetch(`${srv.baseUrl}/api/me`, {
+      headers: { authorization: 'Bearer wrong-token' },
+    })
+    assert.equal(bearerBad.status, 401)
+
+    // State-changing Bearer request still requires x-client: mobile
+    const postNoClient = await fetch(`${srv.baseUrl}/api/repos`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${srv.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    assert.equal(postNoClient.status, 401)
+  } finally {
+    await srv.stop()
+  }
+})
+

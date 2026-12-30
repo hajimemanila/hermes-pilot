@@ -18,15 +18,21 @@ Design notes
 
 from __future__ import annotations
 
+import errno
+import hashlib
+import hmac
 import json
 import os
 import platform as platform_module
 import re
+import secrets
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -36,8 +42,12 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 
 #: Bridge default port (SPEC §8.1).
 DEFAULT_PORT = 4097
+#: Unprivileged port floor for `servicePort` (prevents targeting privileged local services).
+SERVICE_PORT_MIN = 1024
 #: Bridge binds loopback; the dashboard plugin talks to it server-side.
 BRIDGE_HOST = "127.0.0.1"
+#: Short TTL for cached `(base, token_fingerprint)` bridge identity checks.
+BRIDGE_VERIFY_TTL = 5.0
 #: Service unit per platform (SPEC §5.3 / D9).
 SERVICE_UNITS = {"darwin": "ai.hermes.pilot", "linux": "hermes-pilot.service"}
 SERVICE_MANAGERS = {"darwin": "launchd", "linux": "systemd"}
@@ -183,7 +193,8 @@ def read_config(config_path: Path | str) -> dict[str, Any]:
     raw_port = raw.get("servicePort")
     if raw_port is not None and str(raw_port).strip():
         try:
-            cfg["servicePort"] = int(str(raw_port).strip())
+            parsed_port = int(str(raw_port).strip())
+            cfg["servicePort"] = parsed_port if SERVICE_PORT_MIN <= parsed_port <= 65535 else DEFAULT_PORT
         except (TypeError, ValueError):
             cfg["servicePort"] = DEFAULT_PORT
     else:
@@ -220,7 +231,13 @@ def shorten_path(path: str, home: Optional[Path] = None) -> str:
 
 
 def _coerce_port(
-    raw: Any, field: str, errors: dict[str, str], messages: dict[str, str], *, allow_null: bool = False
+    raw: Any,
+    field: str,
+    errors: dict[str, str],
+    messages: dict[str, str],
+    *,
+    allow_null: bool = False,
+    min_port: int = 1,
 ) -> Optional[int]:
     """Validate a TCP port; ``None`` means "not configured" when *allow_null*."""
     if raw is None or (isinstance(raw, str) and not raw.strip()):
@@ -233,11 +250,11 @@ def _coerce_port(
         value = int(str(raw).strip())
     except (TypeError, ValueError):
         errors[field] = "not_a_number"
-        messages[field] = "Port must be a number between 1 and 65535"
+        messages[field] = f"Port must be a number between {min_port} and 65535"
         return None
-    if not 1 <= value <= 65535:
+    if not min_port <= value <= 65535:
         errors[field] = "out_of_range"
-        messages[field] = "Port must be between 1 and 65535"
+        messages[field] = f"Port must be between {min_port} and 65535"
         return None
     return value
 
@@ -318,7 +335,7 @@ def validate_config(
     if "tlsPort" not in errors:
         value["tlsPort"] = tls_port
 
-    service_port = _coerce_port(raw.get("servicePort"), "servicePort", errors, messages)
+    service_port = _coerce_port(raw.get("servicePort"), "servicePort", errors, messages, min_port=SERVICE_PORT_MIN)
     if "servicePort" not in errors:
         value["servicePort"] = service_port
 
@@ -360,6 +377,7 @@ def write_config_atomic(config_path: Path | str, value: Mapping[str, Any]) -> di
         except OSError:
             pass
         raise
+    clear_bridge_verification_cache()
     return payload
 
 
@@ -455,6 +473,118 @@ def lan_ip(timeout: float = 0.3) -> Optional[str]:
     return ip if ip and not ip.startswith("127.") else None
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse all HTTP 3xx redirects so loopback bridge calls cannot be bounced."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f"Redirect blocked ({code})", headers, fp)
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
+_VERIFY_LOCK = threading.Lock()
+_VERIFIED_BRIDGES: dict[tuple[str, str], float] = {}
+
+
+def clear_bridge_verification_cache() -> None:
+    """Clear cached bridge identity verification entries."""
+    with _VERIFY_LOCK:
+        _VERIFIED_BRIDGES.clear()
+
+
+def _token_fingerprint(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+
+
+def _normalize_bridge_base(base: str) -> Optional[str]:
+    """Validate that *base* is ``http://127.0.0.1:<unprivileged-port>``."""
+    try:
+        parsed = urllib.parse.urlsplit(base.rstrip("/"))
+    except ValueError:
+        return None
+    if parsed.scheme != "http" or parsed.hostname != BRIDGE_HOST:
+        return None
+    if parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if port is None or not SERVICE_PORT_MIN <= port <= 65535:
+        return None
+    return f"http://{BRIDGE_HOST}:{port}"
+
+
+def _evict_verified_bridge(base: str, token: Optional[str]) -> None:
+    if not token:
+        return
+    key = (base, _token_fingerprint(token))
+    with _VERIFY_LOCK:
+        _VERIFIED_BRIDGES.pop(key, None)
+
+
+def probe_bridge_identity(
+    base: str,
+    token: Optional[str],
+    *,
+    timeout: float = 2.0,
+    use_cache: bool = True,
+) -> str:
+    """Verify that *base* is the Hermes Pilot bridge via ``/healthz?nonce=...`` HMAC proof.
+
+    Returns ``"verified"``, ``"unreachable"`` (nothing listening / ECONNREFUSED),
+    or ``"unverified"`` (listener responded without a valid HMAC proof or invalid base).
+    """
+    norm_base = _normalize_bridge_base(base)
+    if norm_base is None:
+        return "unverified"
+    cache_key: Optional[tuple[str, str]] = (norm_base, _token_fingerprint(token)) if token else None
+    if use_cache and cache_key is not None:
+        now = time.monotonic()
+        with _VERIFY_LOCK:
+            expires = _VERIFIED_BRIDGES.get(cache_key)
+            if expires is not None and expires > now:
+                return "verified"
+            _VERIFIED_BRIDGES.pop(cache_key, None)
+
+    nonce = secrets.token_hex(16)
+    probe_url = f"{norm_base}/healthz?{urllib.parse.urlencode({'nonce': nonce})}"
+    req = urllib.request.Request(probe_url, headers={"accept": "application/json"}, method="GET")
+    try:
+        with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as response:
+            if getattr(response, "status", 200) != 200:
+                return "unverified"
+            payload = json.loads(response.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError:
+        return "unverified"
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        if isinstance(reason, ConnectionRefusedError) or getattr(reason, "errno", None) == errno.ECONNREFUSED:
+            return "unreachable"
+        return "unverified"
+    except ConnectionRefusedError:
+        return "unreachable"
+    except (OSError, ValueError):
+        return "unverified"
+
+    if not token or not isinstance(payload, Mapping) or payload.get("ok") is not True:
+        return "unverified"
+    proof = payload.get("proof")
+    if not isinstance(proof, str) or not proof:
+        return "unverified"
+    expected = hmac.new(
+        token.encode("utf-8"),
+        f"hermes-pilot-healthz:{nonce}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(proof, expected):
+        return "unverified"
+
+    if cache_key is not None:
+        with _VERIFY_LOCK:
+            _VERIFIED_BRIDGES[cache_key] = time.monotonic() + BRIDGE_VERIFY_TTL
+    return "verified"
+
+
 def bridge_request(
     base: str,
     path: str,
@@ -466,15 +596,23 @@ def bridge_request(
 ) -> Any:
     """Call the bridge with the app token server-side (GET/POST/PUT/DELETE).
 
+    Verifies bridge identity via ``/healthz?nonce=...`` HMAC proof before sending
+    ``Authorization: Bearer <token>``, and blocks all HTTP 3xx redirects.
     A 4xx/5xx answer is returned as its JSON envelope (the bridge always sends
     ``{ok:false, error, code?}``) so callers can pass the reason on; only a
-    transport failure raises :class:`BridgeUnavailable`.
+    transport, verification, or redirect failure raises :class:`BridgeUnavailable`.
     """
-    url = base.rstrip("/") + path
-    if token:
-        sep = "&" if "?" in url else "?"
-        url = f"{url}{sep}{urllib.parse.urlencode({'t': token})}"
+    norm_base = _normalize_bridge_base(base)
+    if norm_base is None or not path.startswith("/") or path.startswith("//"):
+        raise BridgeUnavailable(f"bridge {base} target rejected")
+    status = probe_bridge_identity(norm_base, token, timeout=min(timeout, 2.0), use_cache=True)
+    if status != "verified":
+        raise BridgeUnavailable(f"bridge {norm_base} identity verification failed ({status})")
+
+    url = norm_base + path
     headers = {"accept": "application/json"}
+    if token:
+        headers["authorization"] = f"Bearer {token}"
     if method.upper() not in ("GET", "HEAD"):
         # The bridge rejects a state-changing request without this marker
         # (`apps/bridge/src/auth.js` → `x-client` must be `mobile`), 401 otherwise.
@@ -485,9 +623,14 @@ def bridge_request(
         headers["content-type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - loopback only
+        with _NO_REDIRECT_OPENER.open(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            _evict_verified_bridge(norm_base, token)
+            raise BridgeUnavailable(f"bridge {norm_base} returned redirect {exc.code}") from exc
+        if exc.code == 401:
+            _evict_verified_bridge(norm_base, token)
         raw = exc.read().decode("utf-8", "replace")
         try:
             payload = json.loads(raw or "{}")
@@ -499,9 +642,11 @@ def bridge_request(
             return out
         return {"ok": False, "code": f"HTTP_{exc.code}", "error": f"bridge HTTP {exc.code}"}
     except urllib.error.URLError as exc:
-        raise BridgeUnavailable(f"bridge {base} unreachable: {exc}") from exc
+        _evict_verified_bridge(norm_base, token)
+        raise BridgeUnavailable(f"bridge {norm_base} unreachable: {exc}") from exc
     except (OSError, ValueError) as exc:
-        raise BridgeUnavailable(f"bridge {base} returned no JSON: {exc}") from exc
+        _evict_verified_bridge(norm_base, token)
+        raise BridgeUnavailable(f"bridge {norm_base} returned no JSON: {exc}") from exc
 
 
 def bridge_get(base: str, path: str, token: Optional[str], timeout: float = 4.0) -> Any:

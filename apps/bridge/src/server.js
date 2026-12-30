@@ -669,7 +669,13 @@ const server = http.createServer(async (req, res) => {
     }
     logAssetAccess(cfg, req, url)
 
-    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, version: VERSION })
+    if (url.pathname === '/healthz') {
+      const body = { ok: true, version: VERSION }
+      const nonce = url.searchParams.get('nonce')
+      const proof = nonce ? auth.healthProof(nonce) : null
+      if (proof) body.proof = proof
+      return sendJson(res, 200, body)
+    }
 
     // 認証（GET /auth はログイン画面表示のみ、POST /auth でトークン交換）
     if (url.pathname === '/auth') {
