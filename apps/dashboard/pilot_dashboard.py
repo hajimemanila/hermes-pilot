@@ -30,6 +30,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Optional
 
@@ -1114,37 +1115,45 @@ def build_pipeline(
         "specReady": [],
     }
 
-    try:
-        # GET はブリッジの生死判定だけに使う（ランナー切替は廃止済み）
-        request(base, "/api/architect/config", token, method="GET")
-    except BridgeUnavailable as exc:
+    status_err: Optional[BridgeUnavailable] = None
+    jobs_err: Optional[BridgeUnavailable] = None
+    status: Any = None
+    jobs: Any = None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        status_future = pool.submit(request, base, "/api/pipeline/status", token, method="GET")
+        jobs_future = pool.submit(request, base, "/api/architect/jobs" + query, token, method="GET")
+        try:
+            status = status_future.result()
+        except BridgeUnavailable as exc:
+            status_err = exc
+        try:
+            jobs = jobs_future.result()
+        except BridgeUnavailable as exc:
+            jobs_err = exc
+
+    if isinstance(status, Mapping) and status.get("ok"):
+        payload["pipeline"] = {
+            "pilotProfile": status.get("pilotProfile"),
+            "availableProfiles": status.get("availableProfiles") or [],
+            "soul": status.get("soul"),
+            "hermes": status.get("hermes"),
+            "profileSkills": status.get("profileSkills"),
+            "antigravity": [{"id": t.get("id"), "available": bool(t.get("available")), "present": t.get("present") or [], "missing": t.get("missing") or []} for t in (status.get("antigravity") or []) if isinstance(t, Mapping)],
+        }
+
+    if isinstance(jobs, Mapping) and jobs.get("ok"):
+        raw_jobs = jobs.get("jobs") or []
+        payload["jobs"] = [{"id": j.get("id"), "status": j.get("status"), "runner": j.get("runner"), "autoStart": bool(j.get("autoStart")), "spec": j.get("spec"), "createdAt": j.get("createdAt")} for j in raw_jobs[:6] if isinstance(j, Mapping)]
+        payload["jobCount"] = len(raw_jobs)
+        payload["pending"] = [{"path": p.get("path"), "title": p.get("title"), "pendingCount": p.get("pendingCount")} for p in (jobs.get("pending") or [])[:6] if isinstance(p, Mapping)]
+        payload["specReady"] = [{"spec": s.get("spec"), "title": s.get("title"), "batchCount": s.get("batchCount"), "launched": bool(s.get("launched"))} for s in (jobs.get("specReady") or [])[:6] if isinstance(s, Mapping)]
+
+    if status_err is not None and jobs_err is not None:
         payload["source"] = "offline"
-        payload["notice"] = str(exc)
-
-    try:
-        status = request(base, "/api/pipeline/status", token, method="GET")
-        if isinstance(status, Mapping) and status.get("ok"):
-            payload["pipeline"] = {
-                "pilotProfile": status.get("pilotProfile"),
-                "availableProfiles": status.get("availableProfiles") or [],
-                "soul": status.get("soul"),
-                "hermes": status.get("hermes"),
-                "profileSkills": status.get("profileSkills"),
-                "antigravity": [{"id": t.get("id"), "available": bool(t.get("available")), "present": t.get("present") or [], "missing": t.get("missing") or []} for t in (status.get("antigravity") or []) if isinstance(t, Mapping)],
-            }
-    except BridgeUnavailable:
-        pass
-
-    try:
-        jobs = request(base, "/api/architect/jobs" + query, token, method="GET")
-        if isinstance(jobs, Mapping) and jobs.get("ok"):
-            raw_jobs = jobs.get("jobs") or []
-            payload["jobs"] = [{"id": j.get("id"), "status": j.get("status"), "runner": j.get("runner"), "autoStart": bool(j.get("autoStart")), "spec": j.get("spec"), "createdAt": j.get("createdAt")} for j in raw_jobs[:6] if isinstance(j, Mapping)]
-            payload["jobCount"] = len(raw_jobs)
-            payload["pending"] = [{"path": p.get("path"), "title": p.get("title"), "pendingCount": p.get("pendingCount")} for p in (jobs.get("pending") or [])[:6] if isinstance(p, Mapping)]
-            payload["specReady"] = [{"spec": s.get("spec"), "title": s.get("title"), "batchCount": s.get("batchCount"), "launched": bool(s.get("launched"))} for s in (jobs.get("specReady") or [])[:6] if isinstance(s, Mapping)]
-    except BridgeUnavailable:
-        pass
+    first_err = status_err if status_err is not None else jobs_err
+    if first_err is not None:
+        payload["notice"] = str(first_err)
 
     return redact(payload, token)
 
