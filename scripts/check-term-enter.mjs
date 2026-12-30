@@ -177,9 +177,18 @@ async function main() {
       sessionId,
     )
 
-    // 認証は 1 回だけ `/auth?t=…` を踏んで Cookie にする（トークンは出力しない）
-    await cdp.send('Page.navigate', { url: `${base}/auth?t=${encodeURIComponent(token)}` }, sessionId)
+    // 認証は POST /api/auth/login で Cookie を確立する（トークンは URL や出力に出さない）
+    await cdp.send('Page.navigate', { url: `${base}/auth` }, sessionId)
     await waitFor(async () => (await cdp.eval('document.readyState', sessionId)) === 'complete', 10000)
+    await cdp.send(
+      'Runtime.evaluate',
+      {
+        expression: `fetch('/api/auth/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-client': 'mobile' }, body: JSON.stringify({ token: ${JSON.stringify(token)} }) }).then((r) => r.ok)`,
+        awaitPromise: true,
+        returnByValue: true,
+      },
+      sessionId,
+    )
     /*
      * Service Worker を外してから本体を開く。SW が新しい版へ切り替わると `controllerchange` で
      * 1 回 `location.reload()` するので（`main.jsx`）、その最中に測ると「nav 0 件」で落ちる

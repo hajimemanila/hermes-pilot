@@ -15,7 +15,7 @@ import { celebrate, getActiveVibe, initVibe } from './lib/vibe.js'
 import { useI18n } from './i18n/index.js'
 import { t as tGlobal } from './i18n/lang.js'
 import { initTheme } from './lib/theme.js'
-import { consumePairToken } from './lib/pairing.js'
+import { consumePairToken, loginWithToken } from './lib/pairing.js'
 import { isChunkLoadError, reloadForChunkError, retryImport } from './lib/lazyRetry.js'
 import { HM_EVENTS, emitHmEvent } from './contracts/events.js'
 import { HM_STORAGE } from './contracts/storage.js'
@@ -213,6 +213,8 @@ export function App() {
   overviewRef.current = overview
   const [authNeeded, setAuthNeeded] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
+  const [loginError, setLoginError] = useState(null)
+  const [loginBusy, setLoginBusy] = useState(false)
   const [toast, setToast] = useState(null)
   const [booting, setBooting] = useState(true)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -793,30 +795,54 @@ export function App() {
 
   // 殻は公開・データは認証の内側なので、未ログインならここでトークンを入れる
   if (authNeeded) {
+    const submitLogin = async (e) => {
+      e.preventDefault()
+      const clean = tokenInput.trim()
+      if (!clean || loginBusy) return
+      setLoginBusy(true)
+      setLoginError(null)
+      const res = await loginWithToken(clean)
+      if (!mountedRef.current) return
+      setLoginBusy(false)
+      if (res.ok) {
+        setTokenInput('')
+        setAuthNeeded(false)
+        await refresh()
+        return
+      }
+      if (res.status === 429) setLoginError(t('app.loginRateLimited'))
+      else if (res.error === 'OFFLINE') setLoginError(t('app.loginOffline'))
+      else setLoginError(t('app.loginInvalid'))
+    }
     return (
-      <div className="login">
+      <form className="login" onSubmit={submitLogin}>
         <h1>Hermes Pilot</h1>
         <p>{t('app.loginPrompt')}</p>
         <FormField label={t('app.loginTokenLabel')}>
           <input
+            type="password"
             value={tokenInput}
-            onChange={(e) => setTokenInput(e.target.value)}
+            onChange={(e) => {
+              setTokenInput(e.target.value)
+              if (loginError) setLoginError(null)
+            }}
             placeholder="~/.hermes/plugin-data/hermes-pilot/token"
+            autoComplete="off"
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
           />
         </FormField>
-        <button
-          onClick={() => {
-            const clean = tokenInput.trim()
-            if (clean) location.href = `/auth?t=${encodeURIComponent(clean)}`
-          }}
-        >
+        {loginError && (
+          <p className="login-error" role="alert">
+            {loginError}
+          </p>
+        )}
+        <button type="submit" disabled={loginBusy || !tokenInput.trim()}>
           {t('app.loginButton')}
         </button>
         <p className="hint">{t('app.loginHint')}</p>
-      </div>
+      </form>
     )
   }
 

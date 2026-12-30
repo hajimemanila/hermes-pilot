@@ -44,7 +44,7 @@ import {
 import { createPairCodes } from './pair-codes.js'
 import { createMemosStore } from './memos.js'
 import { getCapabilities } from './capabilities.js'
-import { langOf, readJson, sendError, sendFailure, sendJson } from './http/respond.js'
+import { langOf, readForm, readJson, sendError, sendFailure, sendJson } from './http/respond.js'
 import { errorBody } from './api-errors.js'
 import { loginAllowed, readAllowed, writeAllowed } from './http/rate-limit.js'
 import { loginPage } from './http/login-page.js'
@@ -665,14 +665,44 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, version: VERSION })
 
-  // 認証（/auth はトークン交換のみ）
+  // 認証（GET /auth はログイン画面表示のみ、POST /auth でトークン交換）
   if (url.pathname === '/auth') {
-    const value = auth.exchange(url.searchParams.get('t'))
-    if (!value) {
-      res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }).end(loginPage(req))
+    const htmlHeaders = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }
+    if (req.method === 'GET') {
+      if (!url.searchParams.has('t')) {
+        res.writeHead(200, htmlHeaders).end(loginPage(req))
+        return
+      }
+      if (!loginAllowed()) {
+        res.writeHead(429, htmlHeaders).end(loginPage(req, { error: 'rate_limited' }))
+        return
+      }
+      auth.audit({ kind: 'auth.login', ok: false })
+      res.writeHead(401, htmlHeaders).end(loginPage(req, { error: 'invalid' }))
       return
     }
-    res.writeHead(302, { 'set-cookie': auth.cookieHeader(value), location: '/' }).end()
+    if (req.method !== 'POST') return sendError(res, 405, 'METHOD_NOT_ALLOWED')
+    if (!loginAllowed()) {
+      res.writeHead(429, htmlHeaders).end(loginPage(req, { error: 'rate_limited' }))
+      return
+    }
+    let form
+    try {
+      form = await readForm(req, 4096)
+    } catch {
+      auth.audit({ kind: 'auth.login', ok: false })
+      res.writeHead(400, { ...htmlHeaders, connection: 'close' }).end(loginPage(req, { error: 'invalid' }))
+      return
+    }
+    const given = (form.get('t') ?? '').trim()
+    const value = auth.exchange(given)
+    if (!value) {
+      auth.audit({ kind: 'auth.login', ok: false })
+      res.writeHead(401, htmlHeaders).end(loginPage(req, { error: 'invalid' }))
+      return
+    }
+    auth.audit({ kind: 'auth.login', ok: true })
+    res.writeHead(302, { 'set-cookie': auth.cookieHeader(value), location: '/', 'cache-control': 'no-store' }).end()
     return
   }
 
@@ -707,7 +737,7 @@ const server = http.createServer(async (req, res) => {
 
   if (!isPublicPath(url.pathname) && !auth.authorized(req)) {
     if (url.pathname.startsWith('/api/')) return sendError(res, 401, 'AUTH_REQUIRED')
-    res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }).end(loginPage(req))
+    res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(loginPage(req))
     return
   }
 

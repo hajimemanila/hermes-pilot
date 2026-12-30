@@ -1,0 +1,261 @@
+/**
+ * `/auth` レート制限・監査ログ・POST 移行の回帰テスト。
+ *
+ * - `GET /auth` は `cache-control: no-store` 付きで POST フォームと `type="password"` を返す
+ * - `GET /auth?t=...` はトークンを交換せず、12 回超過で HTTP 429 を返し `audit.jsonl` に記録する
+ * - `POST /auth` はフォーム本文の `t` を検証し、空・超過サイズでもクラッシュしない
+ * - `POST /auth` と `POST /api/auth/login` は同じ `loginAllowed()` 枠（12/60s）を共有する
+ */
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(HERE, '../../..')
+const SERVER = path.join(ROOT, 'apps', 'bridge', 'src', 'server.js')
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer()
+    srv.once('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address()
+      srv.close(() => resolve(port))
+    })
+  })
+}
+
+async function startBridge() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-auth-route-'))
+  const dataDir = path.join(dir, 'data')
+  const port = await freePort()
+  const child = spawn(process.execPath, [SERVER], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      HERMES_HOME: path.join(dir, 'hermes'),
+      HM_DATA: dataDir,
+      HM_STATE_DB: path.join(dir, 'state.db'),
+      HM_HOST: '127.0.0.1',
+      HM_PORT: String(port),
+      HERMES_BASE: 'http://127.0.0.1:9',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+
+  await new Promise((resolve, reject) => {
+    let out = ''
+    const timer = setTimeout(() => reject(new Error(`bridge did not start in time: ${out}`)), 10_000)
+    const onData = (buf) => {
+      out += buf.toString()
+      if (out.includes('/auth')) {
+        clearTimeout(timer)
+        resolve()
+      }
+    }
+    child.stdout.on('data', onData)
+    child.stderr.on('data', onData)
+    child.once('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+    child.once('exit', (code) => {
+      clearTimeout(timer)
+      reject(new Error(`bridge exited early (${code}): ${out}`))
+    })
+  })
+
+  const token = fs.readFileSync(path.join(dataDir, 'token'), 'utf8').trim()
+  const auditPath = path.join(dataDir, 'audit.jsonl')
+  const baseUrl = `http://127.0.0.1:${port}`
+
+  const stop = async () => {
+    if (child.exitCode === null) {
+      child.kill('SIGTERM')
+      await new Promise((resolve) => {
+        const t = setTimeout(() => {
+          child.kill('SIGKILL')
+          resolve()
+        }, 2000)
+        child.once('exit', () => {
+          clearTimeout(t)
+          resolve()
+        })
+      })
+    }
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+
+  return { baseUrl, token, auditPath, stop }
+}
+
+function readAudit(auditPath) {
+  if (!fs.existsSync(auditPath)) return []
+  return fs
+    .readFileSync(auditPath, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+}
+
+test('GET /auth serves POST login form with password input and cache-control: no-store', async () => {
+  const srv = await startBridge()
+  try {
+    const res = await fetch(`${srv.baseUrl}/auth`, { redirect: 'manual' })
+    const html = await res.text()
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.match(html, /<form method="post" action="\/auth">/)
+    assert.equal(html.includes('<form method="get" action="/auth">'), false)
+    assert.match(html, /<input type="password" name="t"/)
+    assert.equal(readAudit(srv.auditPath).length, 0, 'GET /auth without ?t= does not log auth attempt')
+  } finally {
+    await srv.stop()
+  }
+})
+
+test('POST /auth exchanges valid token, rejects empty/oversized bodies cleanly, and audits results', async () => {
+  const srv = await startBridge()
+  try {
+    // Empty body -> 401
+    const emptyRes = await fetch(`${srv.baseUrl}/auth`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: '',
+      redirect: 'manual',
+    })
+    assert.equal(emptyRes.status, 401)
+    assert.equal(emptyRes.headers.get('cache-control'), 'no-store')
+    assert.equal(emptyRes.headers.get('set-cookie'), null)
+
+    // Oversized body (> 4096 bytes) -> 400 without crashing server
+    const bigRes = await fetch(`${srv.baseUrl}/auth`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `t=${'a'.repeat(8192)}`,
+      redirect: 'manual',
+    })
+    assert.equal(bigRes.status, 400)
+    assert.equal(bigRes.headers.get('cache-control'), 'no-store')
+    assert.equal(bigRes.headers.get('set-cookie'), null)
+
+    // Valid token -> 302 with HttpOnly cookie and cache-control: no-store
+    const okRes = await fetch(`${srv.baseUrl}/auth`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `t=${encodeURIComponent(srv.token)}`,
+      redirect: 'manual',
+    })
+    assert.equal(okRes.status, 302)
+    assert.equal(okRes.headers.get('location'), '/')
+    assert.equal(okRes.headers.get('cache-control'), 'no-store')
+    const setCookie = okRes.headers.get('set-cookie')
+    assert.ok(setCookie && setCookie.includes('HttpOnly'), 'sets HttpOnly session cookie')
+
+    // Cookie authorizes /api/capabilities
+    const cookiePair = setCookie.split(';')[0]
+    const capRes = await fetch(`${srv.baseUrl}/api/capabilities`, {
+      headers: { cookie: cookiePair },
+    })
+    assert.equal(capRes.status, 200)
+
+    const entries = readAudit(srv.auditPath)
+    assert.equal(entries.length, 3)
+    assert.equal(entries[0].kind, 'auth.login')
+    assert.equal(entries[0].ok, false)
+    assert.equal(entries[1].kind, 'auth.login')
+    assert.equal(entries[1].ok, false)
+    assert.equal(entries[2].kind, 'auth.login')
+    assert.equal(entries[2].ok, true)
+  } finally {
+    await srv.stop()
+  }
+})
+
+test('GET /auth?t=... never exchanges token, logs failures, and returns 429 after 12 attempts', async () => {
+  const srv = await startBridge()
+  try {
+    // Even with the valid token in query string, GET /auth?t= must NOT authenticate
+    const validGet = await fetch(`${srv.baseUrl}/auth?t=${encodeURIComponent(srv.token)}`, {
+      redirect: 'manual',
+    })
+    assert.equal(validGet.status, 401)
+    assert.equal(validGet.headers.get('set-cookie'), null)
+    assert.equal(validGet.headers.get('cache-control'), 'no-store')
+
+    const statuses = [validGet.status]
+    for (let i = 2; i <= 15; i += 1) {
+      const r = await fetch(`${srv.baseUrl}/auth?t=test-marker-${i}`, { redirect: 'manual' })
+      assert.equal(r.headers.get('cache-control'), 'no-store')
+      statuses.push(r.status)
+    }
+
+    assert.deepEqual(
+      statuses.slice(0, 12),
+      Array(12).fill(401),
+      'first 12 attempts return 401',
+    )
+    assert.deepEqual(
+      statuses.slice(12),
+      [429, 429, 429],
+      'attempts 13..15 return 429',
+    )
+
+    const entries = readAudit(srv.auditPath)
+    assert.equal(entries.length, 12)
+    assert.ok(entries.every((e) => e.kind === 'auth.login' && e.ok === false))
+  } finally {
+    await srv.stop()
+  }
+})
+
+test('/auth and POST /api/auth/login share the same loginAllowed() 12-attempt window', async () => {
+  const srv = await startBridge()
+  try {
+    for (let i = 0; i < 6; i += 1) {
+      const r = await fetch(`${srv.baseUrl}/auth`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `t=wrong-${i}`,
+        redirect: 'manual',
+      })
+      assert.equal(r.status, 401)
+    }
+    for (let i = 0; i < 6; i += 1) {
+      const r = await fetch(`${srv.baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-client': 'mobile' },
+        body: JSON.stringify({ token: `wrong-api-${i}` }),
+      })
+      assert.equal(r.status, 401)
+    }
+
+    // 13th attempt on /auth must be 429
+    const rAuth = await fetch(`${srv.baseUrl}/auth`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `t=${encodeURIComponent(srv.token)}`,
+      redirect: 'manual',
+    })
+    assert.equal(rAuth.status, 429)
+    assert.equal(rAuth.headers.get('cache-control'), 'no-store')
+
+    // 14th attempt on /api/auth/login must also be 429
+    const rApi = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-client': 'mobile' },
+      body: JSON.stringify({ token: srv.token }),
+    })
+    assert.equal(rApi.status, 429)
+    assert.equal(rApi.headers.get('cache-control'), 'no-store')
+  } finally {
+    await srv.stop()
+  }
+})

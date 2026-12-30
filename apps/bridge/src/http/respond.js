@@ -99,3 +99,34 @@ export function readJson(req, limit = 1_000_000) {
     req.on('error', reject)
   })
 }
+
+/** 本文を application/x-www-form-urlencoded として読む（上限 4KB）。 */
+export function readForm(req, limit = 4096) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    let done = false
+    req.on('data', (c) => {
+      if (done) return
+      size += c.length
+      if (size > limit) {
+        done = true
+        reject(Object.assign(new Error('payload too large'), { statusCode: 413 }))
+        req.resume()
+        return
+      }
+      chunks.push(c)
+    })
+    req.on('end', () => {
+      if (done) return
+      done = true
+      if (!chunks.length) return resolve(new URLSearchParams())
+      resolve(new URLSearchParams(Buffer.concat(chunks).toString('utf8')))
+    })
+    req.on('error', (err) => {
+      if (done) return
+      done = true
+      reject(err)
+    })
+  })
+}
