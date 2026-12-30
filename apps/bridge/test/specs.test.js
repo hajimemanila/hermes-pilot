@@ -595,4 +595,176 @@ test('readSpecContent は parsed batches（id / section を含む）を返す', 
   assert.ok(content.batches[0].section.includes('受入条件（Verify）'))
 })
 
+test('launchSpec: serial=false runs concurrently up to 4, wave mode runs concurrently within waves with wave barriers, and serial=true stays sequential', async () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const root = tempDir()
+  writeFile(
+    root,
+    'docs/SPEC-POOL.md',
+    `# SPEC: Pool Test
+
+### Batch B1: One
+- **Objective**: First
+- **Files**:
+  - \`src/f1.js\`
+
+### Batch B2: Two
+- **Objective**: Second
+- **Files**:
+  - \`src/f2.js\`
+
+### Batch B3: Three
+- **Objective**: Third
+- **Files**:
+  - \`src/f3.js\`
+
+### Batch B4: Four
+- **Objective**: Fourth
+- **Files**:
+  - \`src/f4.js\`
+
+### Batch B5: Five
+- **Objective**: Fifth
+- **Files**:
+  - \`src/f5.js\`
+
+### Batch B6: Six
+- **Objective**: Sixth
+- **Files**:
+  - \`src/f6.js\`
+`,
+  )
+
+  // 1. serial: false -> concurrent up to 4, output in input order, no --parent.
+  {
+    let inFlight = 0
+    let maxInFlight = 0
+    const calls = []
+    const runner = async (args) => {
+      calls.push(args)
+      inFlight += 1
+      if (inFlight > maxInFlight) maxInFlight = inFlight
+      try {
+        const m = /^\[(B\d+)\]/.exec(args[4])
+        const id = m[1]
+        const num = Number(id.slice(1))
+        await sleep((7 - num) * 15)
+        if (id === 'B3') return { code: 1, stdout: '', stderr: 'create boom' }
+        return { code: 0, stdout: JSON.stringify({ id: `t_ns_${num}`, status: 'ready' }), stderr: '' }
+      } finally {
+        inFlight -= 1
+      }
+    }
+    const specs = createSpecs({}, { runner, tasks: () => [] })
+    const res = await specs.launchSpec({
+      repoPath: root,
+      board: 'mobile',
+      specRelPath: 'docs/SPEC-POOL.md',
+      serial: false,
+    })
+    assert.ok(maxInFlight > 1, `expected concurrent non-serial launch, got maxInFlight=${maxInFlight}`)
+    assert.ok(maxInFlight <= 4, `expected maxInFlight <= 4, got ${maxInFlight}`)
+    assert.equal(res.ok, false)
+    assert.equal(res.parallelMode, 'none')
+    assert.deepEqual(
+      res.created.map((c) => c.id),
+      ['B1', 'B2', 'B4', 'B5', 'B6'],
+    )
+    assert.deepEqual(
+      res.failed.map((f) => f.id),
+      ['B3'],
+    )
+    assert.ok(calls.every((args) => !args.includes('--parent')))
+  }
+
+  // 2. parallelMode: 'wave' (maxParallel: 3) -> concurrent within each wave, barrier between waves.
+  {
+    let inFlight = 0
+    let maxInFlight = 0
+    const completedWave0 = new Set()
+    const calls = []
+    const runner = async (args) => {
+      calls.push(args)
+      const m = /^\[(B\d+)\]/.exec(args[4])
+      const id = m[1]
+      const num = Number(id.slice(1))
+      if (num >= 4) {
+        assert.equal(completedWave0.size, 3, 'wave 1 must wait for all wave 0 creates to finish')
+      }
+      inFlight += 1
+      if (inFlight > maxInFlight) maxInFlight = inFlight
+      try {
+        await sleep((7 - num) * 15)
+        if (num <= 3) completedWave0.add(id)
+        return { code: 0, stdout: JSON.stringify({ id: `t_w_${num}`, status: 'ready' }), stderr: '' }
+      } finally {
+        inFlight -= 1
+      }
+    }
+    const specs = createSpecs({}, { runner, tasks: () => [] })
+    const res = await specs.launchSpec({
+      repoPath: root,
+      board: 'mobile',
+      specRelPath: 'docs/SPEC-POOL.md',
+      parallelMode: 'wave',
+      maxParallel: 3,
+    })
+    assert.equal(res.ok, true)
+    assert.equal(res.parallelMode, 'wave')
+    assert.equal(maxInFlight, 3, `expected wave concurrency of 3, got ${maxInFlight}`)
+    assert.deepEqual(
+      res.created.map((c) => ({ id: c.id, wave: c.wave })),
+      [
+        { id: 'B1', wave: 0 },
+        { id: 'B2', wave: 0 },
+        { id: 'B3', wave: 0 },
+        { id: 'B4', wave: 1 },
+        { id: 'B5', wave: 1 },
+        { id: 'B6', wave: 1 },
+      ],
+    )
+    // Wave 0 batches have no --parent; Wave 1 batches chain to B3 (t_w_3).
+    for (let i = 0; i < 3; i += 1) assert.equal(calls[i].includes('--parent'), false)
+    for (let i = 3; i < 6; i += 1) {
+      const parentIdx = calls[i].indexOf('--parent')
+      assert.ok(parentIdx > -1)
+      assert.equal(calls[i][parentIdx + 1], 't_w_3')
+    }
+  }
+
+  // 3. serial: true (default) -> strictly sequential (maxInFlight === 1) with --parent chaining.
+  {
+    let inFlight = 0
+    let maxInFlight = 0
+    const calls = []
+    const runner = async (args) => {
+      calls.push(args)
+      inFlight += 1
+      if (inFlight > maxInFlight) maxInFlight = inFlight
+      try {
+        const m = /^\[(B\d+)\]/.exec(args[4])
+        const num = Number(m[1].slice(1))
+        await sleep(10)
+        return { code: 0, stdout: JSON.stringify({ id: `t_s_${num}`, status: 'ready' }), stderr: '' }
+      } finally {
+        inFlight -= 1
+      }
+    }
+    const specs = createSpecs({}, { runner, tasks: () => [] })
+    const res = await specs.launchSpec({
+      repoPath: root,
+      board: 'mobile',
+      specRelPath: 'docs/SPEC-POOL.md',
+      batchIds: ['B1', 'B2', 'B3'],
+    })
+    assert.equal(res.ok, true)
+    assert.equal(res.parallelMode, 'serial')
+    assert.equal(maxInFlight, 1, 'serial mode must stay strictly sequential')
+    assert.equal(calls[0].includes('--parent'), false)
+    assert.equal(calls[1][calls[1].indexOf('--parent') + 1], 't_s_1')
+    assert.equal(calls[2][calls[2].indexOf('--parent') + 1], 't_s_2')
+  }
+})
+
+
 

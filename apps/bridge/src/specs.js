@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ApiError } from './api-errors.js'
+import { DEFAULT_CONCURRENCY, mapWithConcurrency } from './lib/async-pool.js'
 import { outcomeOf, runHermes } from './lib/cli.js'
 import { DEFAULT_LANG, normalizeLang } from './lang.js'
 import { writeFileAtomic } from './lib/atomic.js'
@@ -579,33 +580,103 @@ export function createSpecs(cfg = {}, deps = {}) {
     const created = []
     const skipped = []
     const failed = []
-    for (let idx = 0; idx < batches.length; idx += 1) {
-      const batch = batches[idx]
-      const waveEntry = wavePlan?.entries[idx] ?? null
-      const parentId = waveEntry ? (waveEntry.parentBatchId ? taskIdByBatch.get(waveEntry.parentBatchId) ?? null : null) : (chain ? prevTaskId : null)
-      const open = findOpenBatchTask(existing, batch.id, specRelPath, { specMtime })
-      if (open) {
-        skipped.push({ id: batch.id, title: batch.title, reason: 'exists', taskId: open.id, status: open.status })
-        if (open.id) { taskIdByBatch.set(batch.id, open.id); if (chain) prevTaskId = open.id }
-        continue
+
+    const applyCreateOutcome = (item, outcome) => {
+      const { batch, waveEntry, title } = item
+      if (outcome.status === 'rejected') {
+        const err = outcome.reason
+        failed.push({
+          id: batch.id,
+          title,
+          code: 'CREATE_FAILED',
+          error: String(err?.message ?? err ?? '').trim().slice(0, 400),
+        })
+        return
       }
-      const title = buildTaskTitle(batch)
-      const body = decorateWaveTaskBody(buildTaskBody({ specRelPath, repoPath, board, batch, chat, lang }), waveEntry)
-      if (dryRun) { created.push({ id: batch.id, title, taskId: null, dryRun: true, ...(waveEntry ? { wave: waveEntry.waveIndex } : {}) }); continue }
-      const args = ['kanban', '--board', board, 'create', title, '--json', '--body', body]
-      if (assignee) args.push('--assignee', assignee)
-      if (chain && parentId) args.push('--parent', parentId)
-      const res = await run(args)
+      const res = outcome.value
       if (res.code !== 0) {
         failed.push({ id: batch.id, title, code: 'CREATE_FAILED', error: (res.stderr || res.stdout || '').trim().slice(0, 400) })
-        continue
+        return
       }
       const task = parseCreatedTask(res.stdout)
-      if (!task?.id) { failed.push({ id: batch.id, title, code: 'TASK_ID_MISSING' }); continue }
+      if (!task?.id) {
+        failed.push({ id: batch.id, title, code: 'TASK_ID_MISSING' })
+        return
+      }
       created.push({ id: batch.id, title, taskId: task.id, status: task.status ?? 'ready', ...(waveEntry ? { wave: waveEntry.waveIndex } : {}) })
       taskIdByBatch.set(batch.id, task.id)
       if (chain) prevTaskId = task.id
       existing = [...existing, { id: task.id, title, status: task.status ?? 'ready' }]
+    }
+
+    const runBatchGroup = async (entries, concurrency) => {
+      const prepared = entries.map(({ batch, waveEntry }) => {
+        const parentId = waveEntry ? (waveEntry.parentBatchId ? taskIdByBatch.get(waveEntry.parentBatchId) ?? null : null) : null
+        const open = findOpenBatchTask(existing, batch.id, specRelPath, { specMtime })
+        if (open) return { kind: 'skipped', batch, waveEntry, open }
+        const title = buildTaskTitle(batch)
+        const body = decorateWaveTaskBody(buildTaskBody({ specRelPath, repoPath, board, batch, chat, lang }), waveEntry)
+        if (dryRun) return { kind: 'dryRun', batch, waveEntry, title }
+        const args = ['kanban', '--board', board, 'create', title, '--json', '--body', body]
+        if (assignee) args.push('--assignee', assignee)
+        if (chain && parentId) args.push('--parent', parentId)
+        return { kind: 'create', batch, waveEntry, title, args }
+      })
+      const toCreate = prepared.filter((item) => item.kind === 'create')
+      const outcomes = await mapWithConcurrency(toCreate, (item) => run(item.args), { concurrency })
+      const outcomeByBatch = new Map(toCreate.map((item, idx) => [item.batch.id, outcomes[idx]]))
+      for (const item of prepared) {
+        if (item.kind === 'skipped') {
+          skipped.push({ id: item.batch.id, title: item.batch.title, reason: 'exists', taskId: item.open.id, status: item.open.status })
+          if (item.open.id) {
+            taskIdByBatch.set(item.batch.id, item.open.id)
+            if (chain) prevTaskId = item.open.id
+          }
+          continue
+        }
+        if (item.kind === 'dryRun') {
+          created.push({ id: item.batch.id, title: item.title, taskId: null, dryRun: true, ...(item.waveEntry ? { wave: item.waveEntry.waveIndex } : {}) })
+          continue
+        }
+        applyCreateOutcome(item, outcomeByBatch.get(item.batch.id))
+      }
+    }
+
+    if (wavePlan) {
+      const waveGroups = []
+      for (const waveEntry of wavePlan.entries) {
+        const last = waveGroups[waveGroups.length - 1]
+        if (last && last.waveIndex === waveEntry.waveIndex) last.entries.push({ batch: waveEntry.batch, waveEntry })
+        else waveGroups.push({ waveIndex: waveEntry.waveIndex, entries: [{ batch: waveEntry.batch, waveEntry }] })
+      }
+      const waveConcurrency = Math.min(DEFAULT_CONCURRENCY, wavePlan.maxParallel)
+      for (const group of waveGroups) {
+        await runBatchGroup(group.entries, waveConcurrency)
+      }
+    } else if (!chain) {
+      await runBatchGroup(
+        batches.map((batch) => ({ batch, waveEntry: null })),
+        DEFAULT_CONCURRENCY,
+      )
+    } else {
+      for (let idx = 0; idx < batches.length; idx += 1) {
+        const batch = batches[idx]
+        const parentId = prevTaskId
+        const open = findOpenBatchTask(existing, batch.id, specRelPath, { specMtime })
+        if (open) {
+          skipped.push({ id: batch.id, title: batch.title, reason: 'exists', taskId: open.id, status: open.status })
+          if (open.id) { taskIdByBatch.set(batch.id, open.id); prevTaskId = open.id }
+          continue
+        }
+        const title = buildTaskTitle(batch)
+        const body = decorateWaveTaskBody(buildTaskBody({ specRelPath, repoPath, board, batch, chat, lang }), null)
+        if (dryRun) { created.push({ id: batch.id, title, taskId: null, dryRun: true }); continue }
+        const args = ['kanban', '--board', board, 'create', title, '--json', '--body', body]
+        if (assignee) args.push('--assignee', assignee)
+        if (parentId) args.push('--parent', parentId)
+        const res = await run(args)
+        applyCreateOutcome({ batch, waveEntry: null, title }, { status: 'fulfilled', value: res })
+      }
     }
 
     const ok = failed.length === 0
