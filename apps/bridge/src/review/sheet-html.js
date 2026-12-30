@@ -245,13 +245,14 @@ export function reviewMockHeaders() {
  */
 export const REVIEW_VIEW_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " +
-  "frame-src 'self'; connect-src 'self'; img-src data:"
+  "frame-src 'self'; frame-ancestors 'self'; connect-src 'self'; img-src data:"
 
 /** `/api/review/:id/view` のレスポンスヘッダ。 */
 export function reviewViewHeaders() {
   return {
     'content-type': 'text/html; charset=utf-8',
     'content-security-policy': REVIEW_VIEW_CSP,
+    'x-frame-options': 'SAMEORIGIN',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
   }
@@ -259,7 +260,12 @@ export function reviewViewHeaders() {
 
 /** JSON を `<script>` の中へ安全に埋める（`</script>` での脱出を潰す）。 */
 function scriptJson(value) {
-  return JSON.stringify(String(value)).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
+  return JSON.stringify(String(value))
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
 }
 
 /**
@@ -347,7 +353,9 @@ html,body{margin:0;height:100%;background:#f6f4ef;color:#1b1a17;font-family:-app
   function title(el) {
     return (el && ((el.error && el.error.message) || el.message)) || 'unknown';
   }
+  var frame = document.getElementById('akViewSheet');
   window.addEventListener('message', function (ev) {
+    if (!frame || !frame.contentWindow || ev.source !== frame.contentWindow) return;
     var d = ev.data;
     if (!d) return;
     if (d.type !== 'review:reply') return;
@@ -370,7 +378,6 @@ html,body{margin:0;height:100%;background:#f6f4ef;color:#1b1a17;font-family:-app
     });
   });
   // Do not show a blank white screen when the sheet cannot be loaded (404 and so on)
-  var frame = document.getElementById('akViewSheet');
   if (frame) frame.addEventListener('error', function () { note(false, fill(TXT.sheetLoadFailed, 'src', SHEET)); });
 })();
 </script>
@@ -393,6 +400,7 @@ html,body{margin:0;height:100%;background:#f6f4ef;color:#1b1a17;font-family:-app
 export function injectReviewBridge(html, taskId, lang = 'en') {
   const L = lang === 'ja' ? 'ja' : 'en'
   const T = htmlText(L)
+  const id = String(taskId)
   // 受理マーカーは CJK を含むので ASCII エスケープで埋める（`?lang=en` の出力に CJK を残さない）。
   const jsMark = asciiScriptString(REPLY_MARK_SOURCE)
   const jsText = {
@@ -419,7 +427,7 @@ export function injectReviewBridge(html, taskId, lang = 'en') {
   const script = `
 <script>
 (function () {
-  var TASK = ${JSON.stringify(String(taskId))};
+  var TASK = ${scriptJson(id)};
   var MARK = new RegExp(${jsMark});
   var TXT = { sent: ${jsText.sent}, manual: ${jsText.manual}, button: ${jsText.button}, note: ${jsText.note} };
   // Fills one placeholder
