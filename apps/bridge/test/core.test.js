@@ -116,6 +116,73 @@ test('認証: 壊れたパーセントエンコードの Cookie や不正 URL �
   assert.equal(auth.authorized({ url: 'http://[invalid', headers: {}, method: 'GET' }), false)
 })
 
+test('認証: cookieHeader は HTTPS（直接 TLS / ループバック X-Forwarded-Proto）のときだけ Secure を付与する', () => {
+  const dir = tmp('hm-auth-cookie-')
+  const auth = createAuth(cfgFor(dir))
+  const expectedBase = 'hm_session=tok123; Path=/; HttpOnly; SameSite=Strict; Max-Age=1'
+
+  // req なし・平文 HTTP では Secure を付けない
+  assert.equal(auth.cookieHeader('tok123'), expectedBase)
+  assert.equal(
+    auth.cookieHeader('tok123', { socket: { remoteAddress: '127.0.0.1' }, headers: {} }),
+    expectedBase,
+  )
+  assert.equal(
+    auth.cookieHeader('tok123', {
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: { 'x-forwarded-proto': 'http' },
+    }),
+    expectedBase,
+  )
+
+  // 直接 TLS（非ループバックでも Secure を付与）
+  assert.equal(
+    auth.cookieHeader('tok123', {
+      socket: { encrypted: true, remoteAddress: '203.0.113.5' },
+      headers: {},
+    }),
+    `${expectedBase}; Secure`,
+  )
+
+  // ループバックプロキシ経由の X-Forwarded-Proto: https（大文字・プロキシチェーン含む）
+  for (const remoteAddress of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+    assert.equal(
+      auth.cookieHeader('tok123', {
+        socket: { remoteAddress },
+        headers: { 'x-forwarded-proto': 'https' },
+      }),
+      `${expectedBase}; Secure`,
+    )
+    assert.equal(
+      auth.cookieHeader('tok123', {
+        socket: { remoteAddress },
+        headers: { 'x-forwarded-proto': 'HTTPS, http' },
+      }),
+      `${expectedBase}; Secure`,
+    )
+  }
+
+  // 先頭が http のプロキシチェーンは Secure を付けない
+  assert.equal(
+    auth.cookieHeader('tok123', {
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: { 'x-forwarded-proto': 'http, https' },
+    }),
+    expectedBase,
+  )
+
+  // 非ループバックからの X-Forwarded-Proto: https 偽装は信用しない
+  for (const remoteAddress of ['192.168.1.10', '10.0.0.5', undefined]) {
+    assert.equal(
+      auth.cookieHeader('tok123', {
+        socket: { remoteAddress },
+        headers: { 'x-forwarded-proto': 'https' },
+      }),
+      expectedBase,
+    )
+  }
+})
+
 /** 合成カンバン DB を作る。 */
 function makeBoard(dir, slug) {
   const boardDir = path.join(dir, 'kanban', 'boards', slug)
