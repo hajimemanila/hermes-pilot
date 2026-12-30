@@ -13,7 +13,7 @@
  * 親側の JSX が 30 個の props 行で膨らまないようにしている。
  */
 
-import React, { useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon, Loader, Sheet, fmtBytes, fmtDateTime, relTime } from '../../components/Ui.jsx'
 import { MarkdownBody, PipelineReportCard, ToolRows } from './ChatParts.jsx'
 import { recentSessions } from '../../lib/chatResume.js'
@@ -274,7 +274,237 @@ export function ChatBubbleMenu({
  * `scroll` = { listRef, stickRef }（親と共有する ref。`useChatSessions` も同じ箱を使う）
  * `session` = 会話の材料 / `feed` = 表示する内容 / `handlers` = 操作 / `ui` = 表示の切替
  */
-export function ChatTimeline({ scroll, session, feed, handlers, ui }) {
+export function ChatTimeline(props) {
+  return <ChatTimelineMemo {...props} />
+}
+
+const TimelineReportRow = React.memo(function TimelineReportRow({ report }) {
+  return (
+    <div className="msg report" title={fmtDateTime(report.at)}>
+      <span className="report-body">🖊 {report.text}</span>
+      <button
+        type="button"
+        className="report-link"
+        onClick={() => {
+          haptic('tap')
+          window.dispatchEvent(
+            new CustomEvent(HM_EVENTS.OPEN_REVIEW, {
+              detail: { taskId: report.taskId, label: report.label },
+            }),
+          )
+        }}
+      >
+        {t('chat.reviewAndAnnotate')}
+      </button>
+    </div>
+  )
+})
+
+const TimelineUserRow = React.memo(function TimelineUserRow({ block, isHit, onOpenBubbleMenu }) {
+  return (
+    <div data-mid={block.mid} className={`msg user${isHit ? ' hit' : ''}`}>
+      <div className="bubble">
+        {block.images?.length ? (
+          <div className="bubble-imgs">
+            {block.images.map((img, k) =>
+              img.url ? (
+                <span className="bubble-img" key={k}>
+                  <img src={img.url} alt={img.name ?? t('chat.attachedImage')} />
+                </span>
+              ) : null,
+            )}
+          </div>
+        ) : null}
+        {block.files?.length ? (
+          <div className="bubble-files">
+            {block.files.map((f, k) => (
+              <span className="file-chip" key={k}>
+                📎 {f.name}
+                {f.bytes ? <span className="file-size">{fmtBytes(f.bytes)}</span> : null}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {block.text}
+        {block.text ? (
+          <button
+            type="button"
+            className="bubble-menu-btn"
+            aria-label={t('chat.bubbleMenuAria')}
+            onClick={(e) => {
+              e.stopPropagation()
+              haptic('tap')
+              onOpenBubbleMenu({ text: block.text, role: 'user', mid: block.mid ?? null })
+            }}
+          >
+            <Icon name="more" size={14} />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  )
+})
+
+const TimelineAssistantRow = React.memo(function TimelineAssistantRow({
+  block,
+  blockKey,
+  isHit,
+  settleFlash,
+  expandedTools,
+  toggleToolExpand,
+  copyCode,
+  copyLabel,
+  onOpenBubbleMenu,
+}) {
+  return (
+    <div data-mid={block.mid} className={`msg bot${isHit ? ' hit' : ''}`}>
+      <div className={`bubble${settleFlash ? ' vibe-settle-flash' : ''}`}>
+        {block.tools?.length ? (
+          <details className="msg-tools">
+            <summary>{t('chat.toolsRan', { count: block.tools.length })}</summary>
+            <ToolRows
+              rows={block.tools}
+              prefix={blockKey}
+              expandedMap={expandedTools}
+              onToggle={toggleToolExpand}
+            />
+          </details>
+        ) : null}
+        {block.text ? (
+          <>
+            <MarkdownBody
+              text={block.text}
+              open={Boolean(block.open)}
+              onCopyCode={copyCode}
+              copyLabel={copyLabel}
+            />
+            <button
+              type="button"
+              className="bubble-menu-btn"
+              aria-label={t('chat.bubbleMenuAria')}
+              onClick={(e) => {
+                e.stopPropagation()
+                haptic('tap')
+                onOpenBubbleMenu({ text: block.text, role: 'assistant', mid: block.mid ?? null })
+              }}
+            >
+              <Icon name="more" size={14} />
+            </button>
+          </>
+        ) : block.open ? (
+          <span className="dots">…</span>
+        ) : (
+          ''
+        )}
+      </div>
+    </div>
+  )
+})
+
+const TimelineNoticeRow = React.memo(function TimelineNoticeRow({ text }) {
+  return <div className="msg notice">{text}</div>
+})
+
+const WorkingStatusCard = React.memo(function WorkingStatusCard({
+  active = true,
+  runStartedAt,
+  activeLiveTurn,
+  progress,
+  thinking,
+  thinkingExpanded,
+  setThinkingExpanded,
+  expandedTools,
+  toggleToolExpand,
+}) {
+  const [nowTick, setNowTick] = useState(() => Date.now())
+
+  useEffect(() => {
+    let id = null
+    const start = () => {
+      if (id != null) return
+      if (!active || (typeof document !== 'undefined' && document.hidden)) return
+      setNowTick(Date.now())
+      id = setInterval(() => setNowTick(Date.now()), 1000)
+    }
+    const stop = () => {
+      if (id != null) {
+        clearInterval(id)
+        id = null
+      }
+    }
+    const onVisibility = () => {
+      if (!active || (typeof document !== 'undefined' && document.hidden)) {
+        stop()
+      } else {
+        start()
+      }
+    }
+    start()
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility)
+    }
+    return () => {
+      stop()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility)
+      }
+    }
+  }, [active])
+
+  const started = runStartedAt || activeLiveTurn?.startedAt
+  const sec = started ? Math.max(0, Math.floor((nowTick - started) / 1000)) : 0
+  const mm = String(Math.floor(sec / 60)).padStart(2, '0')
+  const ss = String(sec % 60).padStart(2, '0')
+  const liveFallbackRows =
+    !progress.length && activeLiveTurn?.lastTool?.name
+      ? [
+          {
+            id: 'live-last',
+            name: activeLiveTurn.lastTool.name,
+            detail: activeLiveTurn.lastActivity || '',
+            full: activeLiveTurn.lastActivity || '',
+            done: false,
+          },
+        ]
+      : []
+  const rowsToShow = progress.length ? progress : liveFallbackRows
+  const thinkingLines = thinking ? thinking.trim().split('\n') : []
+  const thinkingShown = thinkingExpanded ? thinking.trim() : thinkingLines.slice(-3).join('\n')
+
+  return (
+    <div className="thinking thinking-card" data-heat={sec >= 30 ? 'high' : 'normal'} role="status">
+      <div className="working-head">
+        <span className="working-dot" aria-hidden="true" />
+        <b className="working-shimmer">Working… {mm}:{ss}</b>
+        <span className="working-meta">
+          {progress.length
+            ? t('chat.toolProgress', { n: progress.length })
+            : activeLiveTurn?.lastTool?.name
+              ? t('chat.lastTool', { name: activeLiveTurn.lastTool.name })
+              : t('chat.thinking')}
+        </span>
+      </div>
+      {rowsToShow.length ? (
+        <ToolRows
+          rows={rowsToShow}
+          prefix="live"
+          expandedMap={expandedTools}
+          onToggle={toggleToolExpand}
+        />
+      ) : null}
+      {thinkingShown ? (
+        <div
+          className={`thinking-text${thinkingExpanded ? ' expanded' : ''}`}
+          onClick={() => setThinkingExpanded((v) => !v)}
+        >
+          {thinkingShown}
+        </div>
+      ) : null}
+    </div>
+  )
+})
+
+const ChatTimelineMemo = React.memo(function ChatTimelineMemo({ scroll, session, feed, handlers, ui }) {
   const { listRef, stickRef } = scroll
   const {
     blocks,
@@ -294,7 +524,7 @@ export function ChatTimeline({ scroll, session, feed, handlers, ui }) {
     reportOpen,
     setReportOpen,
     isWorking,
-    nowTick,
+    active = true,
     runStartedAt,
     activeLiveTurn,
     progress,
@@ -314,6 +544,18 @@ export function ChatTimeline({ scroll, session, feed, handlers, ui }) {
   // 素朴な `at-<at>` だと key 衝突で React が古い DOM を残す（実測: state 43 件 / DOM 45 件）。
   const blockKeysRef = useRef(new WeakMap())
   const blockKeySeqRef = useRef(0)
+
+  const handleToggleReport = useCallback(
+    (key, wasOpen) => {
+      haptic('tap')
+      setReportOpen((prev) => ({ ...prev, [key]: !wasOpen }))
+    },
+    [setReportOpen],
+  )
+
+  const copyLabel = t('chat.copy')
+  const focusId = readonly?.focusId ?? null
+  const newestReportKey = reports.length ? reports[reports.length - 1].key : null
 
   return (
     <>
@@ -382,191 +624,77 @@ export function ChatTimeline({ scroll, session, feed, handlers, ui }) {
               const r = item.report
               if (isPipelineReport(r)) {
                 // 統合レポートはリッチカード（§3.3 ②）。既定は最新 1 件だけ展開する。
-                const ri = reports.findIndex((x) => x.key === r.key)
-                const isNewest = ri === reports.length - 1
+                const isNewest = r.key === newestReportKey
                 const isOpen = r.key in reportOpen ? Boolean(reportOpen[r.key]) : isNewest
                 return (
                   <PipelineReportCard
                     key={r.key}
                     report={r}
                     open={isOpen}
-                    onToggle={() => {
-                      haptic('tap')
-                      setReportOpen((prev) => ({ ...prev, [r.key]: !isOpen }))
-                    }}
-                    onDiscuss={() => discussReport(r)}
-                    onReceipt={() => openReportReceipt(r)}
-                    onOpenBoard={() => openReportBoard(r)}
+                    onToggle={handleToggleReport}
+                    onDiscuss={discussReport}
+                    onReceipt={openReportReceipt}
+                    onOpenBoard={openReportBoard}
                     onCopyCode={copyCode}
                   />
                 )
               }
-              return (
-                <div key={r.key} className="msg report" title={fmtDateTime(r.at)}>
-                  <span className="report-body">🖊 {r.text}</span>
-                  <button
-                    type="button"
-                    className="report-link"
-                    onClick={() => {
-                      haptic('tap')
-                      window.dispatchEvent(
-                        new CustomEvent(HM_EVENTS.OPEN_REVIEW, {
-                          detail: { taskId: r.taskId, label: r.label },
-                        }),
-                      )
-                    }}
-                  >
-                    {t('chat.reviewAndAnnotate')}
-                  </button>
-                </div>
-              )
+              return <TimelineReportRow key={r.key} report={r} />
             }
             const b = item.block
             const i = item.index
             // 配列添字だと履歴を先頭に足したとき開閉状態（expandedTools）がズレる。
-            // mid が無いブロックは実体ごとに採番した key を使い、衝突（= 幽霊 DOM）を防ぐ。
-            let blockKey = b.mid != null && b.mid !== '' ? `mid-${b.mid}` : blockKeysRef.current.get(b)
+            // mid が無いブロックはクライアント採番（_cid）または実体ごとに採番した key を使い、
+            // 衝突（= 幽霊 DOM）とストリーミング中のアンマウントを防ぐ。
+            let blockKey =
+              b.mid != null && b.mid !== ''
+                ? `mid-${b.mid}`
+                : b._cid
+                  ? `cid-${b._cid}`
+                  : blockKeysRef.current.get(b)
             if (!blockKey) {
               blockKeySeqRef.current += 1
               blockKey = `at-${b.at || i}-${blockKeySeqRef.current}`
               blockKeysRef.current.set(b, blockKey)
             }
+            const isHit = Boolean(focusId && b.mid === focusId)
             return b.role === 'user' ? (
-              <div
+              <TimelineUserRow
                 key={blockKey}
-                data-mid={b.mid}
-                className={`msg user${readonly?.focusId && b.mid === readonly.focusId ? ' hit' : ''}`}
-              >
-                <div className="bubble">
-                  {b.images?.length ? (
-                    <div className="bubble-imgs">
-                      {b.images.map((img, k) =>
-                        img.url ? (
-                          <span className="bubble-img" key={k}>
-                            <img src={img.url} alt={img.name ?? t('chat.attachedImage')} />
-                          </span>
-                        ) : null,
-                      )}
-                    </div>
-                  ) : null}
-                  {b.files?.length ? (
-                    <div className="bubble-files">
-                      {b.files.map((f, k) => (
-                        <span className="file-chip" key={k}>
-                          📎 {f.name}
-                          {f.bytes ? <span className="file-size">{fmtBytes(f.bytes)}</span> : null}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {b.text}
-                  {b.text ? (
-                    <button
-                      type="button"
-                      className="bubble-menu-btn"
-                      aria-label={t('chat.bubbleMenuAria')}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        haptic('tap')
-                        onOpenBubbleMenu({ text: b.text, role: 'user', mid: b.mid ?? null })
-                      }}
-                    >
-                      <Icon name="more" size={14} />
-                    </button>
-                  ) : null}
-                </div>
-              </div>
+                block={b}
+                isHit={isHit}
+                onOpenBubbleMenu={onOpenBubbleMenu}
+              />
             ) : b.role === 'assistant' ? (
-              <div
+              <TimelineAssistantRow
                 key={blockKey}
-                data-mid={b.mid}
-                className={`msg bot${readonly?.focusId && b.mid === readonly.focusId ? ' hit' : ''}`}
-              >
-                <div className={`bubble${justSettled && itemIdx === timeline.length - 1 ? ' vibe-settle-flash' : ''}`}>
-                  {b.tools?.length ? (
-                    <details className="msg-tools">
-                      <summary>{t('chat.toolsRan', { count: b.tools.length })}</summary>
-                      <ToolRows
-                        rows={b.tools}
-                        prefix={blockKey}
-                        expandedMap={expandedTools}
-                        onToggle={toggleToolExpand}
-                      />
-                    </details>
-                  ) : null}
-                  {b.text ? (
-                    <>
-                      <MarkdownBody text={b.text} onCopyCode={copyCode} copyLabel={t('chat.copy')} />
-                      <button
-                        type="button"
-                        className="bubble-menu-btn"
-                        aria-label={t('chat.bubbleMenuAria')}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          haptic('tap')
-                          onOpenBubbleMenu({ text: b.text, role: 'assistant', mid: b.mid ?? null })
-                        }}
-                      >
-                        <Icon name="more" size={14} />
-                      </button>
-                    </>
-                  ) : b.open ? (
-                    <span className="dots">…</span>
-                  ) : (
-                    ''
-                  )}
-                </div>
-              </div>
+                block={b}
+                blockKey={blockKey}
+                isHit={isHit}
+                settleFlash={Boolean(justSettled && itemIdx === timeline.length - 1)}
+                expandedTools={expandedTools}
+                toggleToolExpand={toggleToolExpand}
+                copyCode={copyCode}
+                copyLabel={copyLabel}
+                onOpenBubbleMenu={onOpenBubbleMenu}
+              />
             ) : (
-              <div key={blockKey} className="msg notice">
-                {b.text}
-              </div>
+              <TimelineNoticeRow key={blockKey} text={b.text} />
             )
           })}
-          {isWorking ? (() => {
-            const started = runStartedAt || activeLiveTurn?.startedAt
-            const sec = started ? Math.max(0, Math.floor((nowTick - started) / 1000)) : 0
-            const mm = String(Math.floor(sec / 60)).padStart(2, '0')
-            const ss = String(sec % 60).padStart(2, '0')
-            const liveFallbackRows =
-              !progress.length && activeLiveTurn?.lastTool?.name
-                ? [{ id: 'live-last', name: activeLiveTurn.lastTool.name, detail: activeLiveTurn.lastActivity || '', full: activeLiveTurn.lastActivity || '', done: false }]
-                : []
-            const rowsToShow = progress.length ? progress : liveFallbackRows
-            const thinkingLines = thinking ? thinking.trim().split('\n') : []
-            const thinkingShown = thinkingExpanded ? thinking.trim() : thinkingLines.slice(-3).join('\n')
-            return (
-              <div className="thinking thinking-card" data-heat={sec >= 30 ? 'high' : 'normal'} role="status">
-                <div className="working-head">
-                  <span className="working-dot" aria-hidden="true" />
-                  <b className="working-shimmer">Working… {mm}:{ss}</b>
-                  <span className="working-meta">
-                    {progress.length
-                      ? t('chat.toolProgress', { n: progress.length })
-                      : activeLiveTurn?.lastTool?.name
-                        ? t('chat.lastTool', { name: activeLiveTurn.lastTool.name })
-                        : t('chat.thinking')}
-                  </span>
-                </div>
-                {rowsToShow.length ? (
-                  <ToolRows
-                    rows={rowsToShow}
-                    prefix="live"
-                    expandedMap={expandedTools}
-                    onToggle={toggleToolExpand}
-                  />
-                ) : null}
-                {thinkingShown ? (
-                  <div
-                    className={`thinking-text${thinkingExpanded ? ' expanded' : ''}`}
-                    onClick={() => setThinkingExpanded((v) => !v)}
-                  >
-                    {thinkingShown}
-                  </div>
-                ) : null}
-              </div>
-            )
-          })() : null}
+          {isWorking ? (
+            <WorkingStatusCard
+              active={active}
+              runStartedAt={runStartedAt}
+              activeLiveTurn={activeLiveTurn}
+              progress={progress}
+              thinking={thinking}
+              thinkingExpanded={thinkingExpanded}
+              setThinkingExpanded={setThinkingExpanded}
+              expandedTools={expandedTools}
+              toggleToolExpand={toggleToolExpand}
+            />
+          ) : null}
           {linkedReview ? (
             isWaiting(linkedReview) ? (
               <div className="chat-live-card warn" role="status">
@@ -668,4 +796,4 @@ export function ChatTimeline({ scroll, session, feed, handlers, ui }) {
       </div>
     </>
   )
-}
+})

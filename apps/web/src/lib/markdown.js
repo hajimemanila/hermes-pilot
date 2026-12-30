@@ -420,3 +420,146 @@ export function renderMarkdown(raw, opts = {}) {
     blocks.map((b, i) => renderBlock(b, i, o)),
   )
 }
+
+/**
+ * Splits a normalized (`\n`) markdown string at the last completed top-level blank line
+ * outside any open fenced code block.
+ *
+ * A blank line is only considered completed when it is terminated by `\n` (not EOF),
+ * so trailing spaces on an incomplete line cannot prematurely seal a paragraph.
+ *
+ * @param {string} normalized Markdown text with `\r\n?` already normalized to `\n`
+ * @returns {{ prefix: string, tail: string }}
+ */
+export function splitStableMarkdownPrefix(normalized) {
+  let pos = 0
+  let openFence = null
+  let lastSplitOffset = 0
+  while (pos < normalized.length) {
+    const nl = normalized.indexOf('\n', pos)
+    if (nl === -1) break
+    const line = normalized.slice(pos, nl)
+    if (openFence) {
+      if (line.trim().startsWith(openFence)) openFence = null
+    } else if (!line.trim()) {
+      lastSplitOffset = nl + 1
+    } else {
+      const fence = FENCE_RE.exec(line)
+      if (fence) openFence = fence[1]
+    }
+    pos = nl + 1
+  }
+  if (lastSplitOffset === 0) return { prefix: '', tail: normalized }
+  return {
+    prefix: normalized.slice(0, lastSplitOffset),
+    tail: normalized.slice(lastSplitOffset),
+  }
+}
+
+/**
+ * Creates a pure incremental markdown parser/renderer for open streaming replies.
+ *
+ * Completed leading blocks (separated by top-level blank lines outside open fenced
+ * code blocks) are parsed and rendered once and cached; subsequent frames only scan
+ * and parse the uncommitted trailing block.
+ */
+export function createIncrementalMarkdown() {
+  let committedText = ''
+  /** @type {Array<object>} */
+  let committedBlocks = []
+  /** @type {Array<React.ReactNode>} */
+  let committedNodes = []
+  /** @type {((code: string) => void) | null} */
+  let cachedOnCopyCode = null
+  let cachedCopyLabel = 'Copy'
+  let nodesReady = false
+
+  const reset = () => {
+    committedText = ''
+    committedBlocks = []
+    committedNodes = []
+    nodesReady = false
+  }
+
+  /**
+   * Advances the committed prefix using only the newly appended suffix.
+   * @param {unknown} raw
+   * @param {{onCopyCode?: ((code:string)=>void)|null, copyLabel?: string}} [opts]
+   * @param {boolean} [buildNodes]
+   */
+  const advance = (raw, opts = {}, buildNodes = false) => {
+    const normalized = String(raw ?? '').replace(/\r\n?/g, '\n')
+    const o = { onCopyCode: opts.onCopyCode ?? null, copyLabel: opts.copyLabel ?? 'Copy' }
+
+    if (committedText && !normalized.startsWith(committedText)) {
+      reset()
+    }
+
+    if (buildNodes) {
+      const optsChanged = !nodesReady || cachedOnCopyCode !== o.onCopyCode || cachedCopyLabel !== o.copyLabel
+      if (optsChanged) {
+        committedNodes = committedBlocks.map((b, i) => renderBlock(b, i, o))
+        cachedOnCopyCode = o.onCopyCode
+        cachedCopyLabel = o.copyLabel
+        nodesReady = true
+      }
+    }
+
+    const remainder = committedText ? normalized.slice(committedText.length) : normalized
+    const { prefix: newlyCommitted, tail } = splitStableMarkdownPrefix(remainder)
+
+    if (newlyCommitted) {
+      const newBlocks = parseBlocks(newlyCommitted)
+      const baseIdx = committedBlocks.length
+      for (let i = 0; i < newBlocks.length; i += 1) {
+        committedBlocks.push(newBlocks[i])
+        if (buildNodes) {
+          committedNodes.push(renderBlock(newBlocks[i], baseIdx + i, o))
+        }
+      }
+      committedText += newlyCommitted
+    }
+
+    const tailBlocks = tail ? parseBlocks(tail) : []
+    return { o, tailBlocks }
+  }
+
+  return {
+    /**
+     * Incrementally parses markdown blocks, returning an AST identical to `parseBlocks(raw)`.
+     * @param {unknown} raw
+     * @returns {Array<object>}
+     */
+    parse(raw) {
+      const { tailBlocks } = advance(raw, {}, false)
+      return committedBlocks.concat(tailBlocks)
+    },
+
+    /**
+     * Incrementally renders markdown into a `<div class="md-body">` element identical to `renderMarkdown(raw, opts)`.
+     * @param {unknown} raw
+     * @param {{onCopyCode?: ((code:string)=>void)|null, copyLabel?: string}} [opts]
+     * @returns {React.ReactElement}
+     */
+    render(raw, opts = {}) {
+      const { o, tailBlocks } = advance(raw, opts, true)
+      const baseIdx = committedBlocks.length
+      const tailNodes = tailBlocks.map((b, i) => renderBlock(b, baseIdx + i, o))
+      return React.createElement(
+        'div',
+        { className: 'md-body' },
+        committedNodes.concat(tailNodes),
+      )
+    },
+
+    /** Exposes cache stats for verification and benchmarks. */
+    stats() {
+      return {
+        committedLength: committedText.length,
+        committedBlockCount: committedBlocks.length,
+      }
+    },
+
+    reset,
+  }
+}

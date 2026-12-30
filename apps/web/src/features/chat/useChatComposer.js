@@ -24,6 +24,7 @@ import { haptic } from '../../lib/haptic.js'
 import { celebrate } from '../../lib/vibe.js'
 import { t } from '../../i18n/lang.js'
 import { fitComposer } from './ChatParts.jsx'
+import { nextClientBlockId } from '../../lib/streamBatch.js'
 
 /**
  * @param {object} args
@@ -66,7 +67,25 @@ export function useChatComposer({
   resumeInto,
   setSeedOpen,
 }) {
-  const [text, setText] = useState('')
+  // Store composer draft text in a ref-backed external store so keystrokes only
+  // re-render ChatComposer (via useSyncExternalStore) instead of ChatPane/ChatTimeline.
+  const textRef = useRef('')
+  const textListenersRef = useRef(new Set())
+  const subscribeText = useCallback((listener) => {
+    textListenersRef.current.add(listener)
+    return () => {
+      textListenersRef.current.delete(listener)
+    }
+  }, [])
+  const getText = useCallback(() => textRef.current, [])
+  const setText = useCallback((nextOrUpdater) => {
+    const prev = textRef.current
+    const raw = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater
+    const next = String(raw ?? '')
+    if (next === prev) return
+    textRef.current = next
+    for (const fn of textListenersRef.current) fn()
+  }, [])
 
   // 添付
   const [attached, setAttached] = useState([])
@@ -213,7 +232,7 @@ export function useChatComposer({
   /** 本文 + 添付で送る（スニペットの長押しもここを通る）。 */
   const sendText = useCallback(
     async (override) => {
-      const body = String(override ?? text).trim()
+      const body = String(override ?? textRef.current).trim()
       if ((!body && !attached.length) || streaming) return
       const items = attached
       const imgs = items.filter((a) => a.kind === 'image')
@@ -232,13 +251,14 @@ export function useChatComposer({
       setBlocks((prev) => [
         ...prev,
         {
+          _cid: nextClientBlockId(),
           role: 'user',
           text: shown,
           at: sentAt,
           images: imgs.map((a) => ({ url: a.preview, name: a.name })),
           files: files.map((a) => ({ name: a.name, bytes: a.bytes })),
         },
-        { role: 'assistant', text: '', open: true, at: sentAt + 1 },
+        { _cid: nextClientBlockId(), role: 'assistant', text: '', open: true, at: sentAt + 1 },
       ])
 
       const failed = (msg) => {
@@ -320,7 +340,7 @@ export function useChatComposer({
       haptic('action')
       celebrate('send', { sfx: t('fx.sfx.send') })
     },
-    [text, attached, streaming, sid, rpc, notify, stageAttachments, resumeInto, profile, pilotDefault],
+    [attached, streaming, sid, rpc, notify, stageAttachments, resumeInto, profile, pilotDefault, setText],
   )
 
   const send = useCallback(() => sendText(), [sendText])
@@ -351,7 +371,7 @@ export function useChatComposer({
         return
       }
       const ta = taRef.current
-      const cur = text ?? ''
+      const cur = textRef.current ?? ''
       const start = ta?.selectionStart ?? cur.length
       const end = ta?.selectionEnd ?? cur.length
       const before = cur.slice(0, start)
@@ -371,11 +391,12 @@ export function useChatComposer({
       })
       // 振動は関数の先頭で 1 回だけ（ここで鳴らすと挿入時に 2 回になった・実測）
     },
-    [text, sendText],
+    [sendText, setText],
   )
 
   return {
-    text,
+    getText,
+    subscribeText,
     setText,
     attached,
     setAttached,

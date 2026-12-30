@@ -497,6 +497,31 @@ export function followUpPromptFor(report, fallback = '', opts = {}) {
   return String(fallback ?? '').trim() || own
 }
 
+const blockWrapperCache = new WeakMap()
+const reportWrapperCache = new WeakMap()
+
+function wrapBlock(block, index) {
+  if (block && typeof block === 'object') {
+    const cached = blockWrapperCache.get(block)
+    if (cached && cached.index === index) return cached
+    const wrapped = { kind: 'block', block, index }
+    blockWrapperCache.set(block, wrapped)
+    return wrapped
+  }
+  return { kind: 'block', block, index }
+}
+
+function wrapReport(report) {
+  if (report && typeof report === 'object') {
+    const cached = reportWrapperCache.get(report)
+    if (cached) return cached
+    const wrapped = { kind: 'report', report }
+    reportWrapperCache.set(report, wrapped)
+    return wrapped
+  }
+  return { kind: 'report', report }
+}
+
 /**
  * 会話ブロック列とレビュー完了報告を時系列で統合する。
  * 報告の時刻より後の発言（`b.at >= r.at`）が存在する場合、報告はその手前に差し込まれ、
@@ -504,12 +529,64 @@ export function followUpPromptFor(report, fallback = '', opts = {}) {
  *
  * @param {Array<{at?: number|null}>} blocks
  * @param {Array<{key: string, at: number, text: string}>} reports 古い順
+ * @param {{blocks: Array, reports: Array, timeline: Array}|null} [prev] 直前の統合結果（末尾ブロック更新の高速化用）
  * @returns {Array<{kind: 'block', block: object, index: number}|{kind: 'report', report: object}>}
  */
-export function mergeTimeline(blocks, reports) {
+export function mergeTimeline(blocks, reports, prev = null) {
   const bList = Array.isArray(blocks) ? blocks : []
   const rList = Array.isArray(reports) ? reports : []
-  if (!rList.length) return bList.map((block, index) => ({ kind: 'block', block, index }))
+
+  // Fast path: when only the trailing block changed (streaming delta) and its timestamp
+  // did not move relative to reports, reuse the previous timeline and replace only the
+  // trailing block wrapper.
+  if (
+    prev &&
+    prev.reports === rList &&
+    Array.isArray(prev.blocks) &&
+    Array.isArray(prev.timeline) &&
+    prev.blocks.length === bList.length &&
+    bList.length > 0
+  ) {
+    const lastIdx = bList.length - 1
+    const prevLast = prev.blocks[lastIdx]
+    const nextLast = bList[lastIdx]
+    if (
+      prevLast === nextLast &&
+      (lastIdx === 0 || (prev.blocks[0] === bList[0] && prev.blocks[lastIdx - 1] === bList[lastIdx - 1]))
+    ) {
+      let same = true
+      for (let i = 0; i < lastIdx; i += 1) {
+        if (prev.blocks[i] !== bList[i]) {
+          same = false
+          break
+        }
+      }
+      if (same) return prev.timeline
+    } else if (
+      Number(prevLast?.at) === Number(nextLast?.at) &&
+      (lastIdx === 0 || (prev.blocks[0] === bList[0] && prev.blocks[lastIdx - 1] === bList[lastIdx - 1]))
+    ) {
+      let prefixSame = true
+      for (let i = 0; i < lastIdx; i += 1) {
+        if (prev.blocks[i] !== bList[i]) {
+          prefixSame = false
+          break
+        }
+      }
+      if (prefixSame) {
+        for (let ti = prev.timeline.length - 1; ti >= 0; ti -= 1) {
+          const item = prev.timeline[ti]
+          if (item.kind === 'block' && item.index === lastIdx) {
+            const nextTimeline = prev.timeline.slice()
+            nextTimeline[ti] = wrapBlock(nextLast, lastIdx)
+            return nextTimeline
+          }
+        }
+      }
+    }
+  }
+
+  if (!rList.length) return bList.map((block, index) => wrapBlock(block, index))
 
   const out = []
   let ri = 0
@@ -518,14 +595,14 @@ export function mergeTimeline(blocks, reports) {
     const bt = Number(block?.at)
     if (Number.isFinite(bt) && bt > 0) {
       while (ri < rList.length && rList[ri].at <= bt) {
-        out.push({ kind: 'report', report: rList[ri] })
+        out.push(wrapReport(rList[ri]))
         ri += 1
       }
     }
-    out.push({ kind: 'block', block, index: i })
+    out.push(wrapBlock(block, i))
   }
   while (ri < rList.length) {
-    out.push({ kind: 'report', report: rList[ri] })
+    out.push(wrapReport(rList[ri]))
     ri += 1
   }
   return out

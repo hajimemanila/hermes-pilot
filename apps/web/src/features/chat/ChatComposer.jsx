@@ -10,11 +10,13 @@
  * そのまま保つため。1 つの部品にまとめるとレールが入力欄の直下へ動いて見た目が変わる。
  */
 
-import React from 'react'
+import React, { useSyncExternalStore } from 'react'
 import { FormField, Icon } from '../../components/Ui.jsx'
 import { t } from '../../i18n/lang.js'
 import { shouldSendOnEnter } from '../../lib/composerKey.js'
 import { fitComposer } from './ChatParts.jsx'
+
+const noopSubscribe = () => () => {}
 
 /** 添付レール（入力欄のすぐ上）。 */
 export function ChatAttachRail({ attached, setAttached, objectUrlsRef }) {
@@ -53,10 +55,12 @@ export function ChatAttachRail({ attached, setAttached, objectUrlsRef }) {
 }
 
 /** 入力欄（読み取り専用のときは .composer-ro）。 */
-export function ChatComposer({
+export const ChatComposer = React.memo(function ChatComposer({
   readonly,
   streaming,
   text,
+  getText,
+  subscribeText,
   setText,
   attached,
   attachBusy,
@@ -66,6 +70,13 @@ export function ChatComposer({
   onStop,
   onOpenAttachSheet,
 }) {
+  const subscribedText = useSyncExternalStore(
+    subscribeText ?? noopSubscribe,
+    getText ?? (() => text ?? ''),
+    getText ?? (() => text ?? ''),
+  )
+  const value = subscribeText && getText ? subscribedText : (text ?? '')
+
   return (
     <>
       {readonly ? <div className="composer-ro">{t('chat.readonlyComposer')}</div> : null}
@@ -82,7 +93,7 @@ export function ChatComposer({
           <textarea
             ref={taRef}
             rows={1}
-            value={text}
+            value={value}
             placeholder={t('chat.composerPlaceholder')}
             onChange={(e) => {
               setText(e.target.value)
@@ -113,7 +124,7 @@ export function ChatComposer({
           <button
             className="send"
             onClick={send}
-            disabled={(!text.trim() && !attached.length) || attachBusy}
+            disabled={(!value.trim() && !attached.length) || attachBusy}
             aria-label={t('chat.sendAria')}
           >
             <Icon name="send" size={18} />
@@ -122,4 +133,4 @@ export function ChatComposer({
       </div>
     </>
   )
-}
+})

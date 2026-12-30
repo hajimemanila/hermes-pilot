@@ -6,10 +6,10 @@
  * スクロール・添付）は `ChatPane.jsx` 側の責務のまま置く。
  */
 
-import React, { useMemo } from 'react'
+import React, { useMemo, useRef } from 'react'
 import { DEFAULT_PROFILE } from '../../lib/profile.js'
 import { isReadonlySession } from '../../lib/chatResume.js'
-import { renderMarkdown } from '../../lib/markdown.js'
+import { createIncrementalMarkdown, renderMarkdown } from '../../lib/markdown.js'
 import { api } from '../../api.js'
 import { composerHeight } from '../../lib/composerSize.js'
 import { reportBodyFor, reportSummaryLine } from '../../lib/chatReports.js'
@@ -44,14 +44,21 @@ export function commitProgressToBlocks(prev, toolRows) {
 /**
  * アシスタント本文（Markdown）を描画する。
  * パースは本文とハンドラが変わったときだけ走らせる（思考中カードの再描画で毎回パースしない）。
+ * ストリーミング中（`open === true`）は完了済み先頭ブロックをキャッシュする増分パーサを使い、
+ * 完了時（`open === false`）は通常の `renderMarkdown` で全体を確定描画する。
  */
-export function MarkdownBody({ text, onCopyCode, copyLabel }) {
-  const node = useMemo(
-    () => renderMarkdown(text, { onCopyCode, copyLabel }),
-    [text, onCopyCode, copyLabel],
-  )
+export const MarkdownBody = React.memo(function MarkdownBody({ text, open = false, onCopyCode, copyLabel }) {
+  const streamRef = useRef(null)
+  const node = useMemo(() => {
+    if (open) {
+      if (!streamRef.current) streamRef.current = createIncrementalMarkdown()
+      return streamRef.current.render(text, { onCopyCode, copyLabel })
+    }
+    streamRef.current = null
+    return renderMarkdown(text, { onCopyCode, copyLabel })
+  }, [text, open, onCopyCode, copyLabel])
   return node
-}
+})
 
 /**
  * パイプライン統合レポートのリッチカード（SPEC-PILOT-V4 §3.3 ② / D20③）。
@@ -61,12 +68,25 @@ export function MarkdownBody({ text, onCopyCode, copyLabel }) {
  *  - 📋 ボードを見る … `hm:open-board` で Tasks タブの該当ボードへ移る
  * の 2 つの導線を持つ。`kind: 'pipeline'` 以外の報告（レビュー完了 1 行）は従来どおり。
  */
-export function PipelineReportCard({ report, open, onToggle, onDiscuss, onOpenBoard, onCopyCode, onReceipt }) {
+export const PipelineReportCard = React.memo(function PipelineReportCard({
+  report,
+  open,
+  onToggle,
+  onDiscuss,
+  onOpenBoard,
+  onCopyCode,
+  onReceipt,
+}) {
   const halted = String(report?.status ?? '') === 'halted'
   const body = reportBodyFor(report)
   return (
     <div className={`msg report-card${halted ? ' is-halted' : ''}`} title={fmtDateTime(report?.at)}>
-      <button type="button" className="report-card-head" onClick={onToggle} aria-expanded={Boolean(open)}>
+      <button
+        type="button"
+        className="report-card-head"
+        onClick={() => onToggle?.(report?.key, open)}
+        aria-expanded={Boolean(open)}
+      >
         <span className="report-card-icon" aria-hidden="true">
           {halted ? '⚠️' : '🎉'}
         </span>
@@ -87,21 +107,21 @@ export function PipelineReportCard({ report, open, onToggle, onDiscuss, onOpenBo
         <div className="report-card-summary">{reportSummaryLine(report)}</div>
       )}
       <div className="report-card-actions">
-        <button type="button" className="report-card-btn primary" onClick={onDiscuss}>
+        <button type="button" className="report-card-btn primary" onClick={() => onDiscuss?.(report)}>
           {t('chat.discussNextSteps')}
         </button>
-        <button type="button" className="report-card-btn" onClick={onReceipt}>
+        <button type="button" className="report-card-btn" onClick={() => onReceipt?.(report)}>
           {t('receipt.open')}
         </button>
         {report?.board ? (
-          <button type="button" className="report-card-btn" onClick={onOpenBoard}>
+          <button type="button" className="report-card-btn" onClick={() => onOpenBoard?.(report)}>
             {t('chat.openBoard')}
           </button>
         ) : null}
       </div>
     </div>
   )
-}
+})
 
 /** ツール行の一覧（タップで省略前の全文を展開）。 */
 export function ToolRows({ rows, prefix, expandedMap, onToggle }) {

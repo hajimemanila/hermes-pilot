@@ -48,7 +48,6 @@ export function ChatPane({
   const [streaming, setStreaming] = useState(false)
   // ターンの経過時間（長いターンで「動いている」ことが分かるように）
   const [runStartedAt, setRunStartedAt] = useState(null)
-  const [nowTick, setNowTick] = useState(Date.now())
   // ツール呼び出しの進捗（Discord と同じ「動いている」が見える行）
   const [progress, setProgress] = useState([])
   const [expandedTools, setExpandedTools] = useState({})
@@ -325,7 +324,8 @@ export function ChatPane({
     setSeedOpen,
   })
   const {
-    text,
+    getText,
+    subscribeText,
     setText,
     attached,
     setAttached,
@@ -441,17 +441,12 @@ export function ChatPane({
     markSessionRead,
     hydrateTranscriptTools,
     loadSessions,
+    flushPendingDeltas: conn.flushPendingDeltas,
     setSid, setStoredSid, setTitle, setBlocks, setTranscriptMeta, setUsage, setReadonly,
     setProfile, setStoredProfile, setRepo, setRepos, setRepoPick, setRepoStep, setRepoBusy,
     setDrawer, setProfileSheet, setLoadingChat,
   })
   resumeRef.current = resumeIntoImpl
-
-  useEffect(() => {
-    if (!isWorking) return undefined
-    const id = setInterval(() => setNowTick(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [isWorking])
 
   /*
    * 進行バー・仕様バナー・定型チップ帯（境界④ `chat/ChatChrome.jsx`・CSW3-5）。
@@ -553,26 +548,94 @@ export function ChatPane({
     />
   )
 
+  const timelineScroll = useMemo(() => ({ listRef, stickRef }), [])
+  const timelineSession = useMemo(
+    () => ({
+      blocks,
+      loadingChat,
+      connState,
+      sessions,
+      profile,
+      resumeInto,
+      sockRef,
+      setStoredSid,
+      transcriptMeta,
+      loadOlderTranscript,
+    }),
+    [blocks, loadingChat, connState, sessions, profile, resumeInto, sockRef, transcriptMeta, loadOlderTranscript],
+  )
+  const timelineFeed = useMemo(
+    () => ({
+      timeline,
+      reports,
+      reportOpen,
+      setReportOpen,
+      isWorking,
+      active,
+      runStartedAt,
+      activeLiveTurn,
+      progress,
+      thinking,
+      thinkingExpanded,
+      setThinkingExpanded,
+      linkedReview,
+      workerFeed: conn.workerFeed,
+      usage,
+      justSettled,
+    }),
+    [
+      timeline,
+      reports,
+      reportOpen,
+      isWorking,
+      active,
+      runStartedAt,
+      activeLiveTurn,
+      progress,
+      thinking,
+      thinkingExpanded,
+      linkedReview,
+      conn.workerFeed,
+      usage,
+      justSettled,
+    ],
+  )
+  const timelineHandlers = useMemo(
+    () => ({
+      discussReport,
+      openReportReceipt: conn.openReportReceipt,
+      openReportBoard: conn.openReportBoard,
+      copyCode: conn.copyCode,
+      toggleToolExpand: conn.toggleToolExpand,
+      onOpenBubbleMenu: setBubbleMenu,
+    }),
+    [discussReport, conn.openReportReceipt, conn.openReportBoard, conn.copyCode, conn.toggleToolExpand],
+  )
+  const timelineUi = useMemo(() => ({ readonly, expandedTools }), [readonly, expandedTools])
+
   /* タイムライン（両レイアウト共通。右カラムではこれが縦を全部使う）。中身は `chat/ChatTimeline.jsx` */
   const timelineNode = (
     <ChatTimeline
-      scroll={{ listRef, stickRef }}
-      session={{ blocks, loadingChat, connState, sessions, profile, resumeInto, sockRef, setStoredSid, transcriptMeta, loadOlderTranscript }}
-      feed={{ timeline, reports, reportOpen, setReportOpen, isWorking, nowTick, runStartedAt, activeLiveTurn, progress, thinking, thinkingExpanded, setThinkingExpanded, linkedReview, workerFeed: conn.workerFeed, usage, justSettled }}
-      handlers={{ discussReport, openReportReceipt: conn.openReportReceipt, openReportBoard: conn.openReportBoard, copyCode: conn.copyCode, toggleToolExpand: conn.toggleToolExpand, onOpenBubbleMenu: setBubbleMenu }}
-      ui={{ readonly, expandedTools }}
+      scroll={timelineScroll}
+      session={timelineSession}
+      feed={timelineFeed}
+      handlers={timelineHandlers}
+      ui={timelineUi}
     />
   )
 
   /* 添付レール（入力欄のすぐ上）。中身は `chat/ChatComposer.jsx` */
   const attachNode = <ChatAttachRail attached={attached} setAttached={setAttached} objectUrlsRef={objectUrlsRef} />
 
+  const openAttachSheet = useCallback(() => setAttachSheet(true), [setAttachSheet])
+
   /* 入力欄（読み取り専用のときは .composer-ro）。中身は `chat/ChatComposer.jsx` */
   const composerNode = (
     <ChatComposer
       readonly={readonly}
       streaming={streaming}
-      text={text}
+      getText={getText}
+      subscribeText={subscribeText}
       setText={setText}
       attached={attached}
       attachBusy={attachBusy}
@@ -580,7 +643,7 @@ export function ChatPane({
       addFiles={addFiles}
       send={send}
       onStop={interrupt}
-      onOpenAttachSheet={() => setAttachSheet(true)}
+      onOpenAttachSheet={openAttachSheet}
     />
   )
 
