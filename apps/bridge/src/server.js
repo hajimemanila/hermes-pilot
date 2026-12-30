@@ -708,7 +708,7 @@ const server = http.createServer(async (req, res) => {
         return
       }
       auth.audit({ kind: 'auth.login', ok: true })
-      res.writeHead(302, { 'set-cookie': auth.cookieHeader(value), location: '/', 'cache-control': 'no-store' }).end()
+      res.writeHead(302, { 'set-cookie': auth.cookieHeader(value, req), location: '/', 'cache-control': 'no-store' }).end()
       return
     }
 
@@ -736,7 +736,7 @@ const server = http.createServer(async (req, res) => {
         'content-type': 'application/json; charset=utf-8',
         'content-length': Buffer.byteLength(payload),
         'cache-control': 'no-store',
-        'set-cookie': auth.cookieHeader(value),
+        'set-cookie': auth.cookieHeader(value, req),
       })
       return res.end(payload)
     }

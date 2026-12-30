@@ -348,3 +348,52 @@ test('malformed Cookie, Host, and WebSocket upgrade requests return 400/401 with
     await srv.stop()
   }
 })
+
+test('POST /auth and POST /api/auth/login emit Secure cookie under loopback X-Forwarded-Proto: https only', async () => {
+  const srv = await startBridge()
+  try {
+    // Plain HTTP on 127.0.0.1 -> omits Secure
+    const plainApi = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: srv.token }),
+    })
+    assert.equal(plainApi.status, 200)
+    const plainApiCookie = plainApi.headers.get('set-cookie')
+    assert.ok(plainApiCookie && plainApiCookie.includes('HttpOnly'))
+    assert.equal(plainApiCookie.includes('; Secure'), false)
+
+    const plainForm = await fetch(`${srv.baseUrl}/auth`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `t=${encodeURIComponent(srv.token)}`,
+      redirect: 'manual',
+    })
+    assert.equal(plainForm.status, 302)
+    const plainFormCookie = plainForm.headers.get('set-cookie')
+    assert.ok(plainFormCookie && plainFormCookie.includes('HttpOnly'))
+    assert.equal(plainFormCookie.includes('; Secure'), false)
+
+    // Loopback X-Forwarded-Proto: https -> includes Secure on both routes
+    const httpsApi = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-proto': 'https' },
+      body: JSON.stringify({ token: srv.token }),
+    })
+    assert.equal(httpsApi.status, 200)
+    const httpsApiCookie = httpsApi.headers.get('set-cookie')
+    assert.ok(httpsApiCookie && httpsApiCookie.includes('; Secure'), 'POST /api/auth/login emits ; Secure')
+
+    const httpsForm = await fetch(`${srv.baseUrl}/auth`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-proto': 'https, http' },
+      body: `t=${encodeURIComponent(srv.token)}`,
+      redirect: 'manual',
+    })
+    assert.equal(httpsForm.status, 302)
+    const httpsFormCookie = httpsForm.headers.get('set-cookie')
+    assert.ok(httpsFormCookie && httpsFormCookie.includes('; Secure'), 'POST /auth emits ; Secure')
+  } finally {
+    await srv.stop()
+  }
+})

@@ -39,6 +39,25 @@ export function isAllowedWsOrigin(req) {
   return parsed.host.toLowerCase() === expectedHost
 }
 
+const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+
+/**
+ * リクエストが直接 TLS またはループバック HTTPS リバースプロキシ経由か判定する。
+ * 非ループバックからの X-Forwarded-Proto 偽装は信用しない。
+ * @param {import('node:http').IncomingMessage | undefined} req リクエスト
+ * @returns {boolean}
+ */
+function isSecureRequest(req) {
+  if (!req) return false
+  if (req.socket?.encrypted) return true
+  const remote = typeof req.socket?.remoteAddress === 'string' ? req.socket.remoteAddress.toLowerCase() : ''
+  if (!LOOPBACK_ADDRS.has(remote)) return false
+  const rawProto = req.headers?.['x-forwarded-proto']
+  const first = Array.isArray(rawProto) ? rawProto[0] : rawProto
+  if (typeof first !== 'string') return false
+  return first.split(',')[0].trim().toLowerCase() === 'https'
+}
+
 export function createAuth(cfg, { pairCodes = null } = {}) {
   fs.mkdirSync(cfg.dataDir, { recursive: true })
   let token = ''
@@ -175,8 +194,9 @@ export function createAuth(cfg, { pairCodes = null } = {}) {
       return true
     },
 
-    cookieHeader(value) {
-      return `${cfg.cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(cfg.sessionTtlMs / 1000)}`
+    cookieHeader(value, req) {
+      const base = `${cfg.cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(cfg.sessionTtlMs / 1000)}`
+      return isSecureRequest(req) ? `${base}; Secure` : base
     },
 
     /** 端末セッション一覧（診断用。Cookie の値は返さない）。 */
