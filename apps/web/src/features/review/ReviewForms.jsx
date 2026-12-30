@@ -4,7 +4,7 @@
  * どの項目を開いているか・送信後の遷移は `ReviewPane.jsx` 側の責務のまま置く。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, withLang } from '../../api.js'
 import { FormField, Spinner } from '../../components/Ui.jsx'
@@ -194,6 +194,7 @@ export function StandardForm({ item, data, onSubmitted }) {
 
 export function IframeForm({ item, onSubmitted, notify }) {
   const { t } = useI18n()
+  const iframeRef = useRef(null)
   const [pasted, setPasted] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -201,6 +202,7 @@ export function IframeForm({ item, onSubmitted, notify }) {
   // シート自身の [貼り付ける文章を作る] が postMessage で回答を送ってくる
   useEffect(() => {
     const onMessage = async (ev) => {
+      if (!iframeRef.current?.contentWindow || ev.source !== iframeRef.current.contentWindow) return
       const d = ev.data
       if (!d || d.type !== 'review:reply' || String(d.taskId) !== String(item.id)) return
       setBusy(true)
@@ -244,6 +246,7 @@ export function IframeForm({ item, onSubmitted, notify }) {
   return (
     <div className="ak-form">
       <iframe
+        ref={iframeRef}
         className="ak-iframe"
         title={t('review.sheetIframeTitle')}
         src={withLang(`/api/review/${item.id}/sheet`)}

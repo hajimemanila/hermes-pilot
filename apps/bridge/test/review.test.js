@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
 import { DatabaseSync } from 'node:sqlite'
 import { createWorkerFeed, feedCandidates, pickFeed } from '../src/workerFeed.js'
 import {
@@ -1755,4 +1756,105 @@ test('approve は不正パス・非画像拡張子・symlink 脱出を拒否し�
     true,
   )
 })
+
+test('reviewViewHeaders includes frame-ancestors self and X-Frame-Options SAMEORIGIN', () => {
+  const headers = reviewViewHeaders()
+  const csp = headers['content-security-policy']
+  assert.match(csp, /(^|;)\s*frame-ancestors 'self'(;|$)/)
+  assert.equal(headers['x-frame-options'], 'SAMEORIGIN')
+})
+
+test('reviewViewHtml ignores postMessage from untrusted sources and accepts iframe contentWindow', async () => {
+  const html = reviewViewHtml('t_test1', 'en')
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/)
+  assert.ok(scriptMatch, 'inline script exists in reviewViewHtml')
+
+  const sheetWindow = { name: 'trusted-sheet' }
+  const untrustedWindow = { name: 'foreign-window' }
+  const frameEl = {
+    contentWindow: sheetWindow,
+    addEventListener() {},
+  }
+  const statusEl = { textContent: '', className: '' }
+  const listeners = new Map()
+  const fetchCalls = []
+
+  const sandbox = {
+    document: {
+      getElementById(id) {
+        if (id === 'akViewSheet') return frameEl
+        if (id === 'akViewStatus') return statusEl
+        return null
+      },
+    },
+    window: {
+      addEventListener(type, fn) {
+        listeners.set(type, fn)
+      },
+    },
+    fetch(url, init) {
+      fetchCalls.push({ url, init })
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ ok: true, moved: 'ready' }),
+      })
+    },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  }
+  vm.runInNewContext(scriptMatch[1], sandbox)
+
+  const onMessage = listeners.get('message')
+  assert.equal(typeof onMessage, 'function', 'message listener is registered')
+
+  // Untrusted foreign window must be ignored
+  onMessage({
+    origin: 'https://untrusted.example',
+    source: untrustedWindow,
+    data: { type: 'review:reply', taskId: 't_test1', text: '[Review Answer]\nQ1. A\n---' },
+  })
+  assert.equal(fetchCalls.length, 0, 'untrusted source must not trigger fetch')
+
+  // Unmounted / null contentWindow must be ignored even if ev.source is null
+  frameEl.contentWindow = null
+  onMessage({
+    origin: 'null',
+    source: null,
+    data: { type: 'review:reply', taskId: 't_test1', text: '[Review Answer]\nQ1. A\n---' },
+  })
+  assert.equal(fetchCalls.length, 0, 'null contentWindow must not trigger fetch')
+
+  // Sandboxed iframe (opaque origin "null") with matching contentWindow must be accepted
+  frameEl.contentWindow = sheetWindow
+  onMessage({
+    origin: 'null',
+    source: sheetWindow,
+    data: { type: 'review:reply', taskId: 't_test1', text: '[Review Answer]\nQ1. A\n---' },
+  })
+  assert.equal(fetchCalls.length, 1, 'trusted iframe contentWindow must trigger fetch')
+  assert.equal(fetchCalls[0].url, '/api/review/t_test1/answer')
+  assert.equal(fetchCalls[0].init.headers['x-client'], 'mobile')
+})
+
+test('injectReviewBridge escapes </script>, &, U+2028, and U+2029 in taskId', () => {
+  const evilId = 't_marker</script><span data-canary="1">&\u2028\u2029'
+  const injected = injectReviewBridge('<html><body></body></html>', evilId, 'en')
+  const scriptMatch = injected.match(/<script>([\s\S]*?)<\/script>/)
+  assert.ok(scriptMatch, 'injected script block exists')
+  const scriptBody = scriptMatch[1]
+
+  assert.equal(scriptBody.includes('</script>'), false, 'no raw </script> inside inline script')
+  assert.equal(scriptBody.includes('<span data-canary="1">'), false, 'no raw HTML tags inside inline script')
+  assert.equal(scriptBody.includes('\u2028'), false, 'U+2028 is escaped')
+  assert.equal(scriptBody.includes('\u2029'), false, 'U+2029 is escaped')
+  assert.ok(scriptBody.includes('\\u003c/script\\u003e'), '</script> is escaped with \\u003c / \\u003e')
+  assert.ok(scriptBody.includes('\\u0026'), '& is escaped with \\u0026')
+  assert.ok(scriptBody.includes('\\u2028') && scriptBody.includes('\\u2029'), 'line separators are escaped')
+
+  // Verify the runtime value of TASK is preserved accurately
+  const taskLine = scriptBody.match(/var TASK = ([^\n;]+);/)
+  assert.ok(taskLine)
+  assert.equal(vm.runInNewContext(taskLine[1]), evilId)
+})
+
 
