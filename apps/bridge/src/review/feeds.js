@@ -12,6 +12,7 @@ import { isSafeRel, parseReviewLine } from './parse.js'
 import { opsText } from './text.js'
 import { writeFileAtomic } from '../lib/atomic.js'
 import { safeList } from '../lib/safe.js'
+import { isSafeBoardSlug, resolveBoardDir } from '../lib/board-slug.js'
 
 export function createReviewFeeds(ctx = {}) {
   const {
@@ -180,6 +181,9 @@ export function createReviewFeeds(ctx = {}) {
    * @param {'ja'|'en'} [lang] カード title と block 理由の言語（既定 en）
    */
   async function createFromImage(payload, lang = 'en') {
+    if (payload?.board !== undefined && payload?.board !== null && payload?.board !== '' && !isSafeBoardSlug(payload.board)) {
+      return { ok: false, code: 'BOARD_NAME_INVALID' }
+    }
     const ops = opsText(lang)
     const source = String(payload?.source || 'upload')
     const title = String(payload?.title || '').slice(0, 120) || ops.annotationTitle
@@ -218,7 +222,13 @@ export function createReviewFeeds(ctx = {}) {
     const targetBoard =
       payload?.board ||
       resolveCreateBoard({ kanbanRoot: cfg.kanbanRoot, targetPath: target, preferredBoard: board, onlyBoard: explicitBoard })
-    const metaWd = readBoardMeta(path.join(String(cfg.kanbanRoot ?? ''), 'boards', targetBoard)).workdir
+    let boardDir
+    try {
+      boardDir = resolveBoardDir(path.join(String(cfg.kanbanRoot ?? ''), 'boards'), targetBoard)
+    } catch {
+      return { ok: false, code: 'BOARD_NAME_INVALID' }
+    }
+    const metaWd = readBoardMeta(boardDir).workdir
     const writeRoot = shotWriteRoot({
       preferredRoot: opts?.root,
       boardWorkdir: metaWd ?? (targetBoard === board ? workdir() : null),

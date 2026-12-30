@@ -20,6 +20,7 @@ import { readTailText } from './tail.js'
 import { outcomeOf, outputOf, runHermes } from './lib/cli.js'
 import { writeJsonAtomic, writePairAtomic } from './lib/atomic.js'
 import { safeList } from './lib/safe.js'
+import { assertBoardSlug } from './lib/board-slug.js'
 import { opsText, reopenTextOf, replyTextOf } from './review/text.js'
 import {
   answerHash,
@@ -393,7 +394,7 @@ export function createReview(cfg, opts = {}) {
 
   /** 指定ボードに対して CLI（またはテスト差し替え）を呼ぶ。 */
   const runKanbanOn = async (targetBoard, args) => {
-    const b = targetBoard || board
+    const b = assertBoardSlug(targetBoard || board)
     const raw = opts.runKanban
       ? await opts.runKanban(args, b)
       : await runHermes(['kanban', '--board', b, ...args], {

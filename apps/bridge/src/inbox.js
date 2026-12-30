@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ApiError } from './api-errors.js'
+import { assertBoardSlug, isSafeBoardSlug, resolveBoardDir } from './lib/board-slug.js'
 import { outcomeOf, outputOf, runHermes as runHermesCli } from './lib/cli.js'
 import { safeList } from './lib/safe.js'
 import { createReviewTransitions } from './review/transitions.js'
@@ -20,19 +21,6 @@ const TEXT_MAX = 2000
 
 /** 閉じる操作。done=完了 / cancel=アーカイブ（一覧から外す）。 */
 const CLOSE_ACTIONS = new Set(['done', 'cancel'])
-
-/**
- * ボードスラッグを検証する（DB パスに混ぜるので厳しめ）。
- * @param {unknown} board 入力
- * @returns {string} 検証済みスラッグ
- */
-function assertBoard(board) {
-  const slug = String(board ?? '')
-  if (!/^[a-z0-9][a-z0-9_-]{0,40}$/i.test(slug)) {
-    throw new ApiError('BOARD_NAME_INVALID', {}, 400)
-  }
-  return slug
-}
 
 /**
  * タスクIDを検証する。
@@ -88,7 +76,8 @@ export function createInbox(cfg, kanban) {
    * 答えられず、注釈シート / 回答フォームで答えるものなので、この一覧に出す意味も無い。
    */
   function boardItems(slug, name) {
-    const dbPath = path.join(boardsRoot, slug, 'kanban.db')
+    if (!isSafeBoardSlug(slug)) return []
+    const dbPath = path.join(resolveBoardDir(boardsRoot, slug), 'kanban.db')
     if (!fs.existsSync(dbPath)) return []
     let db
     try {
@@ -226,15 +215,14 @@ export function createInbox(cfg, kanban) {
    * @returns {Promise<object>} 結果
    */
   async function comment(board, id, text, by = 'mobile') {
+    const b = assertBoardSlug(board)
     const body = normalizeComment(text)
-    if (!/^t_[0-9a-z]+$/i.test(String(id))) {
-      throw new ApiError('TASK_ID_INVALID', {}, 400)
-    }
-    const res = await run(cfg, ['kanban', '--board', board, 'comment', id, body, '--author', String(by).slice(0, 40)])
+    const tid = assertTaskId(id)
+    const res = await run(cfg, ['kanban', '--board', b, 'comment', tid, body, '--author', String(by).slice(0, 40)])
     if (res.code !== 0) {
       throw new ApiError('COMMENT_FAILED', {}, 502)
     }
-    return { ok: true, id, output: outputOf(res).slice(0, 400), at: Date.now() }
+    return { ok: true, id: tid, output: outputOf(res).slice(0, 400), at: Date.now() }
   }
 
   /** CLI 実行（runner で差し替え可）。戻り値は `lib/cli.js` の統一形。 */
@@ -245,9 +233,10 @@ export function createInbox(cfg, kanban) {
 
   /** 1タスクの現在の status（読めなければ null）。 */
   function statusOf(board, id) {
+    const dbPath = path.join(resolveBoardDir(boardsRoot, board), 'kanban.db')
     let db
     try {
-      db = new DatabaseSync(path.join(boardsRoot, board, 'kanban.db'), { readOnly: true, timeout: 3000 })
+      db = new DatabaseSync(dbPath, { readOnly: true, timeout: 3000 })
     } catch {
       return null
     }
@@ -267,10 +256,11 @@ export function createInbox(cfg, kanban) {
 
   /** ボード単位の遷移実行器（状態表 D104 が唯一の正本）。 */
   function boardTransitions(board) {
+    const b = assertBoardSlug(board)
     return createReviewTransitions({
-      runKanban: (args) => run(cfg, ['kanban', '--board', board, ...args]),
+      runKanban: (args) => run(cfg, ['kanban', '--board', b, ...args]),
       bodyOf: (tid) => {
-        const s = statusOf(board, tid)
+        const s = statusOf(b, tid)
         return s == null ? null : { status: s }
       },
       now: cfg.now,
@@ -291,7 +281,7 @@ export function createInbox(cfg, kanban) {
    * @returns {Promise<object>} 結果
    */
   async function close(board, id, action, note = '', by = 'mobile', lang = 'en') {
-    const b = assertBoard(board)
+    const b = assertBoardSlug(board)
     const tid = assertTaskId(id)
     const act = String(action ?? '')
     if (!CLOSE_ACTIONS.has(act)) {
@@ -351,7 +341,7 @@ export function createInbox(cfg, kanban) {
    * @returns {Promise<object>} 結果
    */
   async function unblock(board, id, note = '', by = 'mobile', lang = 'en') {
-    const b = assertBoard(board)
+    const b = assertBoardSlug(board)
     const tid = assertTaskId(id)
     const before = statusOf(b, tid)
     if (before == null) {

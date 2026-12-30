@@ -6,12 +6,14 @@ import { outcomeOf, run as runCli, runHermes } from './lib/cli.js'
 import { writeFileAtomic, writeJsonAtomic } from './lib/atomic.js'
 import { safeList } from './lib/safe.js'
 import { expandHome } from './lib/homePath.js'
+import { isSafeBoardSlug } from './lib/board-slug.js'
 
 /**
  * `~` / `~/` の展開は `lib/homePath.js` が唯一の定義（SPEC-COHERENCE-SWEEP-3 §3.5）。
  * 既存の import 元のために再輸出を残す。
  */
 export { expandHome } from './lib/homePath.js'
+export { isSafeBoardSlug } from './lib/board-slug.js'
 
 /**
  * リポジトリ（作業ディレクトリ）の自動検出と、カンバンボードとの対応。
@@ -358,15 +360,6 @@ export function joinRepos(repos = [], boards = []) {
     })
   }
   return out
-}
-
-/**
- * ボード名（slug）として安全か。CLI と同じ規則に寄せる。
- * @param {unknown} slug 候補
- * @returns {boolean} 安全なら true
- */
-export function isSafeBoardSlug(slug) {
-  return typeof slug === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(slug)
 }
 
 /**
