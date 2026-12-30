@@ -22,7 +22,7 @@ import { useI18n } from '../../i18n/index.js'
 import { sep } from '../../lib/format.js'
 import { collapseTaskEvents } from '../../lib/tasksView.js'
 import { HM_EVENTS, emitHmEvent } from '../../contracts/events.js'
-import { WorkerFeed } from '../ReviewPane.jsx'
+import { WorkerFeed } from '../../components/WorkerFeed.jsx'
 import { refreshSync, setSyncParams, setSyncState, subscribeSync } from '../../lib/syncSources.js'
 
 /**

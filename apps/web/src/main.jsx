@@ -2,6 +2,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.jsx'
 import { I18nProvider } from './i18n/index.js'
+import { DEFAULT_LANG, detectLang, ensureLangLoaded, readStoredPref } from './i18n/lang.js'
 import { initTheme } from './lib/theme.js'
 import { initMotion } from './lib/motion.js'
 import { installViewportVars } from './lib/viewport.js'
@@ -61,6 +62,20 @@ function captureInitialHtml() {
 
 async function mount() {
   const root = createRoot(document.getElementById('root'))
+  const loadActiveLocale = async () => {
+    const target = detectLang(readStoredPref())
+    try {
+      await ensureLangLoaded(target)
+    } catch {
+      if (target !== DEFAULT_LANG) {
+        try {
+          await ensureLangLoaded(DEFAULT_LANG)
+        } catch {
+          /* 読み込みに失敗しても描画は続行する */
+        }
+      }
+    }
+  }
   if (DEMO) {
     // 埋め込み（srcdoc）では保存領域の参照だけで落ちるので、描画より前に差し替える
     const frameMod = await import('./demo/frame.js')
@@ -72,6 +87,8 @@ async function mount() {
       const initialHtml = captureInitialHtml()
       if (initialHtml) globalThis.__HM_INITIAL_HTML__ = initialHtml
     }
+
+    await loadActiveLocale()
 
     // バックエンド無しで A2B の 4 ステップを体験するデモ（SPEC-PILOT-V5 §3.4）
     const mock = await import('./demo/mockApi.js')
@@ -109,6 +126,7 @@ async function mount() {
     )
     return
   }
+  await loadActiveLocale()
   root.render(
     <I18nProvider>
       <App />

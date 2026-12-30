@@ -135,9 +135,9 @@ test('Dopamine-only FX: running bars & Autopilot cards sweep, lens iris transiti
 
   const appSrc = read('apps/web/src/App.jsx')
   assert.match(appSrc, /switchLensWithTransition/)
-  const viewSrc = read('apps/web/src/features/autopilot/AutopilotView.jsx')
-  assert.match(viewSrc, /onChange\('autopilot',\s*e\)/)
-  assert.match(viewSrc, /onChange\('cockpit',\s*e\)/)
+  const controlsSrc = read('apps/web/src/components/AutopilotControls.jsx')
+  assert.match(controlsSrc, /onChange\('autopilot',\s*e\)/)
+  assert.match(controlsSrc, /onChange\('cockpit',\s*e\)/)
 
   const deckCss = read('apps/web/src/styles/autopilot-deck.css')
   assert.doesNotMatch(deckCss, /\.ap-batch-pill\b/)
@@ -157,7 +157,7 @@ test('Dopamine-only FX: running bars & Autopilot cards sweep, lens iris transiti
   assert.match(deckSrc, /detentDir/)
   assert.match(deckSrc, /celebrate\('spark'/)
 
-  assert.match(viewSrc, /ap-lens-live-dot/)
+  assert.match(controlsSrc, /ap-lens-live-dot/)
   assert.match(appSrc, /runningCount=\{running\}/)
   assert.match(read('apps/web/src/features/autopilot/AutopilotCards.jsx'), /btn ap-pill-ghost/)
 })

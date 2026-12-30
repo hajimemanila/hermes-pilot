@@ -9,7 +9,7 @@
  * 同じ CustomEvent（`hm:vibe`）。デモ専用の抜け道を作らないので、デモで試した設定は本番と同じ意味を持つ。
  */
 
-import { setLang } from '../i18n/lang.js'
+import { ensureLangLoaded, isLangLoaded, setLang } from '../i18n/lang.js'
 import { setThemePref } from '../lib/theme.js'
 import { HM_EVENTS, emitHmEvent } from '../contracts/events.js'
 import { HM_STORAGE } from '../contracts/storage.js'
@@ -242,7 +242,10 @@ function applyDemoSettings(detail = {}, doc = globalThis.document) {
     }
   }
   if (detail.theme === 'dark' || detail.theme === 'light') setThemePref(detail.theme)
-  if (detail.lang === 'en' || detail.lang === 'ja') setLang(detail.lang)
+  if (detail.lang === 'en' || detail.lang === 'ja') {
+    if (isLangLoaded(detail.lang)) setLang(detail.lang)
+    else ensureLangLoaded(detail.lang).then(() => setLang(detail.lang)).catch(() => {})
+  }
 }
 
 /**

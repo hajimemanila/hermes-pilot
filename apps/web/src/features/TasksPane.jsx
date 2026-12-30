@@ -1,15 +1,8 @@
-import React, { useRef, useCallback, useEffect, useState } from 'react'
+import React, { Suspense, lazy, useRef, useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { HoldButton, Icon, Sheet, relTime } from '../components/Ui.jsx'
+import { HoldButton, Icon, Loader, Sheet, relTime } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
-import { CaptureSheet } from './CaptureSheet.jsx'
-import { UsageSheet } from './UsageSheet.jsx'
-import { MissionReceiptSheet } from './MissionReceiptSheet.jsx'
-import { SpecSeedSheet } from './SpecSeedSheet.jsx'
-import { BrainstormSheet, RefactorSheet } from './TaskToolSheets.jsx'
-import { SpecMarkdownSheet } from '../components/SpecMarkdownSheet.jsx'
-import { LiveSheet } from './LiveSheet.jsx'
-import { InboxSheet } from './InboxSheet.jsx'
+import { retryImport } from '../lib/lazyRetry.js'
 import { BoardPickerSheet } from './tasks/BoardPickerSheet.jsx'
 import { readActiveChatId } from '../lib/chatReports.js'
 import { renderMarkdown } from '../lib/markdown.js'
@@ -22,6 +15,21 @@ import { STATUS_KEY, TaskDetailSheet } from './tasks/TaskDetailSheet.jsx'
 import { useTasksData } from './tasks/useTasksData.js'
 import { useSpecLaunchpad } from './tasks/useSpecLaunchpad.js'
 import { TaskListView } from './tasks/TaskListView.jsx'
+
+const lazySheet = (importer, name) =>
+  lazy(() =>
+    retryImport(importer, { expect: (m) => Boolean(m && m[name]) }).then((m) => ({ default: m[name] })),
+  )
+
+const CaptureSheet = lazySheet(() => import('./CaptureSheet.jsx'), 'CaptureSheet')
+const UsageSheet = lazySheet(() => import('./UsageSheet.jsx'), 'UsageSheet')
+const MissionReceiptSheet = lazySheet(() => import('./MissionReceiptSheet.jsx'), 'MissionReceiptSheet')
+const SpecSeedSheet = lazySheet(() => import('./SpecSeedSheet.jsx'), 'SpecSeedSheet')
+const BrainstormSheet = lazySheet(() => import('./TaskToolSheets.jsx'), 'BrainstormSheet')
+const RefactorSheet = lazySheet(() => import('./TaskToolSheets.jsx'), 'RefactorSheet')
+const SpecMarkdownSheet = lazySheet(() => import('../components/SpecMarkdownSheet.jsx'), 'SpecMarkdownSheet')
+const LiveSheet = lazySheet(() => import('./LiveSheet.jsx'), 'LiveSheet')
+const InboxSheet = lazySheet(() => import('./InboxSheet.jsx'), 'InboxSheet')
 
 
 /**
@@ -301,44 +309,50 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
       )}
 
       {seedOpen ? (
-        <SpecSeedSheet
-          board={board ?? ''}
-          repo={specsInfo?.repo ?? null}
-          chat={readActiveChatId(globalThis.localStorage) || null}
-          initialText={seedInitial}
-          notify={notify}
-          onClose={() => {
-            setSeedOpen(false)
-            setSeedInitial('')
-          }}
-          onSeeded={() => loadArchitectJobs()}
-        />
+        <Suspense fallback={<Loader label={t('common.loading')} />}>
+          <SpecSeedSheet
+            board={board ?? ''}
+            repo={specsInfo?.repo ?? null}
+            chat={readActiveChatId(globalThis.localStorage) || null}
+            initialText={seedInitial}
+            notify={notify}
+            onClose={() => {
+              setSeedOpen(false)
+              setSeedInitial('')
+            }}
+            onSeeded={() => loadArchitectJobs()}
+          />
+        </Suspense>
       ) : null}
 
       {brainstormOpen ? (
-        <BrainstormSheet
-          initialSeed={brainstormInitial}
-          board={board ?? ''}
-          repo={specsInfo?.repo ?? null}
-          notify={notify}
-          onClose={() => {
-            setBrainstormOpen(false)
-            setBrainstormInitial('')
-          }}
-        />
+        <Suspense fallback={<Loader label={t('common.loading')} />}>
+          <BrainstormSheet
+            initialSeed={brainstormInitial}
+            board={board ?? ''}
+            repo={specsInfo?.repo ?? null}
+            notify={notify}
+            onClose={() => {
+              setBrainstormOpen(false)
+              setBrainstormInitial('')
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {refactorOpen ? (
-        <RefactorSheet
-          board={board ?? ''}
-          repo={specsInfo?.repo ?? null}
-          initialPreset={refactorPreset}
-          notify={notify}
-          onClose={() => {
-            setRefactorOpen(false)
-            setRefactorPreset('')
-          }}
-        />
+        <Suspense fallback={<Loader label={t('common.loading')} />}>
+          <RefactorSheet
+            board={board ?? ''}
+            repo={specsInfo?.repo ?? null}
+            initialPreset={refactorPreset}
+            notify={notify}
+            onClose={() => {
+              setRefactorOpen(false)
+              setRefactorPreset('')
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {specSheetOpen && currentSpec ? (
@@ -591,16 +605,18 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
 
       {/* 仕様書(MD)プレビュー（§3.4 ② / D30）。Launchpad・履歴・バナーから同じ 1 枚を開く */}
       {specMd ? (
-        <SpecMarkdownSheet
-          board={specMd.board ?? board}
-          repo={specsInfo?.repo ?? null}
-          path={specMd.path}
-          title={specMd.title}
-          onClose={() => setSpecMd(null)}
-          onArchived={async () => {
-            await Promise.all([loadSpecs(board), loadArchitectJobs()])
-          }}
-        />
+        <Suspense fallback={<Loader label={t('common.loading')} />}>
+          <SpecMarkdownSheet
+            board={specMd.board ?? board}
+            repo={specsInfo?.repo ?? null}
+            path={specMd.path}
+            title={specMd.title}
+            onClose={() => setSpecMd(null)}
+            onArchived={async () => {
+              await Promise.all([loadSpecs(board), loadArchitectJobs()])
+            }}
+          />
+        </Suspense>
       ) : null}
 
 
@@ -690,51 +706,61 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
       ) : null}
 
       {captureOpen ? (
-        <CaptureSheet
-          board={board}
-          boards={boards}
-          notify={notify}
-          onClose={() => setCaptureOpen(false)}
-          onCreated={(task) => {
-            if (board && task?.board === board) loadTasks(board)
-            else if (task?.board) setBoard(task.board)
-          }}
-        />
+        <Suspense fallback={<Loader label={t('common.loading')} />}>
+          <CaptureSheet
+            board={board}
+            boards={boards}
+            notify={notify}
+            onClose={() => setCaptureOpen(false)}
+            onCreated={(task) => {
+              if (board && task?.board === board) loadTasks(board)
+              else if (task?.board) setBoard(task.board)
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {usageOpen ? (
-        <UsageSheet
-          data={usageData}
-          hours={24}
-          board={board}
-          spec={currentSpec?.path ?? null}
-          onClose={() => setUsageOpen(false)}
-        />
+        <Suspense fallback={<Loader label={t('common.loading')} />}>
+          <UsageSheet
+            data={usageData}
+            hours={24}
+            board={board}
+            spec={currentSpec?.path ?? null}
+            onClose={() => setUsageOpen(false)}
+          />
+        </Suspense>
       ) : null}
       {receiptCtx ? (
-        <MissionReceiptSheet
-          board={receiptCtx.board}
-          spec={receiptCtx.spec}
-          onClose={() => setReceiptCtx(null)}
-          notify={notify}
-        />
+        <Suspense fallback={<Loader label={t('common.loading')} />}>
+          <MissionReceiptSheet
+            board={receiptCtx.board}
+            spec={receiptCtx.spec}
+            onClose={() => setReceiptCtx(null)}
+            notify={notify}
+          />
+        </Suspense>
       ) : null}
 
       {inboxOpen ? (
-        <InboxSheet
-          notify={notify}
-          onClose={closeInbox}
-          onChanged={loadInbox}
-          focusTaskId={inboxFocus}
-        />
+        <Suspense fallback={<Loader label={t('common.loading')} />}>
+          <InboxSheet
+            notify={notify}
+            onClose={closeInbox}
+            onChanged={loadInbox}
+            focusTaskId={inboxFocus}
+          />
+        </Suspense>
       ) : null}
 
       {liveOpen ? (
-        <LiveSheet
-          notify={notify}
-          onClose={() => setLiveOpen(false)}
-          onAbortTask={() => board && loadTasks(board)}
-        />
+        <Suspense fallback={<Loader label={t('common.loading')} />}>
+          <LiveSheet
+            notify={notify}
+            onClose={() => setLiveOpen(false)}
+            onAbortTask={() => board && loadTasks(board)}
+          />
+        </Suspense>
       ) : null}
 
       </div>

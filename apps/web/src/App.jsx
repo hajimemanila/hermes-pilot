@@ -6,14 +6,7 @@ import { cachePercent, gwState, latestToolName, reviewJumpTarget, runningTotal }
 import { SEEN_MAP_KEY, SEEN_NAV_KEY, newerThan, otherUnreadReports, readActiveChatId, readSeenMap, unseenPipelineReports } from './lib/chatReports.js'
 import { switchLensWithTransition } from './lib/modeTransition.js'
 import { TasksPane } from './features/TasksPane.jsx'
-import { ChatPane } from './features/ChatPane.jsx'
-import { SettingsPane } from './features/SettingsPane.jsx'
-import { ReviewPane } from './features/ReviewPane.jsx'
-import { AutopilotLensToggle, AutopilotView } from './features/autopilot/AutopilotView.jsx'
-import { SearchSheet } from './features/SearchSheet.jsx'
-import { UsageSheet } from './features/UsageSheet.jsx'
-import { LiveSheet } from './features/LiveSheet.jsx'
-import { MemosPane } from './features/MemosPane.jsx'
+import { AutopilotLensToggle } from './components/AutopilotControls.jsx'
 import { DescribedButton, FormField, Icon, LiveAnnouncer, Loader, SkipLink } from './components/Ui.jsx'
 import { FxLayer } from './components/FxLayer.jsx'
 import { haptic } from './lib/haptic.js'
@@ -32,12 +25,25 @@ import { createSyncScheduler } from './lib/syncScheduler.js'
 import { createSyncSources, installSyncRuntime } from './lib/syncSources.js'
 
 /*
- * ターミナルは初回のみ読み込む。チャンク喪失・空 200（undefined 解決）も
+ * 非既定ペイン・モーダルシートは初回表示時のみ読み込む。チャンク喪失・空 200（undefined 解決）も
  * `retryImport` + `expect` で自動復旧させる（`lib/lazyRetry.js`）。
  */
+const lazyNamed = (importer, name) =>
+  lazy(() =>
+    retryImport(importer, { expect: (m) => Boolean(m && m[name]) }).then((m) => ({ default: m[name] })),
+  )
+
 const TermPane = lazy(() =>
   retryImport(() => import('./features/TermPane.jsx'), { expect: (m) => Boolean(m && m.TermPane) }).then((m) => ({ default: m.TermPane })),
 )
+const ReviewPane = lazyNamed(() => import('./features/ReviewPane.jsx'), 'ReviewPane')
+const ChatPane = lazyNamed(() => import('./features/ChatPane.jsx'), 'ChatPane')
+const MemosPane = lazyNamed(() => import('./features/MemosPane.jsx'), 'MemosPane')
+const SettingsPane = lazyNamed(() => import('./features/SettingsPane.jsx'), 'SettingsPane')
+const AutopilotView = lazyNamed(() => import('./features/autopilot/AutopilotView.jsx'), 'AutopilotView')
+const SearchSheet = lazyNamed(() => import('./features/SearchSheet.jsx'), 'SearchSheet')
+const UsageSheet = lazyNamed(() => import('./features/UsageSheet.jsx'), 'UsageSheet')
+const LiveSheet = lazyNamed(() => import('./features/LiveSheet.jsx'), 'LiveSheet')
 
 const TABS = [
   { id: 'tasks', key: 'nav.tasks', icon: 'grid' },
@@ -936,7 +942,11 @@ export function App() {
         <h1 className="sr-only">{activeViewTitle}</h1>
         {booting ? <Loader label={t('common.loading')} /> : lens === 'autopilot' ? (
           <div id="ap-lens-panel-autopilot" role="tabpanel" aria-labelledby="ap-lens-tab-autopilot" className="lens-tabpanel">
-            <AutopilotView overview={overview} notify={notify} onSwitchCockpit={(e) => switchLens('cockpit', e)} />
+            <ErrorBoundary tab="autopilot">
+              <Suspense fallback={<Loader label={t('common.loading')} />}>
+                <AutopilotView overview={overview} notify={notify} onSwitchCockpit={(e) => switchLens('cockpit', e)} />
+              </Suspense>
+            </ErrorBoundary>
           </div>
         ) : (
           <div id="ap-lens-panel-cockpit" role="tabpanel" aria-labelledby="ap-lens-tab-cockpit" className="lens-tabpanel">
@@ -963,12 +973,14 @@ export function App() {
             {mountedTabs.review ? (
               <TabHost active={tab === 'review'}>
                 <ErrorBoundary tab="review">
-                  <ReviewPane
-                    notify={notify}
-                    focusRequest={reviewFocus}
-                    onConsumedFocus={() => setReviewFocus(null)}
-                    active={tab === 'review'}
-                  />
+                  <Suspense fallback={<Loader label={t('common.loading')} />}>
+                    <ReviewPane
+                      notify={notify}
+                      focusRequest={reviewFocus}
+                      onConsumedFocus={() => setReviewFocus(null)}
+                      active={tab === 'review'}
+                    />
+                  </Suspense>
                 </ErrorBoundary>
               </TabHost>
             ) : null}
@@ -976,14 +988,16 @@ export function App() {
             {mountedTabs.notes ? (
               <TabHost active={tab === 'notes'}>
                 <ErrorBoundary tab="notes">
-                  <MemosPane
-                    notify={notify}
-                    active={tab === 'notes'}
-                    onOpenChat={(chatId) => {
-                      setPendingChatOpen({ id: chatId })
-                      setTab('chat')
-                    }}
-                  />
+                  <Suspense fallback={<Loader label={t('common.loading')} />}>
+                    <MemosPane
+                      notify={notify}
+                      active={tab === 'notes'}
+                      onOpenChat={(chatId) => {
+                        setPendingChatOpen({ id: chatId })
+                        setTab('chat')
+                      }}
+                    />
+                  </Suspense>
                 </ErrorBoundary>
               </TabHost>
             ) : null}
@@ -1001,7 +1015,9 @@ export function App() {
             {mountedTabs.settings ? (
               <TabHost active={tab === 'settings'}>
                 <ErrorBoundary tab="settings">
-                  <SettingsPane overview={overview} notify={notify} refresh={refresh} active={tab === 'settings'} />
+                  <Suspense fallback={<Loader label={t('common.loading')} />}>
+                    <SettingsPane overview={overview} notify={notify} refresh={refresh} active={tab === 'settings'} />
+                  </Suspense>
                 </ErrorBoundary>
               </TabHost>
             ) : null}
@@ -1009,17 +1025,19 @@ export function App() {
             {mountedTabs.chat ? (
               <TabHost active={tab === 'chat'}>
                 <ErrorBoundary tab="chat">
-                  <ChatPane
-                    notify={notify}
-                    chatReports={chatReportItems}
-                    reviewItems={reviewItems}
-                    liveTurns={liveTurnsList}
-                    active={tab === 'chat'}
-                    openRequest={pendingChatOpen}
-                    onConsumedOpen={() => setPendingChatOpen(null)}
-                    discussRequest={pendingDiscuss}
-                    onConsumedDiscuss={() => setPendingDiscuss(null)}
-                  />
+                  <Suspense fallback={<Loader label={t('common.loading')} />}>
+                    <ChatPane
+                      notify={notify}
+                      chatReports={chatReportItems}
+                      reviewItems={reviewItems}
+                      liveTurns={liveTurnsList}
+                      active={tab === 'chat'}
+                      openRequest={pendingChatOpen}
+                      onConsumedOpen={() => setPendingChatOpen(null)}
+                      discussRequest={pendingDiscuss}
+                      onConsumedDiscuss={() => setPendingDiscuss(null)}
+                    />
+                  </Suspense>
                 </ErrorBoundary>
               </TabHost>
             ) : null}
@@ -1090,25 +1108,41 @@ export function App() {
       <LiveAnnouncer polite={toast?.msg ?? ''} />
 
       {searchOpen ? (
-        <SearchSheet
-          notify={notify}
-          onClose={() => setSearchOpen(false)}
-          onOpenSession={(hit) => {
-            // チャットタブへ切り替え、開く会話は prop で渡す（`setTimeout` + イベントの橋は廃止）。
-            // ChatPane は未マウントでも `openRequest` を最初のレンダーで消費する。
-            setTab('chat')
-            setPendingChatOpen({
-              id: hit.sessionId,
-              messageId: hit.messageId,
-              profile: hit.profile,
-            })
-          }}
-        />
+        <ErrorBoundary tab="search">
+          <Suspense fallback={<Loader label={t('common.loading')} />}>
+            <SearchSheet
+              notify={notify}
+              onClose={() => setSearchOpen(false)}
+              onOpenSession={(hit) => {
+                // チャットタブへ切り替え、開く会話は prop で渡す（`setTimeout` + イベントの橋は廃止）。
+                // ChatPane は未マウントでも `openRequest` を最初のレンダーで消費する。
+                setTab('chat')
+                setPendingChatOpen({
+                  id: hit.sessionId,
+                  messageId: hit.messageId,
+                  profile: hit.profile,
+                })
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       ) : null}
 
       {/* 計器盤の ⚡ / 💎 から開くシート（どのタブにいても同じものが出る） */}
-      {liveOpen ? <LiveSheet notify={notify} onClose={() => setLiveOpen(false)} onAbortTask={refresh} /> : null}
-      {usageOpen ? <UsageSheet data={usageData} hours={24} onClose={() => setUsageOpen(false)} /> : null}
+      {liveOpen ? (
+        <ErrorBoundary tab="live">
+          <Suspense fallback={<Loader label={t('common.loading')} />}>
+            <LiveSheet notify={notify} onClose={() => setLiveOpen(false)} onAbortTask={refresh} />
+          </Suspense>
+        </ErrorBoundary>
+      ) : null}
+      {usageOpen ? (
+        <ErrorBoundary tab="usage">
+          <Suspense fallback={<Loader label={t('common.loading')} />}>
+            <UsageSheet data={usageData} hours={24} onClose={() => setUsageOpen(false)} />
+          </Suspense>
+        </ErrorBoundary>
+      ) : null}
 
       {/* Dopamine のパーティクル・コンボ・オールクリア演出（Serotonin では何も出さない） */}
       <FxLayer />

@@ -28,7 +28,21 @@ export default defineConfig({
     // 本番ビルドは既定のまま（本当の肥大化は警告として残す）。
     ...(DEMO
       ? { rollupOptions: { output: { inlineDynamicImports: true } }, chunkSizeWarningLimit: 1200 }
-      : {}),
+      : {
+          rollupOptions: {
+            output: {
+              manualChunks(id) {
+                if (
+                  id.includes('/node_modules/react/') ||
+                  id.includes('/node_modules/react-dom/') ||
+                  id.includes('/node_modules/scheduler/')
+                ) {
+                  return 'react-vendor'
+                }
+              },
+            },
+          },
+        }),
   },
   server: {
     port: 4098,
