@@ -105,44 +105,68 @@ export function createInbox(cfg, kanban) {
             LIMIT 30`,
         )
         .all()
-      const commentStmt = db.prepare(
-        'SELECT author, body, created_at FROM task_comments WHERE task_id = ? ORDER BY id DESC LIMIT 1',
-      )
-      const eventStmt = db.prepare(
-        `SELECT payload, created_at FROM task_events
-          WHERE task_id = ? AND kind IN ('blocked', 'failed', 'needs_input')
-          ORDER BY id DESC LIMIT 1`,
-      )
+      if (rows.length === 0) return []
+      const taskIds = rows.map((r) => r.id)
+      const placeholders = taskIds.map(() => '?').join(', ')
+      const latestComments = new Map()
+      try {
+        const commentRows = db
+          .prepare(
+            `SELECT task_id, author, body, created_at
+               FROM (
+                 SELECT task_id, author, body, created_at,
+                        ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY id DESC) AS rn
+                   FROM task_comments
+                  WHERE task_id IN (${placeholders})
+               )
+              WHERE rn = 1`,
+          )
+          .all(...taskIds)
+        for (const c of commentRows) latestComments.set(c.task_id, c)
+      } catch {
+        /* noop */
+      }
+      const latestEvents = new Map()
+      try {
+        const eventRows = db
+          .prepare(
+            `SELECT task_id, payload, created_at
+               FROM (
+                 SELECT task_id, payload, created_at,
+                        ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY id DESC) AS rn
+                   FROM task_events
+                  WHERE task_id IN (${placeholders})
+                    AND kind IN ('blocked', 'failed', 'needs_input')
+               )
+              WHERE rn = 1`,
+          )
+          .all(...taskIds)
+        for (const e of eventRows) latestEvents.set(e.task_id, e)
+      } catch {
+        /* noop */
+      }
       return rows.map((r) => {
         let lastComment = null
         let reason = r.last_failure_error ?? null
         let blockedAt = null
-        try {
-          const c = commentStmt.get(r.id)
-          if (c) {
-            lastComment = {
-              author: c.author ?? '',
-              body: String(c.body ?? '').slice(0, 600),
-              at: Math.round(Number(c.created_at ?? 0) * 1000),
-            }
+        const c = latestComments.get(r.id)
+        if (c) {
+          lastComment = {
+            author: c.author ?? '',
+            body: String(c.body ?? '').slice(0, 600),
+            at: Math.round(Number(c.created_at ?? 0) * 1000),
           }
-        } catch {
-          /* noop */
         }
-        try {
-          const e = eventStmt.get(r.id)
-          if (e) {
-            blockedAt = Math.round(Number(e.created_at ?? 0) * 1000)
-            try {
-              const p = JSON.parse(e.payload)
-              const msg = p?.message ?? p?.reason ?? p?.summary
-              if (typeof msg === 'string' && msg.trim()) reason = msg.trim()
-            } catch {
-              /* payload が JSON でない場合は無視 */
-            }
+        const e = latestEvents.get(r.id)
+        if (e) {
+          blockedAt = Math.round(Number(e.created_at ?? 0) * 1000)
+          try {
+            const p = JSON.parse(e.payload)
+            const msg = p?.message ?? p?.reason ?? p?.summary
+            if (typeof msg === 'string' && msg.trim()) reason = msg.trim()
+          } catch {
+            /* payload が JSON でない場合は無視 */
           }
-        } catch {
-          /* noop */
         }
         return {
           id: r.id,
@@ -178,11 +202,14 @@ export function createInbox(cfg, kanban) {
     const items = []
     let boards = []
     try {
-      boards = kanban.boards().filter((b) => !b.archived)
+      boards = kanban.boards({ includeArchived: false }).filter((b) => !b.archived)
     } catch {
       boards = []
     }
-    for (const b of boards) items.push(...boardItems(b.slug, b.name))
+    for (const b of boards) {
+      if (b.counts && typeof b.counts === 'object' && Number(b.counts.blocked ?? 0) <= 0) continue
+      items.push(...boardItems(b.slug, b.name))
+    }
     items.sort((a, b) => (b.blockedAt ?? 0) - (a.blockedAt ?? 0))
     /** @type {Record<string, number>} */
     const counts = {}

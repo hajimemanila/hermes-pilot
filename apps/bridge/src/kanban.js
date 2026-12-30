@@ -41,9 +41,11 @@ export function createKanban(cfg, deps = {}) {
 
   /**
    * ボード一覧（board.json + 件数）。
+   * @param {{includeArchived?: boolean}} [opts] オプション
    * @returns {Array<{slug: string, name: string, icon?: string, archived: boolean, workdir?: string, counts: Record<string, number>}>} 一覧
    */
-  function boards() {
+  function boards(opts = {}) {
+    const includeArchived = opts?.includeArchived !== false
     if (!fs.existsSync(boardsRoot)) return []
     const dirs = safeList('kanban.boards', () =>
       fs.readdirSync(boardsRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name),
@@ -64,6 +66,8 @@ export function createKanban(cfg, deps = {}) {
       } catch {
         meta = { slug, name: slug }
       }
+      const archived = Boolean(meta.archived)
+      if (!includeArchived && archived) continue
       const db = path.join(dir, 'kanban.db')
       let counts = {}
       let lastActivityAt = null
@@ -76,7 +80,7 @@ export function createKanban(cfg, deps = {}) {
         slug,
         name: meta.name ?? slug,
         icon: meta.icon ?? '📋',
-        archived: Boolean(meta.archived),
+        archived,
         workdir: meta.default_workdir ?? null,
         current: slug === current,
         counts,

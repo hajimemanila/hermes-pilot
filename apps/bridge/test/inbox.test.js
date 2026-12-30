@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createInbox, normalizeComment } from '../src/inbox.js'
+import { createKanban } from '../src/kanban.js'
 
 /** 2ボードの一時 kanban ルートを作る。 */
 function fixture() {
@@ -310,5 +311,242 @@ test('close(cancel) は ready（Queued）タスクでも archive CLI を呼び�
   const boundary = fs.readFileSync(new URL('../src/lib/cli.js', import.meta.url), 'utf8')
   assert.match(boundary, /resolveHermesBin\(\)/)
   assert.match(boundary, /buildAugmentedPath\(\)/)
+})
+
+test('複数コメント・複数イベントがある場合は各タスクの最大 id を選び、対象外イベントは無視する', () => {
+  const { root } = fixture()
+  const now = Math.floor(Date.now() / 1000)
+  const db = new DatabaseSync(path.join(root, 'kanban', 'boards', 'b1', 'kanban.db'))
+  // t_a1 に新しいコメントとイベントを追加（対象外 kind のイベントが最大 id でも無視される）
+  db.prepare('INSERT INTO task_comments (task_id, author, body, created_at) VALUES (?,?,?,?)').run(
+    't_a1', 'operator', '最新のコメント', now - 10,
+  )
+  db.prepare('INSERT INTO task_events (task_id, kind, payload, created_at) VALUES (?,?,?,?)').run(
+    't_a1', 'needs_input', JSON.stringify({ summary: '最新のブロック理由' }), now - 20,
+  )
+  db.prepare('INSERT INTO task_events (task_id, kind, payload, created_at) VALUES (?,?,?,?)').run(
+    't_a1', 'heartbeat', JSON.stringify({ message: '無視すべきイベント' }), now - 5,
+  )
+  // t_a3 にも複数コメントと複数イベントを追加
+  db.prepare('INSERT INTO task_comments (task_id, author, body, created_at) VALUES (?,?,?,?)').run(
+    't_a3', 'hermes', '古いコメント', now - 80,
+  )
+  db.prepare('INSERT INTO task_comments (task_id, author, body, created_at) VALUES (?,?,?,?)').run(
+    't_a3', 'hermes', 't_a3 の最新コメント', now - 30,
+  )
+  db.prepare('INSERT INTO task_events (task_id, kind, payload, created_at) VALUES (?,?,?,?)').run(
+    't_a3', 'failed', JSON.stringify({ reason: '最初の失敗' }), now - 70,
+  )
+  db.prepare('INSERT INTO task_events (task_id, kind, payload, created_at) VALUES (?,?,?,?)').run(
+    't_a3', 'failed', JSON.stringify({ reason: '2回目の失敗' }), now - 25,
+  )
+  db.close()
+
+  const r = createInbox({ kanbanRoot: path.join(root, 'kanban') }, fakeKanban).list()
+  const a1 = r.items.find((x) => x.id === 't_a1')
+  assert.equal(a1.lastComment.author, 'operator')
+  assert.equal(a1.lastComment.body, '最新のコメント')
+  assert.equal(a1.reason, '最新のブロック理由')
+  assert.equal(a1.blockedAt, (now - 20) * 1000)
+
+  const a3 = r.items.find((x) => x.id === 't_a3')
+  assert.equal(a3.lastComment.body, 't_a3 の最新コメント')
+  assert.equal(a3.reason, '2回目の失敗')
+  assert.equal(a3.blockedAt, (now - 25) * 1000)
+})
+
+test('アーカイブ済みボードと blocked 0 件のボードは再オープンをスキップする', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-inbox-skip-'))
+  const kanbanRoot = path.join(root, 'kanban')
+  const boardsRoot = path.join(kanbanRoot, 'boards')
+  const now = Math.floor(Date.now() / 1000)
+
+  const mkBoard = (slug, { archived = false, tasks = [] }) => {
+    const dir = path.join(boardsRoot, slug)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ slug, name: slug, archived }))
+    const db = new DatabaseSync(path.join(dir, 'kanban.db'))
+    db.exec(`
+      CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, status TEXT, block_kind TEXT,
+        block_recurrences INTEGER DEFAULT 0, last_failure_error TEXT, worker_pid INTEGER,
+        created_at INTEGER, started_at INTEGER, completed_at INTEGER, session_id TEXT, body TEXT);
+      CREATE TABLE task_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, author TEXT, body TEXT, created_at INTEGER);
+      CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, kind TEXT, payload TEXT, created_at INTEGER);
+    `)
+    const ins = db.prepare('INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+    for (const t of tasks) ins.run(...t)
+    db.close()
+  }
+
+  mkBoard('active', {
+    tasks: [['t_1', '要確認', 'blocked', 'needs_input', 0, 'need ok', null, now - 100, null, null, null, '']],
+  })
+  mkBoard('empty', {
+    tasks: [['t_2', '完了済み', 'done', null, 0, null, null, now - 200, null, now - 150, null, '']],
+  })
+  mkBoard('archived', {
+    archived: true,
+    tasks: [['t_3', 'アーカイブ内ブロック', 'blocked', 'needs_input', 0, 'old', null, now - 300, null, null, null, '']],
+  })
+
+  const cfg = { kanbanRoot, kanbanDb: path.join(kanbanRoot, 'kanban.db') }
+  const kanban = createKanban(cfg)
+  const inbox = createInbox(cfg, kanban)
+
+  // 既定の kanban.boards() はアーカイブを含める
+  assert.equal(kanban.boards().some((b) => b.slug === 'archived'), true)
+  assert.equal(kanban.boards({ includeArchived: false }).some((b) => b.slug === 'archived'), false)
+
+  // inbox.list() で DB オープン回数とクエリ実行回数を計測
+  // active: boards で 1 回 (2 queries) + boardItems で 1 回 (3 queries)
+  // empty: boards で 1 回 (2 queries) のみ（boardItems はスキップ）
+  // archived: 0 回（boards でもスキップ）
+  const origPrepare = DatabaseSync.prototype.prepare
+  const origClose = DatabaseSync.prototype.close
+  let opens = 0
+  let queries = 0
+  DatabaseSync.prototype.prepare = function (...args) {
+    const stmt = origPrepare.apply(this, args)
+    const origGet = stmt.get.bind(stmt)
+    const origAll = stmt.all.bind(stmt)
+    stmt.get = (...a) => {
+      queries += 1
+      return origGet(...a)
+    }
+    stmt.all = (...a) => {
+      queries += 1
+      return origAll(...a)
+    }
+    return stmt
+  }
+  DatabaseSync.prototype.close = function (...args) {
+    opens += 1
+    return origClose.apply(this, args)
+  }
+  try {
+    const res = inbox.list()
+    assert.equal(res.items.length, 1)
+    assert.equal(res.items[0].id, 't_1')
+    assert.equal(opens, 3, 'active(2) + empty(1) + archived(0) = 3 opens')
+    assert.equal(queries, 7, 'boards(active:2 + empty:2) + boardItems(active:3) = 7 queries')
+  } finally {
+    DatabaseSync.prototype.prepare = origPrepare
+    DatabaseSync.prototype.close = origClose
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('boardItems は blocked タスク数に関わらずボードあたり最大 3 クエリ、レビューのみなら 1 クエリで終了する', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-inbox-batch-'))
+  const kanbanRoot = path.join(root, 'kanban')
+  const boardsRoot = path.join(kanbanRoot, 'boards')
+  const now = Math.floor(Date.now() / 1000)
+
+  const mkDb = (slug) => {
+    const dir = path.join(boardsRoot, slug)
+    fs.mkdirSync(dir, { recursive: true })
+    const db = new DatabaseSync(path.join(dir, 'kanban.db'))
+    db.exec(`
+      CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, status TEXT, block_kind TEXT,
+        block_recurrences INTEGER DEFAULT 0, last_failure_error TEXT, worker_pid INTEGER,
+        created_at INTEGER, started_at INTEGER, completed_at INTEGER, session_id TEXT, body TEXT);
+      CREATE TABLE task_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, author TEXT, body TEXT, created_at INTEGER);
+      CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, kind TEXT, payload TEXT, created_at INTEGER);
+    `)
+    return db
+  }
+
+  const dbMany = mkDb('many')
+  const insTask = dbMany.prepare('INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+  const insComment = dbMany.prepare('INSERT INTO task_comments (task_id, author, body, created_at) VALUES (?,?,?,?)')
+  const insEvent = dbMany.prepare('INSERT INTO task_events (task_id, kind, payload, created_at) VALUES (?,?,?,?)')
+  for (let i = 0; i < 10; i++) {
+    const tid = `t_m${i}`
+    insTask.run(tid, `Task ${i}`, 'blocked', 'needs_input', 0, null, null, now - 500 + i, null, null, null, '')
+    insComment.run(tid, 'hermes', `old-${i}`, now - 100 + i)
+    insComment.run(tid, 'hermes', `latest-${i}`, now - 50 + i)
+    insEvent.run(tid, 'blocked', JSON.stringify({ message: `reason-${i}` }), now - 60 + i)
+  }
+  dbMany.close()
+
+  const dbReviewOnly = mkDb('review-only')
+  dbReviewOnly
+    .prepare('INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run('t_r1', 'Review task', 'blocked', 'needs_input', 0, null, null, now - 10, null, null, null, '[review] sheet=x')
+  dbReviewOnly.close()
+
+  const origPrepare = DatabaseSync.prototype.prepare
+  let queries = 0
+  DatabaseSync.prototype.prepare = function (...args) {
+    const stmt = origPrepare.apply(this, args)
+    const origGet = stmt.get.bind(stmt)
+    const origAll = stmt.all.bind(stmt)
+    stmt.get = (...a) => {
+      queries += 1
+      return origGet(...a)
+    }
+    stmt.all = (...a) => {
+      queries += 1
+      return origAll(...a)
+    }
+    return stmt
+  }
+  try {
+    const inboxMany = createInbox(
+      { kanbanRoot },
+      { boards: () => [{ slug: 'many', name: 'Many', archived: false, counts: { blocked: 10 } }] },
+    )
+    queries = 0
+    const rMany = inboxMany.list()
+    assert.equal(rMany.items.length, 10)
+    assert.ok(queries <= 3, `expected at most 3 queries for 10 blocked tasks, got ${queries}`)
+    assert.equal(rMany.items.find((x) => x.id === 't_m5').lastComment.body, 'latest-5')
+    assert.equal(rMany.items.find((x) => x.id === 't_m5').reason, 'reason-5')
+
+    const inboxReviewOnly = createInbox(
+      { kanbanRoot },
+      { boards: () => [{ slug: 'review-only', name: 'Review', archived: false, counts: { blocked: 1 } }] },
+    )
+    queries = 0
+    const rReview = inboxReviewOnly.list()
+    assert.equal(rReview.items.length, 0)
+    assert.equal(queries, 1, 'rows.length === 0 なら comments/events クエリを実行しない')
+  } finally {
+    DatabaseSync.prototype.prepare = origPrepare
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('task_comments や task_events テーブルが無くても null にフォールバックしてタスクを返す', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-inbox-notables-'))
+  const kanbanRoot = path.join(root, 'kanban')
+  const dir = path.join(kanbanRoot, 'boards', 'legacy')
+  fs.mkdirSync(dir, { recursive: true })
+  const db = new DatabaseSync(path.join(dir, 'kanban.db'))
+  const now = Math.floor(Date.now() / 1000)
+  db.exec(`
+    CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, status TEXT, block_kind TEXT,
+      block_recurrences INTEGER DEFAULT 0, last_failure_error TEXT, worker_pid INTEGER,
+      created_at INTEGER, started_at INTEGER, completed_at INTEGER, session_id TEXT, body TEXT);
+  `)
+  db.prepare('INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(
+    't_leg1', '古い板のタスク', 'blocked', 'failure', 1, 'fallback error', null, now - 100, null, now - 20, null, '',
+  )
+  db.close()
+
+  try {
+    const inbox = createInbox(
+      { kanbanRoot },
+      { boards: () => [{ slug: 'legacy', name: 'Legacy', archived: false }] },
+    )
+    const r = inbox.list()
+    assert.equal(r.items.length, 1)
+    assert.equal(r.items[0].id, 't_leg1')
+    assert.equal(r.items[0].lastComment, null)
+    assert.equal(r.items[0].reason, 'fallback error')
+    assert.equal(r.items[0].blockedAt, (now - 20) * 1000)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
