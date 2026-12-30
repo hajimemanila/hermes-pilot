@@ -31,7 +31,7 @@ export function isSafeProfileName(name) {
  * @param {string} text 端末から来た生フレーム
  * @param {Iterable<string>} allowed serve 済みプロファイル名
  * @returns {{ok: true, text: string, profile: string|null, method: string|null}
- *          | {ok: false, id: number|string|null, message: string, profile: string|null, method: string|null}}
+ *          | {ok: false, id: number|string|null, message: string, code: string, params: Record<string, unknown>, profile: string|null, method: string|null}}
  *   `ok:false` のときは応答を返して上流へ流さない
  */
 export function checkFrame(text, allowed) {
@@ -41,7 +41,20 @@ export function checkFrame(text, allowed) {
   } catch {
     return { ok: true, text, profile: null, method: null } // 壊れたフレームは従来どおり素通し（上流が判断）
   }
-  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+  if (Array.isArray(msg)) {
+    // JSON-RPC バッチ配列はプロファイル検証・監査の迂回経路になるため拒否する（PWA は単一オブジェクトのみ送信）。
+    const failure = errorBody('BAD_REQUEST')
+    return {
+      ok: false,
+      id: null,
+      message: failure.error,
+      code: failure.code,
+      params: failure.params,
+      profile: null,
+      method: null,
+    }
+  }
+  if (!msg || typeof msg !== 'object') {
     return { ok: true, text, profile: null, method: null }
   }
   const method = typeof msg.method === 'string' ? msg.method : null
