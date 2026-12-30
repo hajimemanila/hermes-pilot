@@ -766,5 +766,67 @@ test('launchSpec: serial=false runs concurrently up to 4, wave mode runs concurr
   }
 })
 
+test('resolveSpecPath / readSpecContent / listSpecs / launchSpec はリポジトリ外への symlink を拒否し内部 symlink は許可する', async () => {
+  const root = tempDir()
+  const outside = tempDir()
+  const externalSpec = writeFile(outside, 'SPEC-SECRET.md', '# SECRET SPEC\n\n### X1: leak\n\nsecret body\n')
+  const externalDir = path.join(outside, 'ext-docs')
+  fs.mkdirSync(externalDir, { recursive: true })
+  writeFile(externalDir, 'SPEC-DIR-SECRET.md', '# DIR SECRET\n\n### X2: dir leak\n')
+
+  // Normal spec and valid internal symlink
+  const realInside = writeFile(root, 'SPEC-REAL.md', '# SPEC: Real\n\n### R1: real batch\n\ninside\n')
+  fs.mkdirSync(path.join(root, 'docs'), { recursive: true })
+  fs.symlinkSync(realInside, path.join(root, 'docs/SPEC-INSIDE-LINK.md'))
+
+  // External file symlink, external dir symlink, and dangling symlinks
+  fs.symlinkSync(externalSpec, path.join(root, 'docs/SPEC-OUTSIDE-LINK.md'))
+  fs.symlinkSync(externalDir, path.join(root, 'docs/ext'))
+  fs.symlinkSync(path.join(outside, 'missing-outside.md'), path.join(root, 'docs/SPEC-DANGLING-OUT.md'))
+  fs.symlinkSync(path.join(root, 'docs/missing-inside.md'), path.join(root, 'docs/SPEC-DANGLING-IN.md'))
+
+  // resolveSpecPath rejects external file symlink, external dir symlink (existing & missing), and dangling external symlink
+  assert.throws(() => resolveSpecPath(root, 'docs/SPEC-OUTSIDE-LINK.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE' && e.statusCode === 400)
+  assert.throws(() => resolveSpecPath(root, 'docs/ext/SPEC-DIR-SECRET.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE' && e.statusCode === 400)
+  assert.throws(() => resolveSpecPath(root, 'docs/ext/SPEC-MISSING.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE' && e.statusCode === 400)
+  assert.throws(() => resolveSpecPath(root, 'docs/SPEC-DANGLING-OUT.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE' && e.statusCode === 400)
+
+  // Valid internal symlink is allowed
+  assert.equal(resolveSpecPath(root, 'docs/SPEC-INSIDE-LINK.md'), path.join(root, 'docs/SPEC-INSIDE-LINK.md'))
+  const insideContent = readSpecContent(root, 'docs/SPEC-INSIDE-LINK.md')
+  assert.equal(insideContent.ok, true)
+  assert.equal(insideContent.title, 'SPEC: Real')
+
+  // readSpecContent rejects external symlinks with 400, preserves 404 for missing regular files & dangling internal symlink
+  assert.throws(() => readSpecContent(root, 'docs/SPEC-OUTSIDE-LINK.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE' && e.statusCode === 400)
+  assert.throws(() => readSpecContent(root, 'docs/ext/SPEC-DIR-SECRET.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE' && e.statusCode === 400)
+  assert.throws(() => readSpecContent(root, 'docs/SPEC-NONEXISTENT.md'), (e) => e.code === 'SPEC_READ_FAILED' && e.statusCode === 404)
+  assert.throws(() => readSpecContent(root, 'docs/SPEC-DANGLING-IN.md'), (e) => e.code === 'SPEC_READ_FAILED' && e.statusCode === 404)
+
+  // listSpecs skips external symlinks and dangling symlinks, keeps valid internal specs
+  const listed = listSpecs(root).map((s) => s.path).sort()
+  assert.deepEqual(listed, ['SPEC-REAL.md', 'docs/SPEC-INSIDE-LINK.md'])
+
+  // Symlinked docs directory pointing outside is skipped by listSpecs
+  const repoWithSymDocs = tempDir()
+  fs.symlinkSync(externalDir, path.join(repoWithSymDocs, 'docs'))
+  assert.deepEqual(listSpecs(repoWithSymDocs), [])
+
+  // launchSpec rejects external symlink with SPEC_PATH_OUTSIDE
+  const specs = createSpecs({}, { runner: async () => ({ code: 0, stdout: '{}', stderr: '' }), tasks: () => [] })
+  const launched = await specs.launchSpec({ repoPath: root, board: 'mobile', specRelPath: 'docs/SPEC-OUTSIDE-LINK.md', dryRun: true })
+  assert.equal(launched.ok, false)
+  assert.equal(launched.code, 'SPEC_PATH_OUTSIDE')
+
+  // Repo root itself reached through a symlinked parent works normally
+  const aliasParent = tempDir()
+  const repoAlias = path.join(aliasParent, 'repo-link')
+  fs.symlinkSync(root, repoAlias)
+  assert.equal(resolveSpecPath(repoAlias, 'SPEC-REAL.md'), path.join(repoAlias, 'SPEC-REAL.md'))
+  assert.equal(readSpecContent(repoAlias, 'SPEC-REAL.md').title, 'SPEC: Real')
+  assert.throws(() => readSpecContent(repoAlias, 'docs/SPEC-OUTSIDE-LINK.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE')
+})
+
+
 
 

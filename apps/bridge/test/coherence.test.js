@@ -498,3 +498,98 @@ test('analyzeCoherence は同期 fs 呼び出しゼロ・各ファイル最大 1
   )
 })
 
+test('coherence helpers はリポジトリ外への symlink と dangling symlink を拒否し内部 symlink は許可する', async () => {
+  const root = tempDir()
+  const outside = tempDir()
+
+  // External targets that must never be read or executed
+  const outsideCfg = write(outside, 'outside-config.json', JSON.stringify({ maxLines: 5 }))
+  const outsideBaseline = write(outside, 'outside-baseline.json', JSON.stringify({ files: { 'src/app.js': 1 } }))
+  const outsideChecker = write(
+    outside,
+    'outside-checker.mjs',
+    'process.stdout.write(JSON.stringify({ ok: false, hardFails: [{ rule: "escaped", message: "ran outside" }], softSignals: [] }))\n',
+  )
+  const outsideSpec = write(outside, 'SPEC-OUTSIDE.md', '# SPEC: OUTSIDE\n\n### Batch DUP-X: outside\n')
+  const outsideDocs = path.join(outside, 'ext-docs')
+  fs.mkdirSync(outsideDocs, { recursive: true })
+  write(outsideDocs, 'SPEC-DIR-OUT.md', '# SPEC: DIR OUT\n\n### Batch DUP-X: dir out\n')
+
+  // Repo files + valid internal symlinks
+  write(root, 'src/app.js', lines(10))
+  const realBaseline = write(root, 'scripts/real-baseline.json', JSON.stringify({ files: { 'src/app.js': 5 } }))
+  const realChecker = write(
+    root,
+    'scripts/real-checker.mjs',
+    'process.stdout.write(JSON.stringify({ ok: true, hardFails: [], softSignals: [] }))\n',
+  )
+  const realSpec = write(root, 'SPEC-LOCAL.md', '# SPEC: LOCAL\n\n### Batch DUP-X: local\n')
+  fs.mkdirSync(path.join(root, 'docs'), { recursive: true })
+
+  fs.symlinkSync(realBaseline, path.join(root, 'baseline-inside.json'))
+  fs.symlinkSync(outsideBaseline, path.join(root, 'baseline-outside.json'))
+  fs.symlinkSync(realChecker, path.join(root, 'scripts/checker-inside.mjs'))
+  fs.symlinkSync(outsideChecker, path.join(root, 'scripts/checker-outside.mjs'))
+  fs.symlinkSync(outsideDocs, path.join(root, 'ext-dir'))
+  fs.symlinkSync(path.join(outside, 'missing-out.json'), path.join(root, 'dangling-out.json'))
+  fs.symlinkSync(path.join(root, 'missing-in.json'), path.join(root, 'dangling-in.json'))
+  fs.symlinkSync(outsideSpec, path.join(root, 'docs/SPEC-OUTSIDE-LINK.md'))
+  fs.symlinkSync(realSpec, path.join(root, 'docs/SPEC-INSIDE-LINK.md'))
+
+  // 1) resolveInsideRepo rejects external file symlink, external dir symlink, and dangling symlinks; allows internal symlink
+  assert.equal(resolveInsideRepo(root, 'baseline-outside.json'), null)
+  assert.equal(resolveInsideRepo(root, 'scripts/checker-outside.mjs'), null)
+  assert.equal(resolveInsideRepo(root, 'ext-dir/SPEC-DIR-OUT.md'), null)
+  assert.equal(resolveInsideRepo(root, 'ext-dir/nonexistent.mjs'), null)
+  assert.equal(resolveInsideRepo(root, 'dangling-out.json'), null)
+  assert.equal(resolveInsideRepo(root, 'dangling-in.json'), null)
+  assert.equal(resolveInsideRepo(root, 'baseline-inside.json'), path.join(root, 'baseline-inside.json'))
+  assert.equal(resolveInsideRepo(root, 'scripts/checker-inside.mjs'), path.join(root, 'scripts/checker-inside.mjs'))
+
+  // 2) runRepoChecker refuses symlinked external checker
+  const checkerRes = await runRepoChecker(root, 'scripts/checker-outside.mjs')
+  assert.equal(checkerRes.ok, false)
+  assert.match(checkerRes.softSignals[0].message, /relative/)
+  const insideCheckerRes = await runRepoChecker(root, 'scripts/checker-inside.mjs')
+  assert.equal(insideCheckerRes.ok, true)
+
+  // 3) duplicateBatchIds and analyzeCoherence ignore external symlinked SPEC files
+  assert.deepEqual(duplicateBatchIds(root), [
+    { batchId: 'DUP-X', files: ['SPEC-LOCAL.md', 'docs/SPEC-INSIDE-LINK.md'] },
+  ])
+
+  // 4) analyzeCoherence ignores external baselineFile symlink (does not apply limit 1 -> no file-bloat for 10-line app.js)
+  write(root, '.hermes-coherence.json', JSON.stringify({ maxLines: 50, baselineFile: 'baseline-outside.json' }))
+  const reportOutsideBase = await analyzeCoherence(root, { gitHotspots: noGit })
+  assert.equal(reportOutsideBase.softSignals.some((s) => s.rule === 'file-bloat'), false)
+  assert.equal(reportOutsideBase.summary.activeSpecCount, 2)
+
+  // Valid internal baselineFile symlink IS applied (limit 5 < 10 lines -> file-bloat)
+  write(root, '.hermes-coherence.json', JSON.stringify({ maxLines: 50, baselineFile: 'baseline-inside.json' }))
+  const reportInsideBase = await analyzeCoherence(root, { gitHotspots: noGit })
+  assert.equal(reportInsideBase.softSignals.some((s) => s.rule === 'file-bloat' && s.file === 'src/app.js'), true)
+
+  // 5) readRepoConfig & analyzeCoherence reject symlinked .hermes-coherence.json pointing outside
+  const repoSymCfg = tempDir()
+  write(repoSymCfg, 'src/a.js', lines(10))
+  fs.symlinkSync(outsideCfg, path.join(repoSymCfg, '.hermes-coherence.json'))
+  assert.equal(readRepoConfig(repoSymCfg), null)
+  const cfgReport = await analyzeCoherence(repoSymCfg, { gitHotspots: noGit })
+  assert.equal(cfgReport.layers.repoConfig, false)
+
+  // 6) Symlinked docs directory pointing outside is ignored by duplicateBatchIds & analyzeCoherence
+  const repoSymDocs = tempDir()
+  fs.symlinkSync(outsideDocs, path.join(repoSymDocs, 'docs'))
+  assert.deepEqual(duplicateBatchIds(repoSymDocs), [])
+  const docsReport = await analyzeCoherence(repoSymDocs, { gitHotspots: noGit })
+  assert.equal(docsReport.summary.activeSpecCount, 0)
+
+  // 7) Repo root itself reached via a symlinked parent works normally
+  const aliasDir = tempDir()
+  const repoAlias = path.join(aliasDir, 'repo-alias')
+  fs.symlinkSync(root, repoAlias)
+  assert.equal(resolveInsideRepo(repoAlias, 'baseline-inside.json'), path.join(repoAlias, 'baseline-inside.json'))
+  assert.equal(resolveInsideRepo(repoAlias, 'baseline-outside.json'), null)
+})
+
+

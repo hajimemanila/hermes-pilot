@@ -8,6 +8,7 @@ import {
   isCheckerApproved,
   revokeChecker,
 } from './coherence/allowlist.js'
+import { isPathInside, isSymlinkSync, realpathSafe, realpathSafeAsync, resolveCanonicalPath } from './lib/path-containment.js'
 
 export { approveChecker, defaultAllowlistPath, isCheckerApproved, revokeChecker }
 
@@ -289,8 +290,15 @@ function sortDuplicateBatches(byId) {
 
 /** リポジトリ内の SPEC 数とアクティブ SPEC 間の重複バッチ ID を 1 パス非同期で集計する。 */
 async function scanSpecsAsync(repoRoot) {
+  const realRoot = await realpathSafeAsync(repoRoot)
+  if (!realRoot) return { specCounts: { active: 0, archived: 0 }, duplicateBatches: [] }
   const dirs = [repoRoot, path.join(repoRoot, 'docs'), path.join(repoRoot, 'docs', 'archive')]
-  const dirLists = await Promise.all(dirs.map((dir) => fs.promises.readdir(dir).then((names) => ({ dir, names }), () => ({ dir, names: [] }))))
+  const dirLists = await Promise.all(
+    dirs.map(async (dir) => {
+      if (!isPathInside(realRoot, await realpathSafeAsync(dir))) return { dir, names: [] }
+      return fs.promises.readdir(dir).then((names) => ({ dir, names }), () => ({ dir, names: [] }))
+    }),
+  )
   const seen = new Set()
   const candidates = []
   for (const { dir, names } of dirLists) {
@@ -308,52 +316,35 @@ async function scanSpecsAsync(repoRoot) {
   let archived = 0
   const byId = new Map()
   await forEachWithConcurrency(candidates, IO_CONCURRENCY, async ({ abs, rel }) => {
+    if (!isPathInside(realRoot, await realpathSafeAsync(abs))) return
     const st = await fs.promises.stat(abs).catch(() => null)
     if (!st?.isFile()) return
-    if (rel.startsWith('docs/archive/')) {
-      archived += 1
-      return
-    }
+    if (rel.startsWith('docs/archive/')) { archived += 1; return }
     const text = st.size <= 1024 * 1024 ? await fs.promises.readFile(abs, 'utf8').catch(() => null) : null
-    if (text !== null && isArchivedSpecText(text)) {
-      archived += 1
-      return
-    }
+    if (text !== null && isArchivedSpecText(text)) { archived += 1; return }
     active += 1
     if (text !== null) collectBatchIds(text, rel, byId)
   })
   return { specCounts: { active, archived }, duplicateBatches: sortDuplicateBatches(byId) }
 }
 
-/**
- * アクティブ（非アーカイブ）な SPEC 間で重複しているバッチ ID を集める（Layer 1 / D91）。
- *
- * `docs/archive/` 配下と `- **Status**: archived` の SPEC は数えない（退避済みの履歴は
- * 衝突しても害が無い）。同じファイル内の重複（目次からの再掲）も 1 件として扱う。
- *
- * @param {string} repoRoot リポジトリの絶対パス
- * @returns {Array<{batchId: string, files: string[]}>} 重複 ID（ファイル数の多い順・ID 昇順）
- */
+/** アクティブ（非アーカイブ）な SPEC 間で重複しているバッチ ID を集める（Layer 1 / D91）。 */
 export function duplicateBatchIds(repoRoot) {
+  const realRoot = realpathSafe(repoRoot)
+  if (!realRoot) return []
   const dirs = [repoRoot, path.join(repoRoot, 'docs'), path.join(repoRoot, 'docs', 'archive')]
   const seen = new Set()
   const byId = new Map()
   for (const dir of dirs) {
+    if (!isPathInside(realRoot, realpathSafe(dir))) continue
     let names = []
-    try {
-      names = fs.readdirSync(dir)
-    } catch {
-      continue
-    }
+    try { names = fs.readdirSync(dir) } catch { continue }
     for (const name of names) {
       if (!SPEC_FILE_RE.test(name)) continue
       const abs = path.join(dir, name)
+      if (!isPathInside(realRoot, realpathSafe(abs))) continue
       let st
-      try {
-        st = fs.statSync(abs)
-      } catch {
-        continue
-      }
+      try { st = fs.statSync(abs) } catch { continue }
       if (!st.isFile()) continue
       const rel = path.relative(repoRoot, abs).split(path.sep).join('/')
       if (seen.has(rel)) continue
@@ -390,33 +381,21 @@ function parseRepoConfig(text) {
   }
 }
 
-/**
- * `.hermes-coherence.json`（Layer 2）を読む。無ければ `null`（＝ Layer 2 無効）。
- *
- * **境界検証**: 64KB 超・JSON 不正・配列/オブジェクト以外は無効として扱い、
- * 例外は投げない（診断で本体を落とさない）。
- *
- * @param {string} repoRoot リポジトリの絶対パス
- * @returns {{raw: object, ignoreGlobs: string[], maxLines: number|null, hotspotDays: number|null,
- *            hotspotTouches: number|null, baselineFile: string|null, forbiddenPatterns: Array<object>,
- *            checker: string|null} | null} 正規化した設定
- */
+/** `.hermes-coherence.json`（Layer 2）を読む。無ければ `null`（64KB 超・JSON 不正・境界外は無効）。 */
 export function readRepoConfig(repoRoot) {
-  return parseRepoConfig(readText(path.join(repoRoot, '.hermes-coherence.json'), CONFIG_MAX_BYTES))
+  const abs = resolveInsideRepo(repoRoot, '.hermes-coherence.json')
+  return abs ? parseRepoConfig(readText(abs, CONFIG_MAX_BYTES)) : null
 }
 
 /** `.hermes-coherence.json` を非同期で読む。 */
 async function readRepoConfigAsync(repoRoot) {
-  return parseRepoConfig(await readTextAsync(path.join(repoRoot, '.hermes-coherence.json'), CONFIG_MAX_BYTES))
+  const abs = path.join(repoRoot, '.hermes-coherence.json')
+  const [realRoot, realCfg] = await Promise.all([realpathSafeAsync(repoRoot), realpathSafeAsync(abs)])
+  if (!isPathInside(realRoot, realCfg)) return null
+  return parseRepoConfig(await readTextAsync(abs, CONFIG_MAX_BYTES))
 }
 
-/**
- * リポジトリ境界内の相対パスを解決する（`..`・絶対パス・リポジトリ外は拒否）。
- *
- * @param {string} repoRoot リポジトリの絶対パス
- * @param {string} rel 設定に書かれた相対パス
- * @returns {string|null} 解決した絶対パス（不正は null）
- */
+/** リポジトリ境界内の相対パスを解決する（`..`・絶対パス・リポジトリ外・境界外 symlink は拒否）。 */
 export function resolveInsideRepo(repoRoot, rel) {
   const value = String(rel ?? '').trim()
   if (!value || path.isAbsolute(value)) return null
@@ -424,7 +403,11 @@ export function resolveInsideRepo(repoRoot, rel) {
   const root = path.resolve(repoRoot)
   const abs = path.resolve(root, value)
   if (abs !== root && !abs.startsWith(root + path.sep)) return null
-  return abs
+  const realRoot = resolveCanonicalPath(root)
+  const realExisting = realpathSafe(abs)
+  if (realExisting) return isPathInside(realRoot, realExisting) ? abs : null
+  if (isSymlinkSync(abs)) return null
+  return isPathInside(realRoot, resolveCanonicalPath(abs)) ? abs : null
 }
 
 /** ラチェット基準（`baselineFile`）を非同期で読む。無ければ空。 */

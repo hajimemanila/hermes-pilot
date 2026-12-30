@@ -13,7 +13,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import { archiveSpec } from '../src/specs.js'
 
 /** `specs.js` の `SPEC_ARCHIVED_RE` / `coherence.js` の `ARCHIVED_RE` と同じ規則。 */
 const ARCHIVED_RE =
@@ -79,3 +81,41 @@ test('アクティブ SPEC は specSprawlLimit 以下（全バッチ完了後の
     `アクティブ SPEC が ${active.length} 件（上限 ${SPEC_SPRAWL_LIMIT}）: ${active.join(', ')}`,
   )
 })
+
+test('archiveSpec はリポジトリ外への symlink・dangling symlink を拒否し、内部 symlink はアーカイブできる', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-archive-repo-'))
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-archive-out-'))
+  fs.mkdirSync(path.join(root, 'docs'), { recursive: true })
+
+  const externalSpec = path.join(outside, 'SPEC-OUTSIDE.md')
+  fs.writeFileSync(externalSpec, '# SPEC: Outside\n\nbody\n', 'utf8')
+  const externalDir = path.join(outside, 'ext-docs')
+  fs.mkdirSync(externalDir, { recursive: true })
+  const externalDirSpec = path.join(externalDir, 'SPEC-EXT.md')
+  fs.writeFileSync(externalDirSpec, '# SPEC: External Dir\n\nbody\n', 'utf8')
+
+  const realInside = path.join(root, 'SPEC-REAL.md')
+  fs.writeFileSync(realInside, '# SPEC: Real\n\nbody\n', 'utf8')
+
+  fs.symlinkSync(externalSpec, path.join(root, 'docs/SPEC-OUTSIDE-LINK.md'))
+  fs.symlinkSync(externalDir, path.join(root, 'docs/ext'))
+  fs.symlinkSync(path.join(outside, 'SPEC-MISSING-OUT.md'), path.join(root, 'docs/SPEC-DANGLING-OUT.md'))
+  fs.symlinkSync(path.join(root, 'docs/SPEC-MISSING-IN.md'), path.join(root, 'docs/SPEC-DANGLING-IN.md'))
+  fs.symlinkSync(realInside, path.join(root, 'docs/SPEC-INSIDE-LINK.md'))
+
+  assert.throws(() => archiveSpec(root, 'docs/SPEC-OUTSIDE-LINK.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE' && e.statusCode === 400)
+  assert.throws(() => archiveSpec(root, 'docs/ext/SPEC-EXT.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE' && e.statusCode === 400)
+  assert.throws(() => archiveSpec(root, 'docs/SPEC-DANGLING-OUT.md'), (e) => e.code === 'SPEC_PATH_OUTSIDE' && e.statusCode === 400)
+  assert.throws(() => archiveSpec(root, 'docs/SPEC-DANGLING-IN.md'), (e) => e.code === 'SPEC_READ_FAILED' && e.statusCode === 404)
+
+  // External files were never modified
+  assert.equal(fs.readFileSync(externalSpec, 'utf8'), '# SPEC: Outside\n\nbody\n')
+  assert.equal(fs.readFileSync(externalDirSpec, 'utf8'), '# SPEC: External Dir\n\nbody\n')
+
+  // Valid internal symlink can be archived
+  const res = archiveSpec(root, 'docs/SPEC-INSIDE-LINK.md')
+  assert.equal(res.ok, true)
+  assert.equal(res.archived, true)
+  assert.equal(res.noop, false)
+})
+
