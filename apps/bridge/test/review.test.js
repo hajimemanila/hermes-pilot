@@ -1388,6 +1388,151 @@ test('pickFeed は messages のある最初の結果を選び、無ければ先�
   assert.deepEqual(pickFeed([]), { feed: null, db: null, profile: null })
 })
 
+test('workerFeed は info.db に messages があれば listStateDbs を呼ばず即座に返す', async () => {
+  const calls = []
+  let listCalls = 0
+  const readWorkerFeed = createWorkerFeed({
+    listStateDbs: async () => {
+      listCalls += 1
+      return [
+        { profile: 'default', path: '/tmp/default/state.db' },
+        { profile: 'mobile', path: '/tmp/mobile/state.db' },
+      ]
+    },
+    read: (sid, opts) => {
+      calls.push(opts.dbPath)
+      return { ok: true, sessionId: sid, messages: [{ id: 1, role: 'assistant', text: 'working' }] }
+    },
+  })
+  const hit = await readWorkerFeed('sess_hit', { db: '/tmp/event/state.db' }, 25)
+  assert.equal(listCalls, 0, 'info.db でヒットしたのに listStateDbs が呼ばれた')
+  assert.deepEqual(calls, ['/tmp/event/state.db'])
+  assert.equal(hit.db, '/tmp/event/state.db')
+  assert.equal(hit.profile, 'event')
+  assert.equal(hit.feed.messages.length, 1)
+})
+
+test('workerFeed はフォールバックで最初に messages を見つけた DB で打ち切り、残りを読まない', async () => {
+  const calls = []
+  let listCalls = 0
+  const readWorkerFeed = createWorkerFeed({
+    listStateDbs: async () => {
+      listCalls += 1
+      return [
+        { profile: 'event-dup', path: '/tmp/event/state.db' },
+        { profile: 'default', path: '/tmp/default/state.db' },
+        { profile: 'mobile', path: '/tmp/mobile/state.db' },
+        { profile: 'review', path: '/tmp/review/state.db' },
+      ]
+    },
+    read: (sid, opts) => {
+      calls.push(opts.dbPath)
+      if (opts.dbPath === '/tmp/mobile/state.db') {
+        return { ok: true, sessionId: sid, messages: [{ id: 2, role: 'tool', text: 'git status' }] }
+      }
+      return { ok: true, sessionId: sid, messages: [] }
+    },
+  })
+  const hit = await readWorkerFeed('sess_fallback', { db: '/tmp/event/state.db' }, 20)
+  assert.equal(listCalls, 1)
+  assert.deepEqual(calls, ['/tmp/event/state.db', '/tmp/default/state.db', '/tmp/mobile/state.db'])
+  assert.equal(hit.db, '/tmp/mobile/state.db')
+  assert.equal(hit.profile, 'mobile')
+  assert.equal(hit.feed.messages.length, 1)
+})
+
+test('workerFeed は info.db が空で全フォールバックも空なら info.db を二度読まず最初の空結果を返す', async () => {
+  const calls = []
+  const readWorkerFeed = createWorkerFeed({
+    listStateDbs: async () => [
+      { profile: 'dup', path: '/tmp/event/state.db' },
+      { profile: 'default', path: '/tmp/default/state.db' },
+      { profile: 'mobile', path: '/tmp/mobile/state.db' },
+    ],
+    read: (sid, opts) => {
+      calls.push(opts.dbPath)
+      return { ok: true, sessionId: sid, messages: [] }
+    },
+  })
+  const hit = await readWorkerFeed('sess_empty', { db: '/tmp/event/state.db' })
+  assert.deepEqual(calls, ['/tmp/event/state.db', '/tmp/default/state.db', '/tmp/mobile/state.db'])
+  assert.equal(hit.db, '/tmp/event/state.db')
+  assert.equal(hit.profile, 'event')
+  assert.deepEqual(hit.feed.messages, [])
+})
+
+test('workerFeed は info.db が例外や null を返してもフォールバックで解決・空フォールバック・全滅を保つ', async () => {
+  const calls1 = []
+  const wfHit = createWorkerFeed({
+    listStateDbs: async () => [
+      { profile: 'dup', path: '/tmp/broken/state.db' },
+      { profile: 'default', path: '/tmp/default/state.db' },
+      { profile: 'mobile', path: '/tmp/mobile/state.db' },
+    ],
+    read: (sid, opts) => {
+      calls1.push(opts.dbPath)
+      if (opts.dbPath === '/tmp/broken/state.db') throw new Error('corrupt db')
+      if (opts.dbPath === '/tmp/default/state.db') return { ok: true, sessionId: sid, messages: [{ id: 1, text: 'ok' }] }
+      return { ok: true, sessionId: sid, messages: [] }
+    },
+  })
+  const hit = await wfHit('sess_err', { db: '/tmp/broken/state.db' })
+  assert.deepEqual(calls1, ['/tmp/broken/state.db', '/tmp/default/state.db'])
+  assert.equal(hit.db, '/tmp/default/state.db')
+  assert.equal(hit.profile, 'default')
+
+  const calls2 = []
+  const wfEmpty = createWorkerFeed({
+    listStateDbs: async () => [
+      { profile: 'default', path: '/tmp/default/state.db' },
+      { profile: 'mobile', path: '/tmp/mobile/state.db' },
+    ],
+    read: (sid, opts) => {
+      calls2.push(opts.dbPath)
+      if (opts.dbPath === '/tmp/broken/state.db') return null
+      return { ok: true, sessionId: sid, messages: [] }
+    },
+  })
+  const emptyHit = await wfEmpty('sess_err2', { db: '/tmp/broken/state.db' })
+  assert.deepEqual(calls2, ['/tmp/broken/state.db', '/tmp/default/state.db', '/tmp/mobile/state.db'])
+  assert.equal(emptyHit.db, '/tmp/default/state.db')
+  assert.equal(emptyHit.profile, 'default')
+
+  const wfNone = createWorkerFeed({
+    listStateDbs: async () => [{ profile: 'default', path: '/tmp/default/state.db' }],
+    read: () => {
+      throw new Error('unreadable')
+    },
+  })
+  assert.deepEqual(await wfNone('sess_err3', { db: '/tmp/broken/state.db' }), {
+    feed: null,
+    db: null,
+    profile: null,
+  })
+})
+
+test('workerFeed は info.db が未指定でもフォールバックで最初のヒット時に打ち切る', async () => {
+  const calls = []
+  const readWorkerFeed = createWorkerFeed({
+    listStateDbs: async () => [
+      { profile: 'default', path: '/tmp/default/state.db' },
+      { profile: 'mobile', path: '/tmp/mobile/state.db' },
+      { profile: 'review', path: '/tmp/review/state.db' },
+    ],
+    read: (sid, opts) => {
+      calls.push(opts.dbPath)
+      if (opts.dbPath === '/tmp/default/state.db') {
+        return { ok: true, sessionId: sid, messages: [{ id: 1, text: 'hi' }] }
+      }
+      return { ok: true, sessionId: sid, messages: [] }
+    },
+  })
+  const hit = await readWorkerFeed('sess_no_hint', null)
+  assert.deepEqual(calls, ['/tmp/default/state.db'])
+  assert.equal(hit.db, '/tmp/default/state.db')
+  assert.equal(hit.profile, 'default')
+})
+
 // --- SPEC-i18n-gen GEN-1: 生成 HTML を ?lang= に追従させる ---------------------
 
 /** ASCII だけのシート（データの日本語と生成文の日本語を混ぜない）。 */
