@@ -21,7 +21,7 @@ import { translate } from '../src/i18n/lang.js'
 /** 実 API 応答に近い固定データ（`/api/telemetry/receipt`）。 */
 const receipt = {
   ok: true,
-  generatedAt: Date.parse('2026-11-15T12:34:00+08:00'),
+  generatedAt: new Date(2026, 10, 15, 12, 34).getTime(),
   board: 'hermes-pilot',
   spec: 'docs/SPEC-PILOT-V5.md',
   label: 'V5 batch',
@@ -378,7 +378,7 @@ test('drawReceipt は極端に長いラベルでも枠内に収める（…で�
 
 test('receiptFilename はボード名と分単位の時刻で決まる', () => {
   assert.equal(receiptFilename(receipt), 'hermes-pilot-receipt-hermes-pilot-20261115-1234.png')
-  assert.match(receiptFilename({ board: 'a b/c' }, Date.parse('2026-01-02T03:04:00+08:00')), /^hermes-pilot-receipt-abc-20260102-0304\.png$/)
+  assert.match(receiptFilename({ board: 'a b/c' }, new Date(2026, 0, 2, 3, 4).getTime()), /^hermes-pilot-receipt-abc-20260102-0304\.png$/)
   assert.equal(receiptBatches(receipt), '5/5')
   assert.equal(receiptBatches({ kpi: { batchesDone: 3 } }), '3')
   assert.equal(receiptBatches({ kpi: {} }), null)
