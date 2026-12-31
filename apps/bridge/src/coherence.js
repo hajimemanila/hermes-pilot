@@ -8,9 +8,15 @@ import {
   isCheckerApproved,
   revokeChecker,
 } from './coherence/allowlist.js'
+import {
+  clearCoherenceCache,
+  patternRulesSignature,
+  pruneCoherenceCache,
+  scanSourceFileAsync,
+} from './coherence/file-cache.js'
 import { isPathInside, isSymlinkSync, realpathSafe, realpathSafeAsync, resolveCanonicalPath } from './lib/path-containment.js'
 
-export { approveChecker, defaultAllowlistPath, isCheckerApproved, revokeChecker }
+export { approveChecker, clearCoherenceCache, defaultAllowlistPath, isCheckerApproved, revokeChecker }
 
 /**
  * コヒーレンス診断エンジン（SPEC-COHERENCE §3.3 / D80）。
@@ -62,9 +68,6 @@ const SPEC_FILE_RE = /^SPEC.*\.md$/i
 
 /** アーカイブ宣言（`- **Status**: archived` / `- **状態**: アーカイブ`）。 */
 const ARCHIVED_RE = /^\s*[-*]?\s*\*\*\s*(?:Status|状態)\s*\*\*\s*[:：]\s*(?:archived|アーカイブ)/i
-
-/** 負債マーカー（Layer 1 の `debt-spike`）。 */
-const DEBT_RE = /\b(TODO|FIXME|HACK|XXX)\b/g
 
 /** バッチ見出し（`### Batch <ID>: <title>` / `### <ID>: <title>` / `### <ID> — <title>`。`specs.js` と同じ規則）。 */
 export const BATCH_HEADING_RE = /^###\s+(?:Batch\s+)?([A-Za-z][A-Za-z0-9._-]{0,15})(?:\s*[:：]\s*|\s+[—–-]\s+)(.+?)\s*$/
@@ -119,16 +122,6 @@ async function readTextAsync(abs, maxBytes = 2 * 1024 * 1024) {
   } catch {
     return null
   }
-}
-
-/** 行数（末尾の改行は数えない）。 */
-function countLines(text) {
-  if (!text) return 0
-  let count = 1
-  for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) === 10) count += 1
-  }
-  return text.charCodeAt(text.length - 1) === 10 ? count - 1 : count
 }
 
 /**
@@ -547,37 +540,33 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
     scanSpecsAsync(root),
   ])
 
-  /* --- 単一非同期パス: file-bloat / lineMap / debtCountMap / forbiddenPatterns --- */
+  /* --- 単一非同期パス: file-bloat / lineMap / debtCountMap / forbiddenPatterns（メタデータキャッシュ付き） --- */
+  const patternSig = patternRulesSignature(compiledPatterns)
+  const seenAbs = new Set()
   const lineMap = new Map()
   const debtCountMap = new Map()
   const bloat = []
   await forEachWithConcurrency(files, IO_CONCURRENCY, async ({ rel, abs }, idx) => {
-    const text = await readTextAsync(abs)
-    if (text === null) {
+    const resolvedAbs = path.resolve(abs)
+    seenAbs.add(resolvedAbs)
+    const metrics = await scanSourceFileAsync(resolvedAbs, {
+      rel,
+      compiledPatterns,
+      patternSig,
+      checkPatterns: true,
+    })
+    if (metrics === null) {
       lineMap.set(rel, null)
       return
     }
-    const lines = countLines(text)
-    lineMap.set(rel, lines)
+    lineMap.set(rel, metrics.lines)
     const limit = baseline[rel] ?? maxLines
-    if (lines > limit) bloat.push({ file: rel, lines, limit })
+    if (metrics.lines > limit) bloat.push({ file: rel, lines: metrics.lines, limit })
+    debtCountMap.set(rel, metrics.debt)
 
-    const debtMatches = text.match(DEBT_RE)
-    debtCountMap.set(rel, debtMatches ? debtMatches.length : 0)
-
-    if (compiledPatterns.length) {
-      let splitLines = null
-      for (const rule of compiledPatterns) {
-        if (rule.globs && !rule.globs.some((g) => g.test(rel))) continue
-        if (rule.except && rule.except.some((g) => g.test(rel))) continue
-        if (rule.canPrecheck && !rule.re.test(text)) continue
-        if (splitLines === null) splitLines = text.split('\n')
-        for (let i = 0; i < splitLines.length; i += 1) {
-          if (rule.re.test(splitLines[i])) {
-            rule.hits.push({ idx, file: rel, line: i + 1 })
-            break
-          }
-        }
+    if (metrics.patternHits?.length) {
+      for (const { ruleIdx, line } of metrics.patternHits) {
+        compiledPatterns[ruleIdx].hits.push({ idx, file: rel, line })
       }
     }
   })
@@ -613,14 +602,15 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
   if (missingHotspotItems.length) {
     const uniqueMissing = [...new Set(missingHotspotItems.map((x) => x.normRel))]
     await forEachWithConcurrency(uniqueMissing, IO_CONCURRENCY, async (normRel) => {
-      const text = await readTextAsync(path.join(root, normRel))
-      if (text === null) {
+      const resolvedAbs = path.resolve(root, normRel)
+      seenAbs.add(resolvedAbs)
+      const metrics = await scanSourceFileAsync(resolvedAbs, { rel: normRel, checkPatterns: false })
+      if (metrics === null) {
         lineMap.set(normRel, null)
         return
       }
-      lineMap.set(normRel, countLines(text))
-      const debtMatches = text.match(DEBT_RE)
-      debtCountMap.set(normRel, debtMatches ? debtMatches.length : 0)
+      lineMap.set(normRel, metrics.lines)
+      debtCountMap.set(normRel, metrics.debt)
     })
     for (const { normRel, touches } of missingHotspotItems) {
       const lines = lineMap.get(normRel)
@@ -628,6 +618,7 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
       hotspots.push({ file: normRel, touches, lines })
     }
   }
+  pruneCoherenceCache(root, seenAbs)
   hotspots.sort((a, b) => b.touches - a.touches || a.file.localeCompare(b.file))
   for (const item of hotspots.slice(0, 20)) {
     softSignals.push({
