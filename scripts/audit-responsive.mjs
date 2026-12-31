@@ -42,7 +42,7 @@
  *
  * トークンの探索順: `--token` → 環境変数 `HERMES_PILOT_TOKEN` →
  * `~/.hermes/plugin-data/hermes-pilot/token` → `~/.hermes/mobile-pwa/token`。
- * 値は決して出力しない（`/auth?t=…` は CDP の中だけで使う）。
+ * 値は決して出力しない（`POST /api/auth/login` は CDP の中だけで使う）。
  */
 
 import { spawn } from 'node:child_process'

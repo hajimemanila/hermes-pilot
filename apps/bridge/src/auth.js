@@ -7,7 +7,7 @@ import { writeFileAtomic, writeJsonAtomic } from './lib/atomic.js'
  * アプリの入り口認証。
  *
  * - 端末には**アプリトークンだけ**を渡す（Hermes のセッショントークンは渡さない）
- * - 最初の 1 回だけ `/auth?t=<token>` を踏ませて HttpOnly Cookie にする
+ * - 最初の 1 回だけ `POST /auth` または `POST /api/auth/login` でトークンを HttpOnly Cookie に交換する
  * - **発行済みセッションはディスクに永続化**する（ブリッジ再起動で端末がログアウトしない）
  * - トークンをローテーションすると（ファイルを消して再生成）、過去のセッションは自動で全失効
  * - 書き込み系は `X-Client: mobile` 必須（CSRF の多層防御）

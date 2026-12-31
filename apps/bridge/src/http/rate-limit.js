@@ -16,8 +16,8 @@ export function writeAllowed(max = 60, windowMs = 60_000) {
 }
 
 /**
- * ペアリング（`POST /api/auth/login`）専用の簡易レート制限。
- * アプリの書き込み枠と混ぜない（混ぜると通常操作が 10 回で詰まる）。
+ * 認証・ペアリング（`GET /auth?t=...`・`POST /auth`・`POST /api/auth/login`）共通の簡易レート制限（既定 12 回/分）。
+ * アプリの書き込み枠と混ぜない（混ぜると通常操作が 12 回で詰まる）。
  */
 const loginAttempts = []
 export function loginAllowed(max = 12, windowMs = 60_000) {
