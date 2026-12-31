@@ -506,7 +506,7 @@ node bin/hermes-pilot.mjs --help
 Layout:
 
 ```text
-bin/hermes-pilot.mjs     CLI: init / start / qr / service / migrate
+bin/hermes-pilot.mjs     CLI: init / start / qr / service / token / migrate
 apps/bridge/src/         bridge (server.js, auth.js, review.js, qr.js, capabilities.js, ...)
 apps/bridge/test/        bridge unit tests (qr.test.js compares against qrencode fixtures)
 apps/web/src/            React PWA (i18n/, features/, lib/pairing.js, lib/theme.js)

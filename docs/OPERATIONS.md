@@ -47,7 +47,8 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 | `node bin/hermes-pilot.mjs start [--port 4097] [--host 127.0.0.1] [--tls-port 8444]` | 必要なら UI をビルドしてブリッジを起動 |
 | `node bin/hermes-pilot.mjs qr [--tls-port 8444]` | 接続先候補とターミナル QR を表示 |
 | `node bin/hermes-pilot.mjs service install \| uninstall \| restart \| status` | 常駐（macOS は launchd `ai.hermes.pilot`、Linux は systemd --user） |
-| `node bin/hermes-pilot.mjs migrate [--dry-run]` | `init` と同じ移行だけを実行（旧 cron の片付けを含む） |
+| `node bin/hermes-pilot.mjs token set \| show \| clear` | ブリッジ→ダッシュボード用のセッショントークン（`0600` の `hermes-token`）を設定・確認・削除（`set` は標準入力から読む） |
+| `node bin/hermes-pilot.mjs migrate` | `init` と同じ移行だけを実行（旧 cron の片付けを含む。下見は `node scripts/migrate-to-hermes-pilot.mjs --dry-run` を使用） |
 | `node bin/hermes-pilot.mjs --help` | コマンド一覧 |
 
 更新後にダッシュボードのプラグインファイルを入れ替えるときは `node bin/hermes-pilot.mjs init --force`。

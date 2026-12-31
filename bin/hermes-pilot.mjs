@@ -7,6 +7,7 @@
  * hermes-pilot start [--port 4097] [--host 127.0.0.1]   ブリッジを起動
  * hermes-pilot qr   [--port 4097]                      ペアリング URL と QR を表示
  * hermes-pilot service install|uninstall|restart|status 常駐化（launchd / systemd --user）
+ * hermes-pilot token set|show|clear                    ダッシュボード連携トークンを設定・確認・削除
  * hermes-pilot migrate                                旧 akapen / mobile-pwa からの移行
  * ```
  *
@@ -159,16 +160,17 @@ export function helpText() {
     'hermes-pilot — control your Hermes Agent from your phone or tablet',
     '',
     'Usage:',
-    '  hermes-pilot init [--force] [--target-dir <plugin dir>] [--yes]',
+    '  hermes-pilot init [--port 4097] [--tls-port 8444] [--force] [--target-dir <plugin dir>] [--yes]',
     '                                           First-run setup: data dirs, token, skills, dashboard tab, pairing QR',
     '                                           --target-dir: where `hermes plugins install` unpacked this repo',
     '                                           --yes: migrate legacy akapen/mobile-pwa data without asking',
-    '  hermes-pilot start [--port 4097] [--host 127.0.0.1] [--tls-port 8444]',
-    '                                           Build the UI if needed and run the bridge',
-    '  hermes-pilot qr [--port 4097] [--tls-port 8444] [--png <path>]',
-    '                                           Print the pairing URL and a terminal QR',
-    '  hermes-pilot service install|uninstall|restart|status [--dry-run]',
+    '  hermes-pilot start [--port 4097] [--host 127.0.0.1] [--tls-port 8444] [--no-qr]',
+    '                                           Build the UI if needed and run the bridge (--no-qr skips QR output)',
+    '  hermes-pilot qr [--port 4097] [--tls-port 8444] [--svg] [--png=<path>]',
+    '                                           Print the pairing URL and a terminal QR (--svg prints SVG)',
+    '  hermes-pilot service install|uninstall|restart|status [--port 4097] [--host 127.0.0.1] [--dry-run]',
     '                                           Keep the bridge running (launchd / systemd --user)',
+    '                                           install honors --port and --host for the generated service definition',
     '  hermes-pilot token set|show|clear        Dashboard session token for the bridge',
     '                                           `set` reads the value from stdin (never argv). The bridge',
     '                                           prefers HERMES_DASHBOARD_SESSION_TOKEN, then this file,',
@@ -177,11 +179,13 @@ export function helpText() {
     '  hermes-pilot --help                      Show this help',
     '',
     'Environment:',
-    '  HERMES_HOME   Hermes home (default ~/.hermes)',
-    '  HP_DATA_DIR   Plugin data dir (default ~/.hermes/plugin-data/hermes-pilot)',
-    '  HERMES_BASE   Dashboard URL the bridge calls (default http://127.0.0.1:9119)',
+    '  HERMES_HOME        Hermes home (default ~/.hermes)',
+    '  HP_DATA_DIR        Plugin data dir (default ~/.hermes/plugin-data/hermes-pilot)',
+    '  HM_DATA            Data dir override for token/config (defaults to HP_DATA_DIR)',
+    '  HERMES_PLUGINS_DIR Plugins base dir for `init` (default ~/.hermes/plugins)',
+    '  HERMES_BASE        Dashboard URL the bridge calls (default http://127.0.0.1:9119)',
     '  HERMES_DASHBOARD_SESSION_TOKEN',
-    '                Deployment session token for that dashboard (preferred over the token file)',
+    '                     Deployment session token for that dashboard (preferred over the token file)',
     '',
     'Data: ~/.hermes/plugin-data/hermes-pilot/',
     'The old ai.hermes.hermes-mobile service is left running; the new ai.hermes.pilot label runs alongside it.',

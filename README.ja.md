@@ -481,7 +481,7 @@ node bin/hermes-pilot.mjs --help
 構成:
 
 ```text
-bin/hermes-pilot.mjs     CLI: init / start / qr / service / migrate
+bin/hermes-pilot.mjs     CLI: init / start / qr / service / token / migrate
 apps/bridge/src/         ブリッジ（server.js, auth.js, review.js, qr.js, capabilities.js, ...）
 apps/bridge/test/        ブリッジの単体テスト（qr.test.js は qrencode の参照行列と比較）
 apps/web/src/            React PWA（i18n/, features/, lib/pairing.js, lib/theme.js）
