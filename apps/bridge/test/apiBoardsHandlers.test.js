@@ -530,4 +530,83 @@ test('POST /api/review/:id/approve は不正な image= パスや非画像拡張�
   assert.deepEqual(fs.readdirSync(outsideDir), [], 'outsideDir にファイルが作成されない')
 })
 
+test('GET /api/boards/:slug/tasks/:id/worker は kanban.task を呼ばず taskSession の status を返す', async () => {
+  let taskCalls = 0
+  let sessionCalls = 0
+  let sessionStub = { sessionId: 'sess_w1', db: '/tmp/state.db', status: 'running' }
+
+  const api = createBoardsApi({
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: () => {} },
+    kanban: {
+      taskSession: (b, id) => {
+        sessionCalls += 1
+        assert.equal(b, 'mobile')
+        assert.equal(id, 't_1')
+        return sessionStub
+      },
+      task: () => {
+        taskCalls += 1
+        throw new Error('kanban.task() must not be called by the worker handler')
+      },
+    },
+    readWorkerFeed: async (sid, info, limit) => {
+      assert.equal(sid, sessionStub.sessionId)
+      assert.equal(info, sessionStub)
+      assert.equal(limit, 30)
+      return { feed: { messages: [{ role: 'assistant', text: 'working' }] }, db: '/tmp/state.db', profile: 'mobile' }
+    },
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async () => ({}),
+    langOf,
+    writeAllowed: () => true,
+    nudgeWatchers: () => {},
+  })
+
+  const runWorker = async () => {
+    const res = mockRes()
+    await api.handleBoards(
+      { method: 'GET', headers: {} },
+      res,
+      new URL('http://127.0.0.1/api/boards/mobile/tasks/t_1/worker?limit=30'),
+      ['api', 'boards', 'mobile', 'tasks', 't_1', 'worker'],
+    )
+    return res
+  }
+
+  // 1. status が taskSession から返る
+  const res1 = await runWorker()
+  assert.equal(res1.status, 200)
+  assert.equal(taskCalls, 0)
+  assert.equal(sessionCalls, 1)
+  assert.deepEqual(res1.json(), {
+    taskId: 't_1',
+    status: 'running',
+    sessionId: 'sess_w1',
+    db: '/tmp/state.db',
+    profile: 'mobile',
+    feed: { messages: [{ role: 'assistant', text: 'working' }] },
+  })
+
+  // 2. スタブが status を省略しても status: null を保持する
+  sessionStub = { sessionId: 'sess_w2' }
+  const res2 = await runWorker()
+  assert.equal(res2.status, 200)
+  assert.equal(taskCalls, 0)
+  const body2 = res2.json()
+  assert.equal('status' in body2, true)
+  assert.equal(body2.status, null)
+  assert.equal(body2.sessionId, 'sess_w2')
+
+  // 3. セッション無しは 404 NO_SESSION
+  sessionStub = null
+  const res3 = await runWorker()
+  assert.equal(res3.status, 404)
+  assert.equal(res3.json().code, 'NO_SESSION')
+  assert.equal(taskCalls, 0)
+})
+
+
 

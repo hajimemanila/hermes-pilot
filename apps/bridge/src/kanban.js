@@ -310,7 +310,7 @@ export function createKanban(cfg, deps = {}) {
    * 実行ワーカーのセッション情報（ボードを指定して引く）。
    * @param {string} slug ボード
    * @param {string} id タスク ID
-   * @returns {{sessionId: string, db: string|null}|null} 見つからなければ null
+   * @returns {{sessionId: string, db: string|null, status: string|null}|null} 見つからなければ null
    */
   function taskSession(slug, id) {
     const safeSlug = assertBoardSlug(slug)
@@ -321,7 +321,16 @@ export function createKanban(cfg, deps = {}) {
       return null
     }
     try {
-      return resolveSessionInfoIn(db, id)
+      const session = resolveSessionInfoIn(db, id)
+      if (!session) return null
+      let status = null
+      try {
+        const row = db.prepare('SELECT status FROM tasks WHERE id = ?').get(id)
+        status = row?.status ?? null
+      } catch {
+        /* status が読めない古い/壊れたスキーマでは null に落とす */
+      }
+      return { ...session, status }
     } finally {
       db.close()
     }

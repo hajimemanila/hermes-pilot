@@ -264,7 +264,7 @@ export function createBoardsApi(ctx = {}) {
       const { feed, db, profile } = await readWorkerFeed(info.sessionId, info, Number(url.searchParams.get('limit') ?? 40))
       return sendJson(res, 200, {
         taskId: d,
-        status: kanban.task(b, d).status,
+        status: info.status ?? null,
         sessionId: info.sessionId,
         db,
         profile,

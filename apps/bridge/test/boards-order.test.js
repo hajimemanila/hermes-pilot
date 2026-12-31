@@ -104,6 +104,28 @@ test('task / taskSession はワーカーの sessionId と state.db を返す（V
   const info = kanban.taskSession('arch', 'arch-0')
   assert.equal(info.sessionId, 'sess_row')
   assert.equal(info.db, '/tmp/profiles/mobile/state.db', 'db が取れていない')
+  assert.equal(info.status, 'running', 'status が取れていない')
+})
+
+test('taskSession は tasks.session_id 列が無い古い板でも task_events から sessionId と status を返す', () => {
+  const dir = tmp('hm-board-legacy-session-')
+  const root = path.join(dir, 'kanban')
+  makeBoard(root, 'legacy', { tasks: [{ status: 'running', at: 1700000000 }] })
+  const dbPath = path.join(root, 'boards', 'legacy', 'kanban.db')
+  const db = new DatabaseSync(dbPath)
+  db.exec('CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, kind TEXT, payload TEXT, created_at INTEGER)')
+  db.prepare("INSERT INTO task_events (task_id,kind,payload,created_at) VALUES ('legacy-0','spawned',?,1)").run(
+    JSON.stringify({ session_id: 'sess_legacy', db: '/tmp/profiles/mobile/state.db' }),
+  )
+  db.close()
+
+  const kanban = createKanban(cfgFor(dir))
+  const info = kanban.taskSession('legacy', 'legacy-0')
+  assert.deepEqual(info, {
+    sessionId: 'sess_legacy',
+    db: '/tmp/profiles/mobile/state.db',
+    status: 'running',
+  })
 })
 
 test('taskSession は手掛かりが無ければ null（古い板でも落ちない）', () => {
