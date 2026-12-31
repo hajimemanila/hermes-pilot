@@ -5,7 +5,7 @@ PWA プラグインです。エージェントが判断を仰ぐ場面を「1 �
 **1 行の思いつきを、起票済みで自走するカンバンバッチまで運ぶ（A2B パイプライン）**うえで、
 カンバン・チャット・ターミナル・使用量を 1 つのインストール可能な PWA にまとめます。
 
-**最新版: [v0.3.1](https://github.com/hajimemanila/hermes-pilot/releases/tag/v0.3.1)** — Hermes Agent 1.0.0 対応
+**最新版: [v0.3.2](https://github.com/hajimemanila/hermes-pilot/releases/tag/v0.3.2)** — Hermes Agent 1.0.0 対応
 （チャットのセッションスコープ・ダッシュボード API の変更）、設定画面のモデル表示の修正、デモの再ビルド。
 詳細はリリースページへ。
 
@@ -267,14 +267,14 @@ data URL として組み立てるため、デモは外部ネットワークに�
 **A. npm から（公開パッケージ）**
 
 ```bash
-npx hermes-pilot@0.3.1 init      # データ・トークン・同梱スキル・ペアリング QR（冪等）
-npx hermes-pilot@0.3.1 start     # ブリッジ起動（http://127.0.0.1:4097）
+npx hermes-pilot@0.3.2 init      # データ・トークン・同梱スキル・ペアリング QR（冪等）
+npx hermes-pilot@0.3.2 start     # ブリッジ起動（http://127.0.0.1:4097）
 ```
 
 ログインをまたいで常駐させるなら、一度だけ入れて `service` を使います。
 
 ```bash
-npm i -g hermes-pilot@0.3.1
+npm i -g hermes-pilot@0.3.2
 hermes-pilot service install     # macOS は launchd、Linux は systemd --user
 ```
 
@@ -291,7 +291,7 @@ node bin/hermes-pilot.mjs init
 ```
 
 GitHub から直接入れることもできますが、`--ref` は**40 桁の commit SHA** を渡してください
-（`--ref v0.3.1` のようなタグ指定は CLI が拒否します）。owner/repo 指定は未レビューの
+（`--ref v0.3.2` のようなタグ指定は CLI が拒否します）。owner/repo 指定は未レビューの
 community source としてスキャンされるため、`--force` の確認が 1 回入ります。
 
 **C. このリポジトリを clone して**
@@ -455,7 +455,7 @@ review/        sheets/, shots/, library/, feed.jsonl, chat-reports.jsonl, task-c
 ```bash
 npm install                 # postinstall が node-pty の権限を直す
 npm run dev                 # Vite :4098（/api・/ws は 4097 へプロキシ）
-npm test                    # 単体テスト（1443 件）
+npm test                    # 単体テスト（1715 件）
 npm run verify              # test + check:dashboard + check:pwa（34 項目）+ check:oauth + 本番ビルド + audit:responsive + check:term-enter + check:coherence + check:cold-install
 npm run check:coherence     # Layer 2 契約パリティ: api / events / storage / docs / dead-export / sync-owner / board-tick-owner
 npm run build:demo          # バックエンド不要の静的デモ → apps/web/dist-demo（+ google-sites-embed.html）
@@ -468,7 +468,7 @@ node bin/hermes-pilot.mjs --help
 
 | 手順 | 何を保証するか |
 |---|---|
-| `npm test` | **1443 件**の単体・結合テストが 0 fail（node:test、フレームワーク無し） |
+| `npm test` | **1715 件**の単体・結合テストが 0 fail（node:test、フレームワーク無し） |
 | `check:dashboard` | Hermes ダッシュボードのプラグインファイルが一致していること（`sync-dashboard.mjs --check`） |
 | `check:pwa` | `apps/web/public` に対する **34/34** 項目（マニフェスト・アイコン・マスカブル・Service Worker・viewport） |
 | `check:oauth` | **0 違反**: 端末の資格情報や OAuth トークンがブラウザ側バンドルから読めないこと |

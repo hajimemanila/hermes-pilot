@@ -1,6 +1,6 @@
 # Hermes Pilot — 自律エージェントをスマホから操縦する 2 モード・コックピット
 
-Hermes Pilot（`v0.3.1`）は、自律走行する [Hermes Agent](https://hermes-agent.nousresearch.com/docs) を **スマートフォン・タブレットから直感的に操縦する** ための PWA プラグインです。
+Hermes Pilot（`v0.3.2`）は、自律走行する [Hermes Agent](https://hermes-agent.nousresearch.com/docs) を **スマートフォン・タブレットから直感的に操縦する** ための PWA プラグインです。
 1 行の思いつきから設計インタビュー・実装・視覚検収・完了レシートまでをスマホ片手で完結させ、**用途に合わせて 2 つのモードをいつでも切り替えられます**。
 
 - **✨ オートパイロットモード（`v0.3.0` 新搭載）** — スターターで 1 行入力 → ビジュアルカードのスワイプで設計決定 → 軌道レーダー＆X-Ray で進捗監視と割り込み指示 → 完成プレビューまでを 4 幕で自動進行。
@@ -53,8 +53,8 @@ flowchart LR
 
 1. **インストール＆起動**
    ```bash
-   npx hermes-pilot@0.3.1 init
-   npx hermes-pilot@0.3.1 start
+   npx hermes-pilot@0.3.2 init
+   npx hermes-pilot@0.3.2 start
    ```
 2. **スマホでペアリング** — ターミナルに出た QR コードを読み取ると、`HttpOnly` セッション Cookie で安全にログインできます（アドレスバーにトークンを残しません）。
 3. **まずは「✨ Autopilot」または「🎛 Cockpit」で 1 つ動かす** — 手軽に試すなら上部の **`✨ Autopilot`** へ切り替えて 1 行入力を、タスク一覧や仕様書の中身を細かく見たいときは **`🎛 Cockpit`** を使います。
