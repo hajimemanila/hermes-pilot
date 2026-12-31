@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { Sheet } from '../../components/Ui.jsx'
+import { PickListItem, Sheet } from '../../components/Ui.jsx'
 import { useI18n } from '../../i18n/index.js'
 import { repoLabel } from '../../lib/repoPicker.js'
 
@@ -64,9 +64,9 @@ export function BoardPickerSheet({
     <Sheet title={t('tasks.board')} onClose={onClose}>
       <div className="pick-list">
         {boards.map((b) => (
-          <button
+          <PickListItem
             key={b.slug}
-            className={`pick-item${board === b.slug ? ' on' : ''}`}
+            selected={board === b.slug}
             onClick={() => {
               onSelect(b.slug)
               onClose()
@@ -77,8 +77,7 @@ export function BoardPickerSheet({
               <span className="pick-title">{b.name}</span>
               <span className="pick-sub">{boardMeta(b)}</span>
             </span>
-            <span className="pick-meta">{board === b.slug ? '✓' : ''}</span>
-          </button>
+          </PickListItem>
         ))}
 
         {unboarded.length ? <div className="sec">{t('tasks.unboardedRepos')}</div> : null}
@@ -87,6 +86,7 @@ export function BoardPickerSheet({
           return (
             <button
               key={r.id}
+              type="button"
               className="pick-item"
               onClick={() => createBoard(r)}
               disabled={Boolean(creatingId)}

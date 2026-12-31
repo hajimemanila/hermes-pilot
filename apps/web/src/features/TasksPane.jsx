@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useRef, useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { HoldButton, Icon, Loader, Sheet, relTime } from '../components/Ui.jsx'
+import { CheckItem, HoldButton, Icon, Loader, Sheet, relTime } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { retryImport } from '../lib/lazyRetry.js'
 import { BoardPickerSheet } from './tasks/BoardPickerSheet.jsx'
@@ -395,17 +395,15 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
               return (
                 /* 行の本体＝チェックボックス選択（1 タップ）／下の「仕様・Verify ▾」は独立（D29） */
                 <div className={`spec-batch${sel ? ' on' : ''}`} key={b.id}>
-                  <button
-                    type="button"
-                    className={`list-item${sel ? ' on' : ''}`}
+                  <CheckItem
+                    baseClassName="list-item"
+                    glyphClassName="spec-check"
+                    checked={sel}
                     onClick={() => {
                       haptic('tap')
                       setSpecSel((cur) => (cur.includes(b.id) ? cur.filter((x) => x !== b.id) : [...cur, b.id]))
                     }}
                   >
-                    <span className="spec-check" aria-hidden="true">
-                      {sel ? '☑' : '☐'}
-                    </span>
                     <span style={{ flex: '1 1 auto', minWidth: 0 }}>
                       <span className="row-title">
                         [{b.id}] {b.title}
@@ -419,7 +417,7 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
                         {bt?.id ? ` · ${bt.id}` : ''}
                       </span>
                     ) : null}
-                  </button>
+                  </CheckItem>
                   <button
                     type="button"
                     className="link spec-batch-toggle"

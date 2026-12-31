@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { DescribedButton, FormField, Sheet } from '../../components/Ui.jsx'
+import { DescribedButton, FormField, PickListItem, Sheet } from '../../components/Ui.jsx'
 import { useI18n } from '../../i18n/index.js'
 import { haptic } from '../../lib/haptic.js'
 import { formatElapsedClock } from '../../lib/autopilot/studio.js'
@@ -138,10 +138,9 @@ export function AutopilotProjectSheet({
 
       <div className="pick-list">
         {boards.map((b) => (
-          <button
+          <PickListItem
             key={b.slug}
-            type="button"
-            className={`pick-item${board === b.slug ? ' on' : ''}`}
+            selected={board === b.slug}
             onClick={() => {
               haptic('tap')
               onSelectBoard?.(b.slug)
@@ -153,8 +152,7 @@ export function AutopilotProjectSheet({
               <span className="pick-title">{b.name || b.label || b.slug}</span>
               <span className="pick-sub">{b.slug}</span>
             </span>
-            <span className="pick-meta">{board === b.slug ? '✓' : ''}</span>
-          </button>
+          </PickListItem>
         ))}
 
         {unboarded.length > 0 && <div className="sec">{t('tasks.unboardedRepos')}</div>}

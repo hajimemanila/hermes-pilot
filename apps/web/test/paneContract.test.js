@@ -281,11 +281,11 @@ function propKeys(source, name) {
     .sort()
 }
 
-/** `className="..."` の静的文字列（テンプレート式は対象外）。 */
+/** `className="..."`（およびプリミティブの `glyphClassName="..."`）の静的文字列（テンプレート式は対象外）。 */
 function staticClasses(sources) {
   const out = new Set()
   for (const source of sources) {
-    for (const m of source.matchAll(/className="([^"]*)"/g)) {
+    for (const m of source.matchAll(/(?:className|glyphClassName)="([^"]*)"/g)) {
       const value = m[1].trim()
       if (value) out.add(value)
     }

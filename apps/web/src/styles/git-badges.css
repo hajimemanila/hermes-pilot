@@ -41,11 +41,14 @@
 
 .git-dc {
   flex: none;
+  display: inline-flex;
+  align-items: center;
   font-size: var(--fs-2xs);
   padding: 1px 6px;
   border-radius: 6px;
   border: 1px solid rgba(88, 101, 242, 0.5);
   color: var(--discord);
+  text-decoration: none;
 }
 
 .git-msg {

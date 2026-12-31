@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { api, openSocket } from '../api.js'
-import { Icon, Sheet } from '../components/Ui.jsx'
+import { Icon, Sheet, SplitActionRow } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { isMotionReduced, onMotionChange } from '../lib/motion.js'
 import { isSnippetImmediateKey } from '../lib/holdConfirm.js'
@@ -473,50 +473,52 @@ export function TermPane({ notify, active = true }) {
         <Sheet title={t('term.snippetsTitle')} onClose={() => setSheet(false)}>
           <div className="list">
             {snippets.map((s) => (
-              <div key={s.id} className="list-item list-item-split">
-                <button
-                  type="button"
-                  className="list-item-main"
-                  aria-keyshortcuts={s.run ? 'Shift+Enter' : undefined}
-                  onClick={() => useSnippet(s, false)}
-                  onKeyDown={(e) => {
-                    if (s.run && isSnippetImmediateKey(e)) {
-                      e.preventDefault()
-                      useSnippet(s, true)
-                    }
-                  }}
-                >
-                  <span className="row-title" style={{ display: 'block' }}>
-                    {s.label}
-                    {s.hot ? <span className="pill" style={{ marginLeft: 8 }}>{t('term.bar')}</span> : null}
-                  </span>
-                  <span
-                    className="row-sub mono"
-                    style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                  >
-                    {s.text}
-                  </span>
-                  {s.note ? (
-                    <span className="row-sub" style={{ display: 'block', opacity: 0.75 }}>
-                      {s.note}
+              <SplitActionRow
+                key={s.id}
+                aria-keyshortcuts={s.run ? 'Shift+Enter' : undefined}
+                onClick={() => useSnippet(s, false)}
+                onKeyDown={(e) => {
+                  if (s.run && isSnippetImmediateKey(e)) {
+                    e.preventDefault()
+                    useSnippet(s, true)
+                  }
+                }}
+                secondary={
+                  s.run ? (
+                    <button
+                      type="button"
+                      className="link"
+                      aria-label={`${t('term.run')}: ${s.label}`}
+                      onClick={() => useSnippet(s, true)}
+                    >
+                      {t('term.run')}
+                    </button>
+                  ) : null
+                }
+                trailing={
+                  !s.run ? (
+                    <span className="list-item-trail" aria-hidden="true">
+                      <Icon name="chevron" />
                     </span>
-                  ) : null}
-                </button>
-                {s.run ? (
-                  <button
-                    type="button"
-                    className="link"
-                    aria-label={`${t('term.run')}: ${s.label}`}
-                    onClick={() => useSnippet(s, true)}
-                  >
-                    {t('term.run')}
-                  </button>
-                ) : (
-                  <span className="list-item-trail" aria-hidden="true">
-                    <Icon name="chevron" />
+                  ) : null
+                }
+              >
+                <span className="row-title" style={{ display: 'block' }}>
+                  {s.label}
+                  {s.hot ? <span className="pill" style={{ marginLeft: 8 }}>{t('term.bar')}</span> : null}
+                </span>
+                <span
+                  className="row-sub mono"
+                  style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {s.text}
+                </span>
+                {s.note ? (
+                  <span className="row-sub" style={{ display: 'block', opacity: 0.75 }}>
+                    {s.note}
                   </span>
-                )}
-              </div>
+                ) : null}
+              </SplitActionRow>
             ))}
           </div>
           <div className="row-sub" style={{ padding: '12px 6px 18px', lineHeight: 1.7 }}>
