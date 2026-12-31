@@ -18,6 +18,7 @@ import { createSheetPrefetcher } from '../../lib/autopilot/sheetPrefetch.js'
 import { readActiveChatId } from '../../lib/chatReports.js'
 import { haptic } from '../../lib/haptic.js'
 import { buildSeedPayload } from '../../lib/specSeed.js'
+import { stableState } from '../../lib/stableState.js'
 import { refreshSync, setSyncParams, setSyncState, subscribeSync, tickSync } from '../../lib/syncSources.js'
 import { celebrate } from '../../lib/vibe.js'
 import { MissionReceiptSheet } from '../MissionReceiptSheet.jsx'
@@ -31,6 +32,7 @@ import {
 import { AutopilotDeck } from './AutopilotDeck.jsx'
 
 const AP_BOARD_KEY = HM_STORAGE.BOARD
+const EMPTY_NUDGES = []
 
 /**
  * Zero-Fork Autopilot 統合ビュー（4 幕スタジオ投影）。
@@ -132,11 +134,14 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
     }
   }, [board, tasks.length, specReports.length])
 
-  const onReview = useCallback((r) => setItems(Array.isArray(r?.items) ? r.items : []), [])
-  const onJobs = useCallback((r) => setJobs(Array.isArray(r?.jobs) ? r.jobs : []), [])
-  const onLive = useCallback((r) => setLive(r || null), [])
-  const onTasks = useCallback((r) => setTasks(Array.isArray(r?.tasks) ? r.tasks : []), [])
-  const onReports = useCallback((r) => setSpecReports(Array.isArray(r?.reports) ? r.reports : []), [])
+  const onReview = useCallback((r) => setItems((prev) => stableState(prev, Array.isArray(r?.items) ? r.items : [])), [])
+  const onJobs = useCallback((r) => setJobs((prev) => stableState(prev, Array.isArray(r?.jobs) ? r.jobs : [])), [])
+  const onLive = useCallback((r) => setLive((prev) => stableState(prev, r || null)), [])
+  const onTasks = useCallback((r) => setTasks((prev) => stableState(prev, Array.isArray(r?.tasks) ? r.tasks : [])), [])
+  const onReports = useCallback(
+    (r) => setSpecReports((prev) => stableState(prev, Array.isArray(r?.reports) ? r.reports : [])),
+    [],
+  )
 
   useEffect(() => {
     const offs = [
@@ -437,7 +442,7 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
           runStartedAt={runAnchor?.startedAt || stage.runStartedAt || null}
           runId={runAnchor?.runId || stage.runKey}
           persistedMaxTokens={runAnchor?.maxTokens || 0}
-          nudges={runAnchor?.nudges || []}
+          nudges={runAnchor?.nudges || EMPTY_NUDGES}
           reviewItems={items}
           onObservedTokens={handleObservedTokens}
           onSendNudge={handleSendNudge}

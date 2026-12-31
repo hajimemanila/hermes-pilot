@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/index.js'
 import {
   RADAR_CENTER,
@@ -8,6 +8,7 @@ import {
   buildStationAriaLabel,
 } from '../../lib/liveRadar.js'
 import { haptic } from '../../lib/haptic.js'
+import { stableState } from '../../lib/stableState.js'
 import { subscribeSync, tickSync } from '../../lib/syncSources.js'
 import '../../styles/autopilot-radar.css'
 
@@ -23,7 +24,7 @@ const SHORT_STATION_CODE = {
  * Panoptes 着想の純粋 React + SVG 軌道レーダー BI（SPEC-PANOPTES-RADAR + SPEC-AUTOPILOT-XRAY）。
  * 独自のタイマー・fetch は持たず、`subscribeSync('live' | 'usage' | 'reviewWaiting')` と親クロックで駆動する。
  */
-export function LiveRadarCard({
+export const LiveRadarCard = React.memo(function LiveRadarCard({
   initialLive = null,
   tasks = [],
   activeJob = null,
@@ -48,9 +49,11 @@ export function LiveRadarCard({
 
   useEffect(() => {
     const offs = [
-      subscribeSync('live', (v) => setLive(v || null)),
-      subscribeSync('usage', (v) => setUsage(v || null)),
-      subscribeSync('reviewWaiting', (v) => setReviewItems(Array.isArray(v?.items) ? v.items : [])),
+      subscribeSync('live', (v) => setLive((prev) => stableState(prev, v || null))),
+      subscribeSync('usage', (v) => setUsage((prev) => stableState(prev, v || null))),
+      subscribeSync('reviewWaiting', (v) =>
+        setReviewItems((prev) => stableState(prev, Array.isArray(v?.items) ? v.items : [])),
+      ),
     ]
     tickSync('live')
     tickSync('usage')
@@ -58,7 +61,7 @@ export function LiveRadarCard({
   }, [])
 
   useEffect(() => {
-    if (initialLive) setLive(initialLive)
+    if (initialLive) setLive((prev) => stableState(prev, initialLive))
   }, [initialLive])
 
   const runTracked = Boolean(runStartedAt) || Number(persistedMaxTokens) > 0
@@ -70,17 +73,24 @@ export function LiveRadarCard({
     highWaterRef.current.maxTokens = Number(persistedMaxTokens)
   }
 
-  const summary = buildRadarSummary({
-    live: live ?? initialLive,
-    usage,
-    reviewItems,
-    tasks,
-    activeJob,
-    now: Number(clockNow) || Date.now(),
-    runTracked,
-    minRunTokens: highWaterRef.current.maxTokens,
-    nudges,
-  })
+  const effectiveLive = live ?? initialLive
+  const minRunTokens = highWaterRef.current.maxTokens
+
+  const summary = useMemo(
+    () =>
+      buildRadarSummary({
+        live: effectiveLive,
+        usage,
+        reviewItems,
+        tasks,
+        activeJob,
+        now: Number(clockNow) || Date.now(),
+        runTracked,
+        minRunTokens,
+        nudges,
+      }),
+    [effectiveLive, usage, reviewItems, tasks, activeJob, clockNow, runTracked, minRunTokens, nudges],
+  )
   if (runTracked && summary.runTokens > highWaterRef.current.maxTokens) {
     highWaterRef.current.maxTokens = summary.runTokens
   }
@@ -486,4 +496,4 @@ export function LiveRadarCard({
       )}
     </section>
   )
-}
+})

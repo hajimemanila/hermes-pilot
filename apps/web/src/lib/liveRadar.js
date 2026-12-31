@@ -197,15 +197,8 @@ function collectSourceTools(liveSnapshot, tasks, activeJob, now) {
   }))
 }
 
-/**
- * Extract recent tool invocations from `/api/live` snapshot and place them on concentric coordinates.
- * @param {object|null} liveSnapshot
- * @param {{tasks?: Array<object>, activeJob?: object|null, now?: number, maxBlips?: number}} [opts]
- */
-export function projectRadarBlips(liveSnapshot, { tasks = [], activeJob = null, now = Date.now(), maxBlips = 6 } = {}) {
-  const atMs = now === null || now === undefined ? Date.now() : Number(now)
+function projectBlipsFromTools(sourceTools, atMs, maxBlips = 6) {
   const limit = Math.max(1, Math.min(12, Number(maxBlips) || 6))
-  const sourceTools = collectSourceTools(liveSnapshot, tasks, activeJob, atMs)
 
   return sourceTools.slice(0, limit).map((tool, idx) => {
     const name = String(tool.name)
@@ -247,6 +240,17 @@ export function projectRadarBlips(liveSnapshot, { tasks = [], activeJob = null, 
       isLatest: idx === 0,
     }
   })
+}
+
+/**
+ * Extract recent tool invocations from `/api/live` snapshot and place them on concentric coordinates.
+ * @param {object|null} liveSnapshot
+ * @param {{tasks?: Array<object>, activeJob?: object|null, now?: number, maxBlips?: number}} [opts]
+ */
+export function projectRadarBlips(liveSnapshot, { tasks = [], activeJob = null, now = Date.now(), maxBlips = 6 } = {}) {
+  const atMs = now === null || now === undefined ? Date.now() : Number(now)
+  const sourceTools = collectSourceTools(liveSnapshot, tasks, activeJob, atMs)
+  return projectBlipsFromTools(sourceTools, atMs, maxBlips)
 }
 
 /**
@@ -329,7 +333,7 @@ export function buildRadarSummary({
 } = {}) {
   const atMs = now === null || now === undefined ? Date.now() : Number(now)
   const allTools = collectSourceTools(live, tasks, activeJob, atMs)
-  const blips = projectRadarBlips(live, { tasks, activeJob, now: atMs, maxBlips: 6 })
+  const blips = projectBlipsFromTools(allTools, atMs, 6)
   const feed = blips.slice(0, 4).map((b) => ({
     id: b.id,
     name: b.name,
