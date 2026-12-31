@@ -140,6 +140,85 @@ test('consumePairToken: トークンが無ければ何もしない（通常起�
   assert.equal(called, false)
 })
 
+test('readPairToken: nullish・部分的な location や非ペアリング/空白ハッシュでも安全に処理する', () => {
+  assert.equal(readPairToken(null), null)
+  assert.equal(readPairToken(undefined), null)
+  assert.equal(readPairToken({}), null)
+  assert.equal(readPairToken({ search: '?other=1' }), null)
+  assert.equal(readPairToken({ hash: '#token=only-hash' }), 'only-hash')
+  assert.equal(readPairToken(loc('https://h.ts.net/#foo=1')), null)
+  assert.equal(readPairToken({ hash: '#foo=1' }), null)
+  assert.equal(readPairToken({ hash: '#token=    ' }), null)
+  assert.equal(readPairToken({ hash: '#pair=   ' }), null)
+})
+
+test('stripPairToken: href 欠落時のフォールバック・URL 解析失敗・変更なし・replaceState 例外を安全に処理する', () => {
+  // href が無い場合は pathname / search / hash からフォールバック URL を組み立てて掃除する
+  const hFallbackFull = hist()
+  assert.equal(
+    stripPairToken({ pathname: '/app', search: '?token=secret&tab=chat', hash: '#inbox' }, hFallbackFull),
+    true,
+  )
+  assert.equal(hFallbackFull.calls.length, 1)
+  assert.equal(hFallbackFull.calls[0].url, '/app?tab=chat#inbox')
+
+  const hFallbackSearchOnly = hist()
+  assert.equal(stripPairToken({ search: '?token=secret' }, hFallbackSearchOnly), true)
+  assert.equal(hFallbackSearchOnly.calls.length, 1)
+  assert.equal(hFallbackSearchOnly.calls[0].url, '/')
+
+  const hFallbackHashOnly = hist()
+  assert.equal(stripPairToken({ hash: '#token=secret' }, hFallbackHashOnly), true)
+  assert.equal(hFallbackHashOnly.calls.length, 1)
+  assert.equal(hFallbackHashOnly.calls[0].url, '/')
+
+  // href が不正な URL の場合は false を返して history に触らない
+  const hInvalidUrl = hist()
+  assert.equal(stripPairToken({ href: '://not-a-valid-url', search: '?token=secret' }, hInvalidUrl), false)
+  assert.equal(hInvalidUrl.calls.length, 0)
+
+  // search にはトークンがあるが href にトークンが無い場合は !changed で早期リターンする
+  const hNoChange = hist()
+  assert.equal(
+    stripPairToken({ href: 'https://h.ts.net/app?tab=chat', search: '?token=secret' }, hNoChange),
+    false,
+  )
+  assert.equal(hNoChange.calls.length, 0)
+
+  const hNoChangeHash = hist()
+  assert.equal(
+    stripPairToken({ href: 'https://h.ts.net/app#foo=1', search: '?token=secret' }, hNoChangeHash),
+    false,
+  )
+  assert.equal(hNoChangeHash.calls.length, 0)
+
+  // history.replaceState が例外を投げても false で安全に回復する
+  const throwingHistory = {
+    replaceState() {
+      throw new Error('SecurityError')
+    },
+  }
+  assert.equal(stripPairToken(loc('https://h.ts.net/?token=secret'), throwingHistory), false)
+})
+
+test('loginWithToken: nullish や status 欠落レスポンスを REJECTED (status: 0) として扱う', async () => {
+  assert.deepEqual(await loginWithToken('tok', async () => null), {
+    ok: false,
+    status: 0,
+    error: 'REJECTED',
+  })
+  assert.deepEqual(await loginWithToken('tok', async () => undefined), {
+    ok: false,
+    status: 0,
+    error: 'REJECTED',
+  })
+  assert.deepEqual(await loginWithToken('tok', async () => ({ ok: false })), {
+    ok: false,
+    status: 0,
+    error: 'REJECTED',
+  })
+})
+
 test('App.jsx: ログイン画面は GET /auth?t= ではなく loginWithToken（POST）を使う', async () => {
   const fs = await import('node:fs')
   const path = await import('node:path')
