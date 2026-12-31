@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import { DescribedButton, FormField, PickListItem, Sheet } from '../../components/Ui.jsx'
 import { useI18n } from '../../i18n/index.js'
@@ -340,6 +340,27 @@ const LIVE_STEPS = [
   'autopilot.live.stepFinish',
 ]
 
+const EMPTY_TASKS = []
+
+/**
+ * 1秒ごとに経過時間だけを更新するリーフコンポーネント（親カードやレーダーの再描画を防ぐ）。
+ */
+function ElapsedClockPill({ startedAt, ariaLabel }) {
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const elapsedMs = Math.max(0, now - (Number(startedAt) || now))
+  return (
+    <span className="ap-elapsed-pill" aria-label={ariaLabel}>
+      ⏱ {formatElapsedClock(elapsedMs)}
+    </span>
+  )
+}
+
 /**
  * 第3幕: 自走実装中のライブ制作スタジオカード（開始からの稼働時間＋4段階ゲージ＋レーダー）。
  */
@@ -360,20 +381,31 @@ export function LiveStudioCard({
   const [memoOpen, setMemoOpen] = useState(false)
   const [memoText, setMemoText] = useState('')
   const [inspectedStep, setInspectedStep] = useState(null)
-  const [now, setNow] = useState(() => Date.now())
+  const isDemoSequence = Boolean(stage?.live?.demo && stage?.live?.telemetry?.demoSequence)
+  const [demoNow, setDemoNow] = useState(() => Date.now())
   const highWaterRef = useRef({ key: '', maxPct: 0, maxStep: 0, fallbackStart: 0 })
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [])
+    if (!isDemoSequence) return undefined
+    let timerId = null
+    const tick = () => {
+      setDemoNow(Date.now())
+      timerId = setTimeout(tick, 1500)
+    }
+    setDemoNow(Date.now())
+    timerId = setTimeout(tick, 1500)
+    return () => clearTimeout(timerId)
+  }, [isDemoSequence])
 
   const runKey = String(runId || stage?.runKey || stage?.activeJob?.id || stage?.activeTask?.id || 'live')
   if (highWaterRef.current.key !== runKey) {
     highWaterRef.current = { key: runKey, maxPct: 0, maxStep: 0, fallbackStart: Date.now() }
   }
-  const effectiveStart = Number(runStartedAt || stage?.runStartedAt || highWaterRef.current.fallbackStart) || now
-  const elapsedMs = Math.max(0, now - effectiveStart)
+  const effectiveStart = Number(runStartedAt || stage?.runStartedAt || highWaterRef.current.fallbackStart) || Date.now()
+  const radarTasks = useMemo(
+    () => stage?.activeTasks || (stage?.activeTask ? [stage.activeTask] : EMPTY_TASKS),
+    [stage?.activeTasks, stage?.activeTask],
+  )
 
   const rawStep = Math.max(0, Math.min(3, Number(stage?.stepIndex) || 0))
   const total = Number(stage?.totalCount) || 0
@@ -430,9 +462,7 @@ export function LiveStudioCard({
             <span className="ap-live-dot" aria-hidden="true" />
             {t('autopilot.live.badge')}
           </span>
-          <span className="ap-elapsed-pill" aria-label={t('autopilot.live.elapsedAria')}>
-            ⏱ {formatElapsedClock(elapsedMs)}
-          </span>
+          <ElapsedClockPill startedAt={effectiveStart} ariaLabel={t('autopilot.live.elapsedAria')} />
         </header>
 
         <h2 className="ap-studio-title">
@@ -490,13 +520,13 @@ export function LiveStudioCard({
 
         <LiveRadarCard
           initialLive={stage?.live || null}
-          tasks={stage?.activeTasks || (stage?.activeTask ? [stage.activeTask] : [])}
+          tasks={radarTasks}
           activeJob={stage?.activeJob || null}
           runStartedAt={effectiveStart}
           runId={runKey}
           persistedMaxTokens={persistedMaxTokens}
           onObservedTokens={onObservedTokens}
-          clockNow={now}
+          clockNow={isDemoSequence ? demoNow : null}
           previewShotUrl={afterSrc}
           onFocusReview={onFocusReview}
           nudges={nudges}

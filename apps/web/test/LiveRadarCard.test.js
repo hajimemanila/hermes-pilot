@@ -339,3 +339,97 @@ test('AP2-5 i18n keys exist in both en.json and ja.json', () => {
     assert.ok(typeof ja[k] === 'string' && ja[k].length > 0, `Missing ja.json key: ${k}`)
   }
 })
+
+test('buildRadarSummary reuses a single collectSourceTools pass and matches projectRadarBlips', () => {
+  const now = 1_700_000_000_000
+  const live = {
+    counts: { turns: 2, tasks: 1 },
+    turns: [
+      {
+        sessionId: 's1',
+        title: 'UI Worker',
+        recentTools: [
+          { name: 'read_file', at: now - 15_000, durationMs: 120 },
+          { name: 'edit_file', at: now - 2_000, durationMs: 310, filePath: 'src/App.jsx', addedLines: 12, removedLines: 3 },
+        ],
+      },
+      {
+        sessionId: 's2',
+        title: 'Verify Worker',
+        recentTools: [
+          { name: 'terminal', at: now - 5_000, durationMs: 950, command: 'npm test' },
+          { name: 'render_mocks', at: now - 1_000, durationMs: 1400 },
+        ],
+      },
+    ],
+  }
+  const tasks = [{ id: 't1', title: 'Implement radar' }]
+  const activeJob = { id: 'j1', seed: 'Build radar' }
+
+  const summary = buildRadarSummary({ live, tasks, activeJob, now })
+  const directBlips = projectRadarBlips(live, { tasks, activeJob, now, maxBlips: 6 })
+
+  assert.deepEqual(summary.blips, directBlips)
+  assert.equal(summary.blips[0].name, 'render_mocks')
+  assert.equal(summary.blips[1].name, 'edit_file')
+  assert.equal(summary.blips[2].name, 'terminal')
+  assert.equal(summary.blips[3].name, 'read_file')
+
+  const radarLibSrc = fs.readFileSync(path.join(ROOT, 'apps', 'web', 'src', 'lib', 'liveRadar.js'), 'utf8')
+  const buildFnStart = radarLibSrc.indexOf('export function buildRadarSummary(')
+  const buildFnEnd = radarLibSrc.indexOf('export function buildStationAriaLabel(')
+  const buildFnSrc = radarLibSrc.slice(buildFnStart, buildFnEnd)
+  assert.equal((buildFnSrc.match(/collectSourceTools\s*\(/g) || []).length, 1)
+  assert.doesNotMatch(buildFnSrc, /projectRadarBlips\s*\(/)
+})
+
+test('LiveRadarCard memoizes buildRadarSummary, wraps component in React.memo, and stabilizes sync state', () => {
+  const radarSrc = fs.readFileSync(
+    path.join(ROOT, 'apps', 'web', 'src', 'features', 'autopilot', 'LiveRadarCard.jsx'),
+    'utf8',
+  )
+  assert.match(radarSrc, /export const LiveRadarCard = React\.memo\(/)
+  assert.match(radarSrc, /useMemo\(\s*\(\)\s*=>\s*buildRadarSummary\(/s)
+  assert.match(radarSrc, /import\s*\{\s*stableState\s*\}\s*from\s*['"]\.\.\/\.\.\/lib\/stableState\.js['"]/)
+  assert.match(radarSrc, /setLive\(\(prev\)\s*=>\s*stableState\(prev,/)
+  assert.match(radarSrc, /setUsage\(\(prev\)\s*=>\s*stableState\(prev,/)
+  assert.match(radarSrc, /setReviewItems\(\(prev\)\s*=>\s*stableState\(prev,/)
+})
+
+test('AutopilotView stabilizes sync poll callbacks with stableState', () => {
+  const viewSrc = fs.readFileSync(
+    path.join(ROOT, 'apps', 'web', 'src', 'features', 'autopilot', 'AutopilotView.jsx'),
+    'utf8',
+  )
+  assert.match(viewSrc, /import\s*\{\s*stableState\s*\}\s*from\s*['"]\.\.\/\.\.\/lib\/stableState\.js['"]/)
+  assert.match(viewSrc, /const onReview = useCallback\(\(r\)\s*=>\s*setItems\(\(prev\)\s*=>\s*stableState\(prev,/)
+  assert.match(viewSrc, /const onJobs = useCallback\(\(r\)\s*=>\s*setJobs\(\(prev\)\s*=>\s*stableState\(prev,/)
+  assert.match(viewSrc, /const onLive = useCallback\(\(r\)\s*=>\s*setLive\(\(prev\)\s*=>\s*stableState\(prev,/)
+  assert.match(viewSrc, /const onTasks = useCallback\(\(r\)\s*=>\s*setTasks\(\(prev\)\s*=>\s*stableState\(prev,/)
+  assert.match(viewSrc, /const onReports = useCallback\(\s*\(r\)\s*=>\s*setSpecReports\(\(prev\)\s*=>\s*stableState\(prev,/s)
+})
+
+test('AutopilotCards isolates 1s clock in ElapsedClockPill and gates 1500ms LiveStudioCard timer to demo sequence', () => {
+  const cardsSrc = fs.readFileSync(
+    path.join(ROOT, 'apps', 'web', 'src', 'features', 'autopilot', 'AutopilotCards.jsx'),
+    'utf8',
+  )
+  const pillStart = cardsSrc.indexOf('function ElapsedClockPill(')
+  const studioStart = cardsSrc.indexOf('export function LiveStudioCard(')
+  const completionStart = cardsSrc.indexOf('export function CompletionCard(')
+  assert.ok(pillStart >= 0 && studioStart > pillStart && completionStart > studioStart)
+
+  const pillSrc = cardsSrc.slice(pillStart, studioStart)
+  const studioSrc = cardsSrc.slice(studioStart, completionStart)
+
+  assert.match(pillSrc, /setInterval\(\(\)\s*=>\s*setNow\(Date\.now\(\)\),\s*1000\)/)
+  assert.match(pillSrc, /formatElapsedClock\(/)
+  assert.match(pillSrc, /ap-elapsed-pill/)
+
+  assert.doesNotMatch(studioSrc, /setInterval\s*\(/)
+  assert.match(studioSrc, /if\s*\(!isDemoSequence\)\s*return undefined/)
+  assert.match(studioSrc, /setTimeout\(tick,\s*1500\)/)
+  assert.match(studioSrc, /useMemo\(/)
+  assert.match(studioSrc, /clockNow=\{isDemoSequence\s*\?\s*demoNow\s*:\s*null\}/)
+  assert.match(studioSrc, /<ElapsedClockPill\b/)
+})
