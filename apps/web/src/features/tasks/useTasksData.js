@@ -21,6 +21,7 @@ import { isOfflineError, shouldNotifyError } from '../../lib/netRecovery.js'
 import { useWakeSync } from '../../lib/useWakeSync.js'
 import { refreshSync, setSyncParams, setSyncState, subscribeSync, tickSync } from '../../lib/syncSources.js'
 import { coherenceBannerView, coherenceDismissRecord, splitSpecsByArchive } from '../../lib/tasksView.js'
+import { stableState } from '../../lib/stableState.js'
 
 const BOARD_KEY = HM_STORAGE.BOARD
 
@@ -169,7 +170,7 @@ export function useTasksData({
     const list = Array.isArray(d?.boards) ? d.boards : []
     boardsFailedRef.current = false
     setSyncState({ boardsFailed: false })
-    setBoards(list)
+    setBoards((prev) => stableState(prev, list))
     const cur = boardRef.current
     const saved = readStoredBoard()
     const next =
@@ -215,7 +216,7 @@ export function useTasksData({
     }
     if (d?.ok) {
       archBoardRef.current = slug
-      setArchitectJobs(d)
+      setArchitectJobs((prev) => stableState(prev, d))
     }
   }, [])
 
@@ -237,7 +238,7 @@ export function useTasksData({
       if (!slug || slug !== boardRef.current) return false
       tasksBoardRef.current = slug
       const list = Array.isArray(d?.tasks) ? d.tasks : []
-      setTasks(list)
+      setTasks((prev) => stableState(prev, list))
       setArchivedTaskTotal(Number.isFinite(Number(d?.archivedCount)) ? Number(d.archivedCount) : null)
       const openCount = list.filter((x) =>
         ['running', 'ready', 'todo', 'blocked'].includes(String(x?.status ?? '')),
@@ -282,7 +283,7 @@ export function useTasksData({
    * 定期取得は表（`lib/syncScheduler.js`）の購読だけ。ここは受け取った値を反映する。
    */
   const applyUsage = useCallback((d) => {
-    if (d) setUsageData(d)
+    if (d) setUsageData((prev) => stableState(prev, d))
   }, [])
 
   const applyLive = useCallback((d) => {
@@ -361,7 +362,7 @@ export function useTasksData({
       const nextArchived = responseHasArchived ? responseArchived : keepPrevArchived ? prev.archived : []
       const nextArchivedLoaded = responseHasArchived || keepPrevArchived
       if (active.length + nextArchived.length + archivedCount === 0) return null
-      return {
+      const next = {
         repo: d.repo ?? null,
         path: d.path ?? null,
         board: slug,
@@ -370,6 +371,7 @@ export function useTasksData({
         archivedCount,
         archivedLoaded: nextArchivedLoaded,
       }
+      return stableState(prev, next)
     })
     setSpecPath((cur) => {
       const all = [...active, ...responseArchived]
@@ -408,7 +410,8 @@ export function useTasksData({
   const applyCoherence = useCallback((slug, d) => {
     if (!slug || slug !== boardRef.current) return
     cohBoardRef.current = slug
-    setCoherenceReport(d && typeof d === 'object' ? d : null)
+    const next = d && typeof d === 'object' ? d : null
+    setCoherenceReport((prev) => stableState(prev, next))
   }, [])
 
   const loadCoherence = useCallback(
@@ -617,7 +620,8 @@ export function useTasksData({
     if (!slug || slug !== boardRef.current) return
     reportBoardRef.current = slug
     const list = Array.isArray(d?.reports) ? d.reports : Array.isArray(d?.items) ? d.items : []
-    setLatestReport(list[0] ?? null)
+    const next = list[0] ?? null
+    setLatestReport((prev) => stableState(prev, next))
   }, [])
 
   useEffect(() => {

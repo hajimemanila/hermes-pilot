@@ -44,7 +44,10 @@ export function useSpecLaunchpad({
   const [historySpecPath, setHistorySpecPath] = useState(null)
 
   /* Spec Launchpad（SPEC §5.4）: 既定選択は未起票バッチのみ。 */
-  const specParts = { active: specsInfo?.active ?? [], archived: specsInfo?.archived ?? [] }
+  const specParts = useMemo(
+    () => ({ active: specsInfo?.active ?? [], archived: specsInfo?.archived ?? [] }),
+    [specsInfo],
+  )
   const activeSpecRun = useMemo(() => activeSpecRunSummary(specParts.active, tasks), [specParts.active, tasks])
   const specArchivedCount = Number.isFinite(Number(specsInfo?.archivedCount))
     ? Number(specsInfo.archivedCount)
@@ -123,25 +126,50 @@ export function useSpecLaunchpad({
     [specCacheKey, sectionState],
   )
   // `Show archived` の状態で並びを切り替える（既定はアクティブのみ・純関数でテスト済み）
-  const specList = specPickerList(specParts, specShowArchived)
-  const currentSpec = specList.find((s) => s.path === specPath) ?? specList[0] ?? null
+  const specList = useMemo(
+    () => specPickerList(specParts, specShowArchived),
+    [specParts, specShowArchived],
+  )
+  const currentSpec = useMemo(
+    () => specList.find((s) => s.path === specPath) ?? specList[0] ?? null,
+    [specList, specPath],
+  )
   /* 起票・完了判定は lib/specProgress.js（allDone 時は履歴を開く・Q3=A / D91・D92）。 */
-  const specOpts = { specMtime: currentSpec?.mtime ?? null, runTaskIds: currentSpec?.runTaskIds ?? null }
-  const specProg = specProgress(currentSpec?.batches ?? [], tasks, currentSpec?.path, specOpts)
-  const filedBatchIds = new Set(specProg.byId.keys())
-  const openBatchIds = new Set(
-    [...specProg.byId.entries()]
-      .filter(([, task]) => task.status !== 'done' && task.status !== 'archived')
-      .map(([id]) => id),
+  const specProg = useMemo(
+    () =>
+      specProgress(currentSpec?.batches ?? [], tasks, currentSpec?.path, {
+        specMtime: currentSpec?.mtime ?? null,
+        runTaskIds: currentSpec?.runTaskIds ?? null,
+      }),
+    [currentSpec, tasks],
+  )
+  const filedBatchIds = useMemo(() => new Set(specProg.byId.keys()), [specProg])
+  const openBatchIds = useMemo(
+    () =>
+      new Set(
+        [...specProg.byId.entries()]
+          .filter(([, task]) => task.status !== 'done' && task.status !== 'archived')
+          .map(([id]) => id),
+      ),
+    [specProg],
   )
   const specAllDone = specProg.allDone
-  const historySpecList = specPickerList(specParts, historyShowArchived)
-  const historySpec =
-    historySpecList.find((s) => s.path === historySpecPath) ?? currentSpec ?? historySpecList[0] ?? null
-  const historyProg = specProgress(historySpec?.batches ?? [], tasks, historySpec?.path, {
-    specMtime: historySpec?.mtime ?? null,
-    runTaskIds: historySpec?.runTaskIds ?? null,
-  })
+  const historySpecList = useMemo(
+    () => specPickerList(specParts, historyShowArchived),
+    [specParts, historyShowArchived],
+  )
+  const historySpec = useMemo(
+    () => historySpecList.find((s) => s.path === historySpecPath) ?? currentSpec ?? historySpecList[0] ?? null,
+    [historySpecList, historySpecPath, currentSpec],
+  )
+  const historyProg = useMemo(
+    () =>
+      specProgress(historySpec?.batches ?? [], tasks, historySpec?.path, {
+        specMtime: historySpec?.mtime ?? null,
+        runTaskIds: historySpec?.runTaskIds ?? null,
+      }),
+    [historySpec, tasks],
+  )
   /**
    * 起票シートで既定選択する（＝まだ起票していない）バッチ ID。
    *
