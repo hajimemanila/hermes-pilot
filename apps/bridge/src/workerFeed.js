@@ -55,18 +55,34 @@ export function createWorkerFeed({ listStateDbs, read }) {
   return async function readWorkerFeed(sessionId, info = {}, limit = 40) {
     const sid = String(sessionId ?? '')
     if (!sid) return { feed: null, db: null, profile: null }
-    const candidates = feedCandidates(info, await listStateDbs())
-    const results = []
-    for (const c of candidates) {
-      let feed = null
+    const tryRead = (dbPath) => {
       try {
-        feed = read(sid, { dbPath: c.path, limit, includeTools: true })
+        return read(sid, { dbPath, limit, includeTools: true }) || null
       } catch {
-        feed = null
+        return null
       }
-      if (!feed) continue
-      results.push({ feed, db: c.path, profile: c.profile })
     }
-    return pickFeed(results)
+
+    const hintedDb = info?.db ? String(info.db) : ''
+    let firstEmpty = null
+    if (hintedDb) {
+      const feed = tryRead(hintedDb)
+      if (feed) {
+        const hit = { feed, db: hintedDb, profile: 'event' }
+        if ((feed.messages ?? []).length > 0) return hit
+        firstEmpty = hit
+      }
+    }
+
+    const candidates = feedCandidates(info, await listStateDbs())
+    for (const c of candidates) {
+      if (hintedDb && c.path === hintedDb) continue
+      const feed = tryRead(c.path)
+      if (!feed) continue
+      const hit = { feed, db: c.path, profile: c.profile }
+      if ((feed.messages ?? []).length > 0) return hit
+      if (!firstEmpty) firstEmpty = hit
+    }
+    return firstEmpty ?? { feed: null, db: null, profile: null }
   }
 }
