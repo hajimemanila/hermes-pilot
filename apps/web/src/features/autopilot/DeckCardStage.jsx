@@ -2,12 +2,16 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useRovingTablist } from '../../components/Ui.jsx'
 import { MockCompareStage } from './MockCompareStage.jsx'
 
+const STACK_BACK_REST_STYLE = Object.freeze({
+  transform: 'scale(0.94) translate3d(0, 14px, 0)',
+})
+
 /**
  * デッキのステージ（スタック 3 枚 ＋ 前面カード）だけを持つ提示専用の葉。
  * 下部テキスト領域（`.ap-card-copy`）は独立縦スクロール＋可視スクロールノブを持ち、
  * 横スワイプと干渉せず快適に全文を読める（AP3-4）。
  */
-export function DeckCardStage({
+export const DeckCardStage = React.memo(function DeckCardStage({
   thirdQuestion,
   nextOptionView,
   cardView,
@@ -15,10 +19,13 @@ export function DeckCardStage({
   index,
   cards,
   optIndex,
-  drag,
-  swipe,
-  stackLift,
-  frontStyle,
+  isDragging = false,
+  swipeDirection = null,
+  swipeStamp = null,
+  initialStampOpacity = 0,
+  frontCardRef,
+  stackBackRef,
+  stampRef,
   glowCls,
   flyCls,
   shotUrl,
@@ -75,10 +82,9 @@ export function DeckCardStage({
       )}
       {nextOptionView && (
         <div
+          ref={stackBackRef}
           className="ap-card ap-stack-back ap-stack-2"
-          style={{
-            transform: `scale(${0.94 + stackLift * 0.04}) translate3d(0, ${14 - stackLift * 10}px, 0)`,
-          }}
+          style={STACK_BACK_REST_STYLE}
           aria-hidden="true"
         >
           <header className="ap-card-head">
@@ -89,8 +95,8 @@ export function DeckCardStage({
       )}
 
       <article
-        className={`ap-card ap-card-front${drag.active ? ' dragging' : ''}${glowCls}${flyCls}`}
-        style={frontStyle}
+        ref={frontCardRef}
+        className={`ap-card ap-card-front${isDragging ? ' dragging' : ''}${glowCls}${flyCls}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
@@ -98,14 +104,15 @@ export function DeckCardStage({
       >
         <div className="ap-card-glint" aria-hidden="true" />
 
-        {swipe.stamp && (
+        {swipeStamp && (
           <div
-            className={`ap-stamp ap-stamp-${swipe.direction}`}
-            style={{ opacity: Math.min(1, 0.3 + swipe.progress * 0.7) }}
+            ref={stampRef}
+            className={`ap-stamp ap-stamp-${swipeDirection}`}
+            style={{ opacity: initialStampOpacity }}
           >
-            {swipe.direction === 'left' && !cardView.isLastOption
+            {swipeDirection === 'left' && !cardView.isLastOption
               ? `${t('autopilot.btn.nextOpt')} ${question.options[optIndex + 1]?.id || ''}`
-              : swipe.stamp}
+              : swipeStamp}
           </div>
         )}
 
@@ -223,4 +230,4 @@ export function DeckCardStage({
       </article>
     </div>
   )
-}
+})

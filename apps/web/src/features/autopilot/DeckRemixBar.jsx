@@ -7,7 +7,7 @@ import { StyleGachaBar } from './StyleGachaBar.jsx'
  * Remix バー（提示専用の葉）。状態・副作用は持たず、親の pending / note と
  * コールバックだけで描画する。DOM は旧 AutopilotDeck.jsx と同一。
  */
-export function DeckRemixBar({
+export const DeckRemixBar = React.memo(function DeckRemixBar({
   pending = null,
   noteMode = false,
   noteText = '',
@@ -65,4 +65,4 @@ export function DeckRemixBar({
       )}
     </div>
   )
-}
+})

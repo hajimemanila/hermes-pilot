@@ -5,7 +5,7 @@ import React from 'react'
  * 親が確定した undo / 文言とコールバックだけを受け取る。
  * i18n キーは親に残す（`labels` に訳文を入れて渡す）。DOM は旧 AutopilotDeck.jsx と同一。
  */
-export function DeckActionBar({
+export const DeckActionBar = React.memo(function DeckActionBar({
   undo = null,
   undoLabel = '',
   undoActionLabel = '',
@@ -63,4 +63,4 @@ export function DeckActionBar({
       </footer>
     </>
   )
-}
+})
