@@ -182,8 +182,15 @@ test('handleRepos の全ルートが正常系・異常系とも未定義参照�
   assert.equal((await invoke(h.api.handleRepos, 'POST', '/api/repos', { scanDirs: ['/tmp'] })).status, 201)
   assert.equal((await invoke(h.api.handleRepos, 'POST', '/api/repos', {})).status, 400)
   assert.equal((await invoke(h.api.handleRepos, 'POST', '/api/repos/scan')).status, 200)
-  assert.equal((await invoke(h.api.handleRepos, 'POST', '/api/repos/demo/board')).status, 201)
-  assert.equal((await invoke(h.api.handleRepos, 'DELETE', '/api/repos/demo')).status, 200)
+  const board = await invoke(h.api.handleRepos, 'POST', '/api/repos/demo/board')
+  assert.equal(board.status, 201)
+  assert.deepEqual(board.json().repos, [{ id: 'demo', label: 'Demo', path: '/tmp/demo' }])
+  assert.deepEqual(board.json().scanDirs, ['/tmp'])
+
+  const removed = await invoke(h.api.handleRepos, 'DELETE', '/api/repos/demo')
+  assert.equal(removed.status, 200)
+  assert.deepEqual(removed.json().repos, [{ id: 'demo', label: 'Demo', path: '/tmp/demo' }])
+  assert.deepEqual(removed.json().scanDirs, ['/tmp'])
   assert.equal((await invoke(h.api.handleRepos, 'GET', '/api/repos/unknown/sub')).status, 404)
 })
 

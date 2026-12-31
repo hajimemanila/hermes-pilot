@@ -1589,4 +1589,215 @@ print(json.dumps({
   assert.equal(out.meFailReachable, false)
 })
 
+test('pilot_dashboard.py & index.js: repos_action returns config, avoids GET /api/repos, handles legacy fallback and offline mode', () => {
+  const js = read('index.js')
+  assert.match(js, /if \(Array\.isArray\(res\.body\.repos\) && res\.body\.config\)/)
+  assert.match(js, /setData\(res\.body\);\s*setErr\(null\);/)
+
+  const script = `
+import importlib.util, json, sys, tempfile
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("pd_probe_repos_mut", ${JSON.stringify(path.join(DASH, 'pilot_dashboard.py'))})
+m = importlib.util.module_from_spec(spec); sys.modules["pd_probe_repos_mut"] = m; spec.loader.exec_module(m)
+
+tmp = Path(tempfile.mkdtemp())
+alpha = tmp / "projects" / "alpha"
+beta = tmp / "projects" / "beta"
+gamma = tmp / "extra" / "gamma"
+for p in (alpha, beta, gamma):
+    (p / ".git").mkdir(parents=True)
+
+token = "fedcba9876543210" * 4
+(tmp / "token").write_text(token)
+(tmp / "config.json").write_text(json.dumps({"lang": "en", "scanDirs": ["~/projects"], "servicePort": 4097}))
+paths = {
+    "home": tmp,
+    "hermesHome": tmp / ".hermes",
+    "dataDir": tmp,
+    "configPath": tmp / "config.json",
+    "tokenPath": tmp / "token",
+    "dashboardMetaPath": tmp / "dashboard.json",
+    "reposPath": tmp / "repos.json",
+}
+m.write_repos_config_atomic(paths, {"version": 1, "scanDirs": ["~/projects"], "custom": [], "hidden": [], "pinned": []})
+
+# 1. Online modern bridge: every mutation returns repos + scanDirs, 0 GET /api/repos calls.
+online_calls = []
+def modern_bridge(base, path, tok, **kw):
+    method = kw.get("method", "GET")
+    online_calls.append((method, path))
+    cfg = m.read_repos_config(paths)
+    if path == "/api/repos" and method == "POST":
+        body = kw.get("body") or {}
+        cfg["custom"].append({"id": "gamma", "label": body.get("label") or "gamma", "path": body["path"]})
+        m.write_repos_config_atomic(paths, cfg)
+        return {
+            "ok": True,
+            "repos": m.local_repos(cfg, tmp),
+            "scanDirs": ["~/projects"],
+            "token": tok,
+        }
+    if path == "/api/repos/beta" and method == "DELETE":
+        cfg["hidden"].append("~/projects/beta")
+        m.write_repos_config_atomic(paths, cfg)
+        return {
+            "ok": True,
+            "hidden": True,
+            "repos": m.local_repos(cfg, tmp),
+            "scanDirs": ["~/projects"],
+        }
+    if path == "/api/repos/alpha/board" and method == "POST":
+        rows = m.local_repos(cfg, tmp)
+        for r in rows:
+            if r["id"] == "alpha":
+                r["boards"] = [{"slug": "alpha-board", "name": "Alpha"}]
+        return {"ok": True, "board": {"slug": "alpha-board"}, "repos": rows, "scanDirs": ["~/projects"]}
+    if path == "/api/repos/scan" and method == "POST":
+        return {"ok": True, "repos": m.local_repos(cfg, tmp), "scanDirs": ["~/projects"]}
+    raise AssertionError(f"unexpected modern bridge call: {method} {path}")
+
+online_results = {}
+online_counts = {}
+for name, payload in [
+    ("add", {"action": "add", "path": str(gamma), "label": "Gamma"}),
+    ("pin", {"action": "pin", "id": "alpha"}),
+    ("unpin", {"action": "unpin", "id": "alpha"}),
+    ("hide", {"action": "hide", "id": "beta"}),
+    ("unhide", {"action": "unhide", "id": "beta"}),
+    ("createBoard", {"action": "createBoard", "id": "alpha"}),
+]:
+    before = len(online_calls)
+    res = m.repos_action(paths, payload, request=modern_bridge)
+    online_results[name] = res
+    online_counts[name] = online_calls[before:]
+
+# 2. Legacy bridge omitting repos from board / delete / scan -> falls back to GET /api/repos.
+legacy_calls = []
+def legacy_bridge(base, path, tok, **kw):
+    method = kw.get("method", "GET")
+    legacy_calls.append((method, path))
+    cfg = m.read_repos_config(paths)
+    if path == "/api/repos/alpha/board" and method == "POST":
+        return {"ok": True, "board": {"slug": "alpha-board"}}
+    if path == "/api/repos/beta" and method == "DELETE":
+        cfg["hidden"].append("~/projects/beta")
+        m.write_repos_config_atomic(paths, cfg)
+        return {"ok": True, "hidden": True}
+    if path == "/api/repos/scan" and method == "POST":
+        return {"ok": True}
+    if path == "/api/repos" and method == "GET":
+        return {"repos": m.local_repos(cfg, tmp), "scanDirs": ["~/projects"]}
+    raise AssertionError(f"unexpected legacy bridge call: {method} {path}")
+
+legacy_results = {}
+legacy_counts = {}
+for name, payload in [
+    ("createBoard", {"action": "createBoard", "id": "alpha"}),
+    ("hide", {"action": "hide", "id": "beta"}),
+    ("unhide", {"action": "unhide", "id": "beta"}),
+]:
+    before = len(legacy_calls)
+    res = m.repos_action(paths, payload, request=legacy_bridge)
+    legacy_results[name] = res
+    legacy_counts[name] = legacy_calls[before:]
+
+# 3. Offline bridge: each action makes exactly 1 failed bridge call and skips touch_bridge/build_repos.
+m.write_repos_config_atomic(paths, {"version": 1, "scanDirs": ["~/projects"], "custom": [], "hidden": [], "pinned": []})
+offline_calls = []
+def down_bridge(base, path, tok, **kw):
+    method = kw.get("method", "GET")
+    offline_calls.append((method, path))
+    raise m.BridgeUnavailable(f"bridge down {tok}")
+
+offline_results = {}
+offline_counts = {}
+for name, payload in [
+    ("add", {"action": "add", "path": str(gamma), "label": "Gamma"}),
+    ("hide", {"action": "hide", "id": "beta"}),
+    ("unhide", {"action": "unhide", "id": "beta"}),
+    ("pin", {"action": "pin", "id": "alpha"}),
+    ("unpin", {"action": "unpin", "id": "alpha"}),
+]:
+    before = len(offline_calls)
+    res = m.repos_action(paths, payload, request=down_bridge)
+    offline_results[name] = res
+    offline_counts[name] = offline_calls[before:]
+
+blob = json.dumps([online_results, legacy_results, offline_results])
+print(json.dumps({
+    "tokenInBlob": token in blob,
+    "onlineCounts": online_counts,
+    "onlineAddCustom": [c["id"] for c in online_results["add"]["config"]["custom"]],
+    "onlinePinPinned": online_results["pin"]["config"]["pinned"],
+    "onlineUnpinPinned": online_results["unpin"]["config"]["pinned"],
+    "onlineHideHidden": online_results["hide"]["config"]["hidden"],
+    "onlineUnhideHidden": online_results["unhide"]["config"]["hidden"],
+    "onlineBoardBoards": next(r["boards"] for r in online_results["createBoard"]["repos"] if r["id"] == "alpha"),
+    "onlineSources": {k: v["source"] for k, v in online_results.items()},
+    "legacyCounts": legacy_counts,
+    "legacyHideHidden": legacy_results["hide"]["config"]["hidden"],
+    "legacyUnhideHidden": legacy_results["unhide"]["config"]["hidden"],
+    "legacySources": {k: v["source"] for k, v in legacy_results.items()},
+    "offlineCounts": offline_counts,
+    "offlineSources": {k: v["source"] for k, v in offline_results.items()},
+    "offlineAddCustom": [c["id"] for c in offline_results["add"]["config"]["custom"]],
+    "offlineHideHidden": offline_results["hide"]["config"]["hidden"],
+    "offlineUnhideHidden": offline_results["unhide"]["config"]["hidden"],
+    "offlinePinPinned": offline_results["pin"]["config"]["pinned"],
+    "offlineUnpinPinned": offline_results["unpin"]["config"]["pinned"],
+}))
+`
+  const out = runPython(script)
+  assert.equal(out.tokenInBlob, false, '64-char token must never appear in any repos_action payload')
+
+  // Online modern bridge: exactly 1 call per action, zero GET /api/repos
+  assert.deepEqual(out.onlineCounts, {
+    add: [['POST', '/api/repos']],
+    pin: [['POST', '/api/repos/scan']],
+    unpin: [['POST', '/api/repos/scan']],
+    hide: [['DELETE', '/api/repos/beta']],
+    unhide: [['POST', '/api/repos/scan']],
+    createBoard: [['POST', '/api/repos/alpha/board']],
+  })
+  assert.deepEqual(out.onlineAddCustom, ['gamma'])
+  assert.deepEqual(out.onlinePinPinned, ['alpha'])
+  assert.deepEqual(out.onlineUnpinPinned, [])
+  assert.deepEqual(out.onlineHideHidden, ['~/projects/beta'])
+  assert.deepEqual(out.onlineUnhideHidden, [])
+  assert.deepEqual(out.onlineBoardBoards, [{ slug: 'alpha-board', name: 'Alpha' }])
+  for (const [k, src] of Object.entries(out.onlineSources)) {
+    assert.equal(src, 'bridge', `${k} should report source=bridge`)
+  }
+
+  // Legacy bridge: falls back to GET /api/repos and still includes config
+  assert.deepEqual(out.legacyCounts, {
+    createBoard: [['POST', '/api/repos/alpha/board'], ['GET', '/api/repos']],
+    hide: [['DELETE', '/api/repos/beta'], ['GET', '/api/repos']],
+    unhide: [['POST', '/api/repos/scan'], ['GET', '/api/repos']],
+  })
+  assert.deepEqual(out.legacyHideHidden, ['~/projects/beta'])
+  assert.deepEqual(out.legacyUnhideHidden, [])
+  for (const [k, src] of Object.entries(out.legacySources)) {
+    assert.equal(src, 'bridge', `legacy ${k} should report source=bridge`)
+  }
+
+  // Offline bridge: exactly 1 failed bridge call per action (no touch_bridge / build_repos retries)
+  assert.deepEqual(out.offlineCounts, {
+    add: [['POST', '/api/repos']],
+    hide: [['DELETE', '/api/repos/beta']],
+    unhide: [['POST', '/api/repos/scan']],
+    pin: [['POST', '/api/repos/scan']],
+    unpin: [['POST', '/api/repos/scan']],
+  })
+  for (const [k, src] of Object.entries(out.offlineSources)) {
+    assert.equal(src, 'file', `offline ${k} should report source=file`)
+  }
+  assert.deepEqual(out.offlineAddCustom, ['gamma'])
+  assert.deepEqual(out.offlineHideHidden, ['~/projects/beta'])
+  assert.deepEqual(out.offlineUnhideHidden, [])
+  assert.deepEqual(out.offlinePinPinned, ['alpha'])
+  assert.deepEqual(out.offlineUnpinPinned, [])
+})
+
 
