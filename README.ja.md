@@ -95,22 +95,26 @@ English README: [`README.md`](README.md)
 
 ```bash
 # 1) 種を起票（202 と jobId を即返し、Architect は背後で走る）
-curl -s -X POST -H "x-client: mobile" -H "content-type: application/json" \
+curl -s -X POST -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+     -H "x-client: mobile" -H "content-type: application/json" \
      -d '{"board":"<board>","seedText":"レシートのダークモード書き出しを足す","autoStart":false}' \
-     "http://127.0.0.1:4097/api/architect/seed?t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+     "http://127.0.0.1:4097/api/architect/seed"
 
 # 2) ジョブの状態・完成 SPEC・未起票 SPEC
-curl -s -H "x-client: mobile" \
-     "http://127.0.0.1:4097/api/architect/jobs?board=<board>&t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+     -H "x-client: mobile" \
+     "http://127.0.0.1:4097/api/architect/jobs?board=<board>"
 
 # 3) バッチを一括起票（冪等。同じ板の未完了はスキップ）
-curl -s -X POST -H "x-client: mobile" -H "content-type: application/json" \
+curl -s -X POST -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+     -H "x-client: mobile" -H "content-type: application/json" \
      -d '{"board":"<board>","specRelPath":"docs/SPEC-DARK-RECEIPT.md","batchIds":["B1","B2"]}' \
-     "http://127.0.0.1:4097/api/specs/launch?t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+     "http://127.0.0.1:4097/api/specs/launch"
 
 # 4) 完走後 — 完走サマリとレシートの材料（読み取り専用の集計）
-curl -s -H "x-client: mobile" \
-     "http://127.0.0.1:4097/api/telemetry/receipt?board=<board>&hours=24&t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+     -H "x-client: mobile" \
+     "http://127.0.0.1:4097/api/telemetry/receipt?board=<board>&hours=24"
 ```
 
 ## 抽象ロールとネイティブ委譲
@@ -151,10 +155,12 @@ Pilot 未使用の環境には触りません（実行前に `.bak-<stamp>` を�
   二度押しや再読み込みで重複しません。
 
   ```bash
-  curl -s -H "x-client: mobile" "http://127.0.0.1:4097/api/specs?board=<board>&t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
-  curl -s -X POST -H "x-client: mobile" -H "content-type: application/json" \
+  curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+       -H "x-client: mobile" "http://127.0.0.1:4097/api/specs?board=<board>"
+  curl -s -X POST -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+       -H "x-client: mobile" -H "content-type: application/json" \
        -d '{"board":"<board>","specRelPath":"docs/SPEC-PILOT-V2.md","batchIds":["P5"]}' \
-       "http://127.0.0.1:4097/api/specs/launch?t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+       "http://127.0.0.1:4097/api/specs/launch"
   ```
 
 - **1 タップ一括承認（Fast-Track）** — 設問に推奨案があるシートでは
@@ -175,8 +181,8 @@ Pilot 未使用の環境には触りません（実行前に `.bak-<stamp>` を�
   チャットと端末の両方で、英語・日本語のまま行えます（「既定に戻す」つき）。
 
   ```bash
-  curl -s -H "x-client: mobile" "http://127.0.0.1:4097/api/snippets?lang=ja"      # チャット
-  curl -s -H "x-client: mobile" "http://127.0.0.1:4097/api/snippets/term?lang=ja" # 端末
+  curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" -H "x-client: mobile" "http://127.0.0.1:4097/api/snippets?lang=ja"      # チャット
+  curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" -H "x-client: mobile" "http://127.0.0.1:4097/api/snippets/term?lang=ja" # 端末
   ```
 
 ## 快適さと 1 タップ設定

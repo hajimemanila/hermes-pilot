@@ -234,8 +234,8 @@ tailscale serve status
 ```
 
 - 端末から `https://<host>:8444/` を開くと **ログイン画面**が出る
-- トークン: `~/.hermes/plugin-data/hermes-pilot/token`（0600）。`/auth?t=<token>` を一度開けば Cookie が入る
-- ブリッジの起動ログにも「管理画面: …/auth?t=…」として出る
+- トークン: `~/.hermes/plugin-data/hermes-pilot/token`（0600）。`/auth` のログイン画面から送信（`POST /auth`）するか、`POST /api/auth/login` に JSON `{"token":"..."}` を送ればセッション Cookie が入る
+- ブリッジの起動ログには `[bridge] Token file: <path>` と `[bridge] Auth page: http://<host>:<port>/auth` が出力される
 
 ## 認証と安全装置
 

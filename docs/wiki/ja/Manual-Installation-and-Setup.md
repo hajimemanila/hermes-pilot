@@ -170,7 +170,7 @@ node bin/hermes-pilot.mjs init --force      # 更新後にダッシュボード�
 | :--- | :--- |
 | `hermes-pilot start` で `EADDRINUSE`（4097） | 旧サービスが 4097 を掴んでいます。`node bin/hermes-pilot.mjs start --port 4098` で先に確認し、旧ラベルを `launchctl bootout` してから入れ替えます |
 | ログイン画面で「アプリトークンを入力してください」から進まない | トークンは `~/.hermes/plugin-data/hermes-pilot/token`（`0600`）。QR で入るのが正規ルートです。手入力は最後の手段 |
-| 401 が返る | 書き込み系は `X-Client: mobile` ヘッダが必須。curl で叩くときは `?t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)` と併用します |
+| 401 が返る | 書き込み系は `X-Client: mobile` ヘッダが必須。curl で叩くときは `-H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)"` と併用します |
 | ターミナルタブが `posix_spawnp failed` | `npm ci` を省いた可能性。`npm ci` で `postinstall` を走らせ、`spawn-helper` の実行ビットを戻します |
 | ペアリング QR が読めない／切れる | コードは 10 分で失効し 1 回限りです。表示し直して新しい QR を読み取ります（トークンの手入力に逃げない） |
 | 診断は緑なのにインストールできない | ホスト名が変わっていないか確認（`id` の同一オリジン行）。MagicDNS 名と LAN IP を混ぜると WebAPK 生成が失敗します |
