@@ -223,11 +223,43 @@ def expand_path(value: str, home: Optional[Path] = None) -> str:
 def shorten_path(path: str, home: Optional[Path] = None) -> str:
     """Store paths ``~``-relative so ``config.json`` stays portable across machines."""
     home = Path(home) if home is not None else Path.home()
+    raw = str(path)
+    p = Path(raw)
+    if not p.is_absolute():
+        return raw
+    candidates: list[tuple[Path, Path]] = [(p, home)]
     try:
-        rel = Path(path).relative_to(home)
-    except ValueError:
-        return str(path)
-    return "~" if str(rel) == "." else f"~/{rel}"
+        real_p = Path(os.path.realpath(raw))
+        real_home = Path(os.path.realpath(str(home)))
+        if real_p != p or real_home != home:
+            candidates.append((real_p, real_home))
+    except OSError:
+        pass
+    for cand_p, cand_home in candidates:
+        try:
+            rel = cand_p.relative_to(cand_home)
+            return "~" if str(rel) == "." else f"~/{rel}"
+        except ValueError:
+            pass
+    # Fallback for lower-cased comparison keys (e.g. hidden paths from normalize_path()).
+    for cand_p, cand_home in candidates:
+        p_parts = cand_p.parts
+        h_parts = cand_home.parts
+        if (
+            h_parts
+            and len(p_parts) >= len(h_parts)
+            and tuple(part.lower() for part in p_parts[: len(h_parts)])
+            == tuple(part.lower() for part in h_parts)
+        ):
+            prefix = Path(*p_parts[: len(h_parts)])
+            try:
+                same_home = os.path.samefile(str(prefix), str(cand_home))
+            except OSError:
+                same_home = not prefix.exists()
+            if same_home:
+                tail = p_parts[len(h_parts) :]
+                return "~" if not tail else f"~/{'/'.join(tail)}"
+    return raw
 
 
 def _coerce_port(
