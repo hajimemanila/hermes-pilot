@@ -2,6 +2,13 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { FormField, HoldButton, InlineError, Sheet } from '../components/Ui.jsx'
 import {
+  cancelCoalescedFrame,
+  computeCanvasMetrics,
+  readPointerPoint,
+  scheduleCoalescedFrame,
+  syncCanvasBuffer,
+} from '../lib/annotationCanvas.js'
+import {
   STAMPS,
   applyStampToStrokes,
   composeNote,
@@ -62,6 +69,10 @@ export function AnnotationEditor({
   const drawingRef = useRef(null)
   const strokesRef = useRef([])
   const pendingRef = useRef(null)
+  const metricsRef = useRef(null)
+  const rectRef = useRef(null)
+  const rafIdRef = useRef(null)
+  const retryRafRef = useRef(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const [tool, setTool] = useState('pen')
@@ -114,71 +125,87 @@ export function AnnotationEditor({
   const layout = useCallback(() => {
     const img = imgRef.current
     const canvas = canvasRef.current
-    if (!img || !canvas || !img.naturalWidth) return null
-    const availW = canvas.parentElement.clientWidth
-    const availH = canvas.parentElement.clientHeight
-    const ratio = Math.min(availW / img.naturalWidth, availH / img.naturalHeight)
-    return {
-      w: Math.round(img.naturalWidth * ratio),
-      h: Math.round(img.naturalHeight * ratio),
-      ratio,
-    }
+    if (!img || !canvas) return null
+    return computeCanvasMetrics(img, canvas.parentElement, window.devicePixelRatio || 1)
   }, [])
 
-  /** 下地＋ストロークを描き直す（DPR 補正込み）。 */
+  /** 下地＋ストロークを描き直す（DPR 補正込み・サイズ不変時はバッファ再確保しない）。 */
   const redraw = useCallback(() => {
     const canvas = canvasRef.current
     const img = imgRef.current
-    const box = layout()
-    if (!canvas || !img || !box) return
+    const metrics = metricsRef.current || layout()
+    if (!canvas || !img || !metrics) return
     const dpr = window.devicePixelRatio || 1
-    // 内部解像度 = CSS × dpr / CSS は 1 倍のまま
-    canvas.style.width = `${box.w}px`
-    canvas.style.height = `${box.h}px`
-    canvas.width = Math.round(box.w * dpr)
-    canvas.height = Math.round(box.h * dpr)
+    if (!metricsRef.current || metricsRef.current.dpr !== dpr) {
+      metricsRef.current = { ...metrics, dpr }
+    }
+    // 内部解像度 = CSS × dpr / CSS は 1 倍のまま（変化時のみ書き換えて再確保を防ぐ）
+    syncCanvasBuffer(canvas, metrics, dpr)
     const ctx = canvas.getContext('2d')
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.scale(dpr, dpr)
-    ctx.drawImage(img, 0, 0, box.w, box.h)
+    ctx.drawImage(img, 0, 0, metrics.w, metrics.h)
     for (const s of strokesRef.current) drawStroke(ctx, s)
-    drawStampPills(ctx, strokesRef.current, box.w, box.h)
-    setCanvasSize((prev) => (prev.w === box.w && prev.h === box.h ? prev : { w: box.w, h: box.h }))
+    drawStampPills(ctx, strokesRef.current, metrics.w, metrics.h)
+    setCanvasSize((prev) => (prev.w === metrics.w && prev.h === metrics.h ? prev : { w: metrics.w, h: metrics.h }))
   }, [layout])
 
   // レイアウトが 0 の瞬間（初回マウント直後）に描かないよう、次フレームで再試行する
-  const retryRef = useRef(0)
   const scheduleRedraw = useCallback((tries = 0) => {
-    const canvas = canvasRef.current
-    const wrap = canvas?.parentElement
+    cancelCoalescedFrame(retryRafRef)
+    rectRef.current = null
     const box = layout()
-    if (!box || !wrap || wrap.clientWidth === 0 || wrap.clientHeight === 0) {
-      if (tries < 20) requestAnimationFrame(() => scheduleRedraw(tries + 1))
+    if (!box) {
+      if (tries < 20) {
+        retryRafRef.current = requestAnimationFrame(() => {
+          retryRafRef.current = null
+          scheduleRedraw(tries + 1)
+        })
+      }
       return
     }
+    metricsRef.current = box
+    cancelCoalescedFrame(rafIdRef)
     redraw()
-  }, [layout])
+  }, [layout, redraw])
 
   useEffect(() => {
+    let cancelled = false
+    metricsRef.current = null
+    rectRef.current = null
     const img = new Image()
     imgRef.current = img
     setReady(false)
     img.onload = () => {
+      if (cancelled) return
+      metricsRef.current = null
+      rectRef.current = null
       setReady(true)
-      requestAnimationFrame(() => scheduleRedraw())
+      cancelCoalescedFrame(retryRafRef)
+      retryRafRef.current = requestAnimationFrame(() => {
+        retryRafRef.current = null
+        if (!cancelled) scheduleRedraw()
+      })
     }
     img.onerror = () => {
+      if (cancelled) return
       setReady(false)
       setError(t('annot.loadFailed'))
     }
     img.src = imgSrc
-    const onResize = () => scheduleRedraw()
+    const onResize = () => {
+      rectRef.current = null
+      scheduleRedraw()
+    }
     window.addEventListener('resize', onResize)
     const wrap = canvasRef.current?.parentElement
-    const ro = wrap && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => scheduleRedraw()) : null
+    const ro = wrap && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null
     if (ro && wrap) ro.observe(wrap)
     return () => {
+      cancelled = true
+      cancelCoalescedFrame(rafIdRef)
+      cancelCoalescedFrame(retryRafRef)
       window.removeEventListener('resize', onResize)
       if (ro) ro.disconnect()
     }
@@ -280,9 +307,7 @@ export function AnnotationEditor({
 
   /** ポインタ座標 → CSS px（キャンバス左上基準）。 */
   function point(ev) {
-    const canvas = canvasRef.current
-    const rect = canvas.getBoundingClientRect()
-    return [ev.clientX - rect.left, ev.clientY - rect.top]
+    return readPointerPoint(ev, canvasRef.current, rectRef.current)
   }
 
   function onPointerDown(ev) {
@@ -294,8 +319,10 @@ export function AnnotationEditor({
     } catch {
       /* no active pointer (synthetic event) */
     }
+    rectRef.current = canvasRef.current?.getBoundingClientRect?.() ?? null
     drawingRef.current = { tool, points: [point(ev)] }
     strokesRef.current.push(drawingRef.current)
+    cancelCoalescedFrame(rafIdRef)
     redraw()
   }
 
@@ -304,13 +331,15 @@ export function AnnotationEditor({
     if (!cur) return
     ev.preventDefault()
     cur.points.push(point(ev))
-    redraw()
+    scheduleCoalescedFrame(rafIdRef, redraw)
   }
 
   function onPointerUp(ev) {
     const cur = drawingRef.current
     if (!cur) return
     ev.preventDefault()
+    cancelCoalescedFrame(rafIdRef)
+    rectRef.current = null
     drawingRef.current = null
     strokesRef.current.pop()
     const res = resolvePointerUp({
@@ -335,12 +364,15 @@ export function AnnotationEditor({
     const cur = drawingRef.current
     if (!cur) return
     ev.preventDefault()
+    cancelCoalescedFrame(rafIdRef)
+    rectRef.current = null
     drawingRef.current = null
     strokesRef.current.pop()
     redraw()
   }
 
   function undo() {
+    cancelCoalescedFrame(rafIdRef)
     clearPending()
     if (!strokesRef.current.length) return
     strokesRef.current.pop()
@@ -352,7 +384,7 @@ export function AnnotationEditor({
 
   function onCanvasFocus() {
     setCanvasFocused(true)
-    const box = layout()
+    const box = metricsRef.current || layout()
     if (box) {
       setCanvasSize((prev) => (prev.w === box.w && prev.h === box.h ? prev : { w: box.w, h: box.h }))
       setReticle((prev) => {
@@ -373,7 +405,7 @@ export function AnnotationEditor({
 
   function onCanvasKeyDown(ev) {
     if (!ready || busy) return
-    const box = layout() || canvasSize
+    const box = metricsRef.current || layout() || canvasSize
     if (!box || !box.w || !box.h) return
     const res = resolveCanvasKeyDown({
       key: ev.key,
@@ -397,6 +429,7 @@ export function AnnotationEditor({
       setActiveStamp(lastStampId(strokesRef.current))
       setError(null)
       setAnnouncement(t('annot.markPlaced', { count: strokesRef.current.length }))
+      cancelCoalescedFrame(rafIdRef)
       redraw()
     } else if (res.action === 'clearAnchor') {
       clearPending(true)
@@ -414,8 +447,9 @@ export function AnnotationEditor({
   function applyStamp(id) {
     if (!ready || busy) return
     haptic('tap')
+    cancelCoalescedFrame(rafIdRef)
     clearPending()
-    const box = layout()
+    const box = metricsRef.current || layout()
     const res = applyStampToStrokes(strokesRef.current, id, box ? { w: box.w, h: box.h } : null)
     if (!res.stamp) return
     strokesRef.current = res.strokes
@@ -445,6 +479,8 @@ export function AnnotationEditor({
       setError(t('annot.needMarks'))
       return
     }
+    cancelCoalescedFrame(rafIdRef)
+    redraw()
     setBusy(true)
     setError(null)
     try {
