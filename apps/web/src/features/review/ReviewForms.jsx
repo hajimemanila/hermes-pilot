@@ -86,41 +86,31 @@ export function StandardForm({ item, data, onSubmitted }) {
               {(q.options || []).map((o) => {
                 const on = answers[q.id]?.choice === o.id
                 return (
-                  <ToggleChip
-                    key={o.id}
-                    className="ak-opt"
-                    pressed={on}
-                    onClick={() => setChoice(q.id, on ? null : o.id)}
-                  >
-                    <span className="ak-opt-head">
-                      <b>{o.id}</b>
-                      <span>{o.label}</span>
-                      {o.recommended ? <Chip tone="rec">{t('review.recommended')}</Chip> : null}
-                      <span className="ak-opt-check" aria-hidden="true">✓</span>
-                    </span>
-                    {o.detail ? <span className="ak-opt-detail">{o.detail}</span> : null}
+                  <div key={o.id} className={`ak-opt-card${on ? ' on' : ''}`}>
+                    <ToggleChip
+                      className="ak-opt"
+                      pressed={on}
+                      onClick={() => setChoice(q.id, on ? null : o.id)}
+                    >
+                      <span className="ak-opt-head">
+                        <b>{o.id}</b>
+                        <span>{o.label}</span>
+                        {o.recommended ? <Chip tone="rec">{t('review.recommended')}</Chip> : null}
+                        <span className="ak-opt-check" aria-hidden="true">✓</span>
+                      </span>
+                      {o.detail ? <span className="ak-opt-detail">{o.detail}</span> : null}
+                    </ToggleChip>
                     {o.thumb ? (
-                      <span
+                      <button
+                        type="button"
                         className="ak-thumb-btn"
-                        role="button"
-                        tabIndex={0}
                         aria-label={t('review.thumbZoomAria', { head: thumbCaption(`Q${i + 1}`, o).head })}
-                        onClick={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          setZoom(toZoom(item.id, o, i, q, o.thumb))
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key !== 'Enter' && e.key !== ' ') return
-                          e.preventDefault()
-                          e.stopPropagation()
-                          setZoom(toZoom(item.id, o, i, q, o.thumb))
-                        }}
+                        onClick={() => setZoom(toZoom(item.id, o, i, q, o.thumb))}
                       >
                         <img className="ak-opt-thumb" src={`/api/review/${item.id}/thumb/${o.thumb}`} alt="" />
-                      </span>
+                      </button>
                     ) : null}
-                  </ToggleChip>
+                  </div>
                 )
               })}
             </ToggleChipGroup>

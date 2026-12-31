@@ -3,13 +3,14 @@
  * 端末の画像 / library から注釈タスクを作る。対象リポジトリの記憶は `lib/repoPicker.js`。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { InlineError, Sheet, ToggleChip, ToggleChipGroup } from '../../components/Ui.jsx'
+import { InlineError, Sheet, ToggleChip, ToggleChipGroup, useRovingGroup } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { readActiveChatId } from '../../lib/chatReports.js'
 import { rememberReviewRepo } from '../../lib/repoPicker.js'
 import { capturedLabel, repoLabel } from '../../lib/reviewView.js'
+import { useInlineFocusHandoff } from '../../lib/useModalDialog.js'
 import { t } from '../../i18n/lang.js'
 import { useI18n } from '../../i18n/index.js'
 import { createAnnotationPrefetcher } from '../../lib/annotationPrefetch.js'
@@ -84,7 +85,9 @@ export function NewAnnotationSheet({ onCreated, onClose, notify, initialTarget =
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [targetOpen, setTargetOpen] = useState(false)
+  const [focusedTarget, setFocusedTarget] = useState('')
   const fileRef = useRef(null)
+  const targetTriggerRef = useRef(null)
 
   useEffect(() => {
     let alive = true
@@ -146,6 +149,22 @@ export function NewAnnotationSheet({ onCreated, onClose, notify, initialTarget =
   }
 
   const selectedTarget = targets.find((tg) => tg.path === target) || null
+  const targetOptions = targets.filter((tg) => tg.path !== target)
+  const closeTargetList = useCallback(() => {
+    setTargetOpen(false)
+  }, [])
+  const { containerRef: targetListRef } = useInlineFocusHandoff({
+    active: targetOpen && targets.length > 1,
+    onEscape: closeTargetList,
+    restoreFocusTo: targetTriggerRef,
+  })
+  const targetListbox = useRovingGroup({
+    items: targetOptions.map((tg) => tg.path),
+    activeId: focusedTarget || targetOptions[0]?.path || '',
+    orientation: 'vertical',
+    onSelect: (path) => setFocusedTarget(path),
+    onEscape: closeTargetList,
+  })
   const shownItems =
     repoOnly && selectedTarget && items
       ? items.filter((it) => it.repo?.id === selectedTarget.id)
@@ -163,13 +182,19 @@ export function NewAnnotationSheet({ onCreated, onClose, notify, initialTarget =
           <>
             <div className="list-head" style={{ marginTop: 4 }}>{t('review.target')}</div>
             <button
+              ref={targetTriggerRef}
               type="button"
               className="pick-item spec-now"
+              aria-haspopup={targets.length > 1 ? 'listbox' : undefined}
               aria-expanded={targets.length > 1 ? targetOpen : undefined}
               onClick={() => {
                 if (targets.length <= 1) return
                 haptic('tap')
-                setTargetOpen((v) => !v)
+                setTargetOpen((v) => {
+                  const next = !v
+                  if (next) setFocusedTarget(targetOptions[0]?.path || '')
+                  return next
+                })
               }}
             >
               <span className="pick-main">
@@ -186,30 +211,36 @@ export function NewAnnotationSheet({ onCreated, onClose, notify, initialTarget =
               </span>
             </button>
             {targetOpen && targets.length > 1 ? (
-              <div className="pick-list spec-accordion" role="listbox" aria-label={t('review.target')}>
-                {targets
-                  .filter((tg) => tg.path !== target)
-                  .map((tg) => (
-                    <button
-                      key={tg.path}
-                      type="button"
-                      className="pick-item"
-                      onClick={() => {
-                        haptic('tap')
-                        setTarget(tg.path)
-                        setTargetOpen(false)
-                      }}
-                    >
-                      <span className="pick-main">
-                        <span className="pick-title">
-                          {t('review.targetOption', { label: tg.label, id: tg.id })}
-                        </span>
+              <div
+                ref={targetListRef}
+                className="pick-list spec-accordion"
+                role="listbox"
+                aria-label={t('review.target')}
+              >
+                {targetOptions.map((tg, idx) => (
+                  <button
+                    key={tg.path}
+                    type="button"
+                    role="option"
+                    aria-selected={tg.path === target}
+                    className="pick-item"
+                    {...targetListbox.getItemProps(tg.path, idx)}
+                    onClick={() => {
+                      haptic('tap')
+                      setTarget(tg.path)
+                      setTargetOpen(false)
+                    }}
+                  >
+                    <span className="pick-main">
+                      <span className="pick-title">
+                        {t('review.targetOption', { label: tg.label, id: tg.id })}
                       </span>
-                      <span className="pick-meta" aria-hidden="true">
-                        ›
-                      </span>
-                    </button>
-                  ))}
+                    </span>
+                    <span className="pick-meta" aria-hidden="true">
+                      ›
+                    </span>
+                  </button>
+                ))}
               </div>
             ) : null}
           </>

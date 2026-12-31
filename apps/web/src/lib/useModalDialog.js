@@ -30,6 +30,7 @@ const FOCUSABLE_SELECTOR = [
 
 let modalSeq = 0
 const modalStack = []
+const inlineFocusStack = []
 let keydownBound = false
 let rootLocked = false
 let prevRootInert = false
@@ -159,6 +160,7 @@ function restoreFocus(triggerEl, doc = typeof document !== 'undefined' ? documen
     triggerEl.isConnected !== false &&
     !triggerEl.disabled &&
     !triggerEl.closest?.('[inert]') &&
+    !isHiddenByStyle(triggerEl) &&
     typeof triggerEl.focus === 'function'
   ) {
     safeFocus(triggerEl)
@@ -172,12 +174,22 @@ function restoreFocus(triggerEl, doc = typeof document !== 'undefined' ? documen
 }
 
 /**
- * 最上位モーダルのキーダウン（Escape / Tab / Shift+Tab）を処理する。
+ * 最上位モーダル（およびアクティブなインライン確認/リストボックス）のキーダウン
+ * （Escape / Tab / Shift+Tab）を処理する。
  * 単体テストからも直接呼び出せるようエクスポートする。
  * @param {KeyboardEvent} e
  * @param {Document} [doc]
  */
 export function handleModalKeyDown(e, doc = typeof document !== 'undefined' ? document : null) {
+  if (e.key === 'Escape' && inlineFocusStack.length > 0) {
+    const topInline = inlineFocusStack[inlineFocusStack.length - 1]
+    if (e.defaultPrevented) return
+    e.preventDefault?.()
+    e.stopPropagation?.()
+    topInline.getOnEscape?.()?.()
+    return
+  }
+
   if (!modalStack.length) return
   const top = modalStack[modalStack.length - 1]
   const dialogEl = top?.getElement?.()
@@ -227,10 +239,11 @@ function onDocumentKeyDown(e) {
 
 function ensureKeydownListener(doc = typeof document !== 'undefined' ? document : null) {
   if (!doc || typeof doc.addEventListener !== 'function') return
-  if (modalStack.length > 0 && !keydownBound) {
+  const needsListener = modalStack.length > 0 || inlineFocusStack.length > 0
+  if (needsListener && !keydownBound) {
     doc.addEventListener('keydown', onDocumentKeyDown, true)
     keydownBound = true
-  } else if (modalStack.length === 0 && keydownBound) {
+  } else if (!needsListener && keydownBound) {
     doc.removeEventListener('keydown', onDocumentKeyDown, true)
     keydownBound = false
   }
@@ -286,14 +299,99 @@ export function getModalStackDepth() {
   return modalStack.length
 }
 
+/**
+ * 親 Sheet 等を `inert` にせず、インライン alertdialog やポップアップ listbox へ
+ * フォーカスを移し、Escape 処理と解除時のフォーカス復元を行う（純ロジック・テスト共用）。
+ * @param {{
+ *   getElement: () => Element|null,
+ *   getOnEscape?: () => Function|undefined,
+ *   triggerEl?: Element|null,
+ *   getRestoreTarget?: () => Element|null,
+ *   doc?: Document|null,
+ * }} opts
+ */
+export function registerInlineFocusHandoff({
+  getElement,
+  getOnEscape,
+  triggerEl = null,
+  getRestoreTarget,
+  doc = typeof document !== 'undefined' ? document : null,
+}) {
+  const entry = { getElement, getOnEscape, triggerEl, getRestoreTarget }
+  inlineFocusStack.push(entry)
+  ensureKeydownListener(doc)
+  focusDialog(getElement(), doc)
+
+  let active = true
+  return () => {
+    if (!active) return
+    active = false
+    const idx = inlineFocusStack.indexOf(entry)
+    if (idx !== -1) inlineFocusStack.splice(idx, 1)
+    ensureKeydownListener(doc)
+    const restoreEl = getRestoreTarget?.() ?? entry.triggerEl
+    restoreFocus(restoreEl, doc)
+  }
+}
+
 /** 単体テスト用リセット。 */
 export function _resetModalStackForTest(doc = typeof document !== 'undefined' ? document : null) {
+  inlineFocusStack.length = 0
   while (modalStack.length > 0) {
     const entry = modalStack.pop()
     setElementInert(entry.getElement(), false)
   }
   syncBackgroundInertness(doc)
   ensureKeydownListener(doc)
+}
+
+/**
+ * インラインの `role="alertdialog"` や展開リストボックス用のフォーカス受け渡しフック
+ * （WCAG 2.2 SC 2.4.3 / 2.1.1）。親 `Sheet` を `inert` にせずフォーカスを移し、
+ * `Escape` を親モーダルより先に処理して閉じた際に元の要素へフォーカスを戻す。
+ * @param {{
+ *   active?: boolean,
+ *   onEscape?: Function,
+ *   containerRef?: React.RefObject<HTMLElement>,
+ *   restoreFocusTo?: React.RefObject<HTMLElement>,
+ * }} [options]
+ * @returns {{ containerRef: React.RefObject<HTMLElement> }}
+ */
+export function useInlineFocusHandoff({
+  active = false,
+  onEscape,
+  containerRef: externalRef,
+  restoreFocusTo,
+} = {}) {
+  const internalRef = useRef(null)
+  const containerRef = externalRef ?? internalRef
+  const onEscapeRef = useRef(onEscape)
+  onEscapeRef.current = onEscape
+  const restoreRef = useRef(restoreFocusTo)
+  restoreRef.current = restoreFocusTo
+
+  const triggerRef = useRef(null)
+  const wasActiveRef = useRef(false)
+  if (active && !wasActiveRef.current) {
+    wasActiveRef.current = true
+    triggerRef.current = typeof document !== 'undefined' ? document.activeElement : null
+  } else if (!active && wasActiveRef.current) {
+    wasActiveRef.current = false
+  }
+
+  useEffect(() => {
+    if (!active || typeof document === 'undefined') return undefined
+    const triggerEl = triggerRef.current ?? document.activeElement
+    return registerInlineFocusHandoff({
+      getElement: () => containerRef.current,
+      getOnEscape: () => onEscapeRef.current,
+      triggerEl,
+      getRestoreTarget: () => restoreRef.current?.current ?? null,
+      doc: document,
+    })
+  }, [active, containerRef])
+
+  return { containerRef }
 }
 
 /**

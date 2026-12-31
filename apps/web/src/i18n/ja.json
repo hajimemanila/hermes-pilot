@@ -11,6 +11,7 @@
   "status.running": "実行中 {n}",
   "status.offline": "オフライン",
   "review.title": "レビュー",
+  "review.tabsAria": "レビューの状態",
   "review.tab.generating": "生成中",
   "review.tab.waiting": "判断待ち",
   "review.tab.reflecting": "反映中",

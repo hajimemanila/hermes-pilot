@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { CloseActions } from '../components/CloseActions.jsx'
-import { FormField, Icon, InlineError, Loader, RefreshButton, Sheet, relTime } from '../components/Ui.jsx'
+import { FormField, Icon, InlineError, Loader, RefreshButton, Sheet, relTime, useRovingTablist } from '../components/Ui.jsx'
 import { WorkerFeed } from '../components/WorkerFeed.jsx'
 import { AutopilotSwipeLink } from '../components/AutopilotControls.jsx'
 import { haptic } from '../lib/haptic.js'
@@ -446,6 +446,16 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
     </>
   ) : null
 
+  const statusTabs = useRovingTablist({
+    items: TABS,
+    activeId: tab,
+    idPrefix: 'review-status',
+    onSelect: (id) => {
+      if (tab !== id) haptic('tap')
+      setTab(id)
+    },
+  })
+
   return (
     <div className={split ? 'pane ak-page split-layout review' : 'pane ak-page'}>
       <div className={split ? 'split-master' : undefined}>
@@ -493,14 +503,13 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
         </div>
       ) : null}
 
-      <div className="chips ak-tabs" role="tablist">
-        {TABS.map((item) => (
+      <div className="chips ak-tabs" role="tablist" aria-label={t('review.tabsAria')}>
+        {TABS.map((item, idx) => (
           <button
             key={item.id}
             type="button"
-            role="tab"
-            aria-selected={tab === item.id}
             className={`chip${tab === item.id ? ' on' : ''}`}
+            {...statusTabs.getTabProps(item.id, idx)}
             onClick={() => {
               if (tab !== item.id) haptic('tap')
               setTab(item.id)
@@ -515,6 +524,7 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
       <InlineError message={state.error} />
       {state.loading ? <Loader label={t('common.loading')} /> : null}
 
+      <div {...statusTabs.getPanelProps(tab)}>
       {!state.loading && !hasItems ? (
         <div className="empty">
           {t('review.emptyNoSheets')}
@@ -592,6 +602,7 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
           ) : null}
         </>
       ) : null}
+      </div>
 
       </div>
 

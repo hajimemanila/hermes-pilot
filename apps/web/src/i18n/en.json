@@ -11,6 +11,7 @@
   "status.running": "Running {n}",
   "status.offline": "Offline",
   "review.title": "Review",
+  "review.tabsAria": "Review status",
   "review.tab.generating": "Drafting",
   "review.tab.waiting": "Waiting",
   "review.tab.reflecting": "Applying",
