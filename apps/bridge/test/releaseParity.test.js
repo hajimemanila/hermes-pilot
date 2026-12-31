@@ -206,3 +206,106 @@ test('全マニフェスト・設定・UI 定数のバージョンが package.js
   const demoMatch = /bridge:\s*\{[^}]*\bversion:\s*'([^']+)'/.exec(demoPayloads)
   assert.equal(demoMatch?.[1], expected, 'apps/web/src/demo/payloads.js bridge.version mismatch')
 })
+
+test('アクティブなドキュメントの最新バージョン表記・インストール指定が package.json と一致する', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  const expected = pkg.version
+  assert.ok(expected, 'package.json version must be set')
+
+  const docChecks = [
+    {
+      rel: 'README.md',
+      headers: [
+        {
+          label: 'Latest release header & tag link',
+          rx: /\*\*Latest:\s*\[v([^\]]+)\]\(https:\/\/github\.com\/hajimemanila\/hermes-pilot\/releases\/tag\/v([^)]+)\)\*\*/,
+          groups: [1, 2],
+        },
+      ],
+      requireInstallPins: true,
+      requireRefExample: true,
+    },
+    {
+      rel: 'README.ja.md',
+      headers: [
+        {
+          label: '最新版 release header & tag link',
+          rx: /\*\*最新版:\s*\[v([^\]]+)\]\(https:\/\/github\.com\/hajimemanila\/hermes-pilot\/releases\/tag\/v([^)]+)\)\*\*/,
+          groups: [1, 2],
+        },
+      ],
+      requireInstallPins: true,
+      requireRefExample: true,
+    },
+    {
+      rel: 'docs/OPERATIONS.md',
+      headers: [
+        {
+          label: '前提バージョン header',
+          rx: /\*\*前提バージョン\*\*:[^\n]*v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/,
+          groups: [1],
+        },
+      ],
+      requireInstallPins: true,
+      requireRefExample: false,
+    },
+    {
+      rel: 'docs/wiki/ja/Home.md',
+      headers: [
+        {
+          label: 'intro version header',
+          rx: /Hermes Pilot（`v([^`]+)`）/,
+          groups: [1],
+        },
+      ],
+      requireInstallPins: true,
+      requireRefExample: false,
+    },
+    {
+      rel: 'docs/wiki/ja/_Sidebar.md',
+      headers: [
+        {
+          label: 'sidebar version header',
+          rx: /\*\*Hermes Pilot v([^\s—]+)\s*—/,
+          groups: [1],
+        },
+      ],
+      requireInstallPins: false,
+      requireRefExample: false,
+    },
+    {
+      rel: 'docs/wiki/ja/Manual-Installation-and-Setup.md',
+      headers: [],
+      requireInstallPins: true,
+      requireRefExample: true,
+    },
+  ]
+
+  for (const doc of docChecks) {
+    const content = fs.readFileSync(path.join(ROOT, doc.rel), 'utf8')
+
+    for (const h of doc.headers) {
+      const m = h.rx.exec(content)
+      assert.ok(m, `${doc.rel}: missing ${h.label}`)
+      for (const idx of h.groups) {
+        assert.equal(m[idx], expected, `${doc.rel}: ${h.label} version mismatch (got ${m[idx]}, expected ${expected})`)
+      }
+    }
+
+    const installPins = [...content.matchAll(/hermes-pilot@([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/g)]
+    if (doc.requireInstallPins) {
+      assert.ok(installPins.length > 0, `${doc.rel}: expected at least one hermes-pilot@<version> install pin`)
+    }
+    for (const m of installPins) {
+      assert.equal(m[1], expected, `${doc.rel}: install pin ${m[0]} does not match package.json (${expected})`)
+    }
+
+    const refExamples = [...content.matchAll(/--ref\s+v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/g)]
+    if (doc.requireRefExample) {
+      assert.ok(refExamples.length > 0, `${doc.rel}: expected at least one --ref v<version> example`)
+    }
+    for (const m of refExamples) {
+      assert.equal(m[1], expected, `${doc.rel}: ref example ${m[0]} does not match package.json (${expected})`)
+    }
+  }
+})

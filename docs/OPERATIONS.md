@@ -4,7 +4,7 @@ Hermes Pilot は **PWA**（`apps/web/dist`）と **ブリッジ**（`apps/bridge
 2 つで動きます。端末が見るのは PWA だけで、データの読み書きはすべてブリッジが Hermes 側
 （ダッシュボード `:9119`・各ボードのカンバン SQLite・`~/.hermes`）に対して行います。
 
-**前提バージョン**: Hermes Agent **1.0.0 以上**（v0.3.1 の実測対象は 1.0.0。チャットの
+**前提バージョン**: Hermes Agent **1.0.0 以上**（v0.3.2 の実測対象は 1.0.0。チャットの
 `params.profile` / `submission_id` と `/api/status` の形が 1.0.0 のものです）。ダッシュボードが
 別 URL なら `HERMES_BASE=http://127.0.0.1:<port>` で切り替えます。トークンは通常
 トークンは `HERMES_DASHBOARD_SESSION_TOKEN`（env）→ plugin 所有の `hermes-token`（`hermes-pilot token set`、0600）
@@ -16,11 +16,11 @@ Hermes Pilot は **PWA**（`apps/web/dist`）と **ブリッジ**（`apps/bridge
 
 ```bash
 # A) npm から（clone 不要・最速。データ・トークン・同梱スキル・ペアリング QR。冪等）
-npx hermes-pilot@0.3.1 init
-npx hermes-pilot@0.3.1 start        # ブリッジ起動（必要なら UI をビルド）
+npx hermes-pilot@0.3.2 init
+npx hermes-pilot@0.3.2 start        # ブリッジ起動（必要なら UI をビルド）
 
 # 常駐させる場合（launchd / systemd --user）
-npm i -g hermes-pilot@0.3.1 && hermes-pilot service install
+npm i -g hermes-pilot@0.3.2 && hermes-pilot service install
 ```
 
 ```bash
@@ -57,7 +57,7 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 
 | コマンド | 内容 | このツリーでの実測 |
 |---|---|---|
-| `npm test` | 単体・結合テスト（`node:test`） | **971 件 / 0 fail** |
+| `npm test` | 単体・結合テスト（`node:test`） | **1715 件 / 0 fail** |
 | `npm run check:pwa` | PWA 34 項目（manifest・アイコン・マスカブル・Service Worker・viewport） | **34/34** |
 | `npm run check:oauth` | OAuth / 資格情報の境界検査 | **0 違反** |
 | `npm run build` | Vite 本番ビルド（`demo/` 非混入） | exit 0 |

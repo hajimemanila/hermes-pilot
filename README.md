@@ -5,7 +5,7 @@ Drive an autonomous [Hermes Agent](https://hermes-agent.nousresearch.com/docs) f
 carries a one-line idea all the way to filed, self-running kanban batches (**the A2B pipeline**), and puts
 kanban, chat, terminal and usage into a single installable PWA.
 
-**Latest: [v0.3.1](https://github.com/hajimemanila/hermes-pilot/releases/tag/v0.3.1)** — Hermes Agent
+**Latest: [v0.3.2](https://github.com/hajimemanila/hermes-pilot/releases/tag/v0.3.2)** — Hermes Agent
 1.0.0 compatibility (chat session scoping, dashboard API changes), settings model display fix, and the demo
 rebuilt on the current build. Full notes on the release page.
 
@@ -283,14 +283,14 @@ so the dashboard tab and the bundled skills are wired up for you.
 **A. From npm (published package)**
 
 ```bash
-npx hermes-pilot@0.3.1 init      # data dirs, token, bundled skills, pairing QR (idempotent)
-npx hermes-pilot@0.3.1 start     # bridge on http://127.0.0.1:4097
+npx hermes-pilot@0.3.2 init      # data dirs, token, bundled skills, pairing QR (idempotent)
+npx hermes-pilot@0.3.2 start     # bridge on http://127.0.0.1:4097
 ```
 
 To keep it running across logins instead, install it once and use the `service` subcommand:
 
 ```bash
-npm i -g hermes-pilot@0.3.1
+npm i -g hermes-pilot@0.3.2
 hermes-pilot service install     # launchd on macOS, systemd --user on Linux
 ```
 
@@ -308,7 +308,7 @@ node bin/hermes-pilot.mjs init
 ```
 
 Installing straight from GitHub instead of the catalog works too, but pass a **full 40-character
-commit SHA** (`--ref v0.3.1` is rejected — tags and branches are refused by design) and expect one
+commit SHA** (`--ref v0.3.2` is rejected — tags and branches are refused by design) and expect one
 `--force` confirmation, because an owner/repo source is scanned as an unreviewed community source:
 
 ```bash
@@ -480,7 +480,7 @@ When the banner misbehaves (never shows, never goes away, an archived spec seems
 ```bash
 npm install                 # postinstall fixes node-pty permissions
 npm run dev                 # Vite on :4098, proxies /api and /ws to :4097
-npm test                    # unit tests (1443)
+npm test                    # unit tests (1715)
 npm run verify              # test + check:dashboard + check:pwa (34) + check:oauth + build + audit:responsive + check:term-enter + check:coherence + check:cold-install
 npm run check:coherence     # Layer 2 contract parity: api / events / storage / docs / dead-export / sync-owner / board-tick-owner
 npm run build:demo          # static interactive demo -> apps/web/dist-demo (+ google-sites-embed.html)
@@ -493,7 +493,7 @@ node bin/hermes-pilot.mjs --help
 
 | Step | What it proves |
 |---|---|
-| `npm test` | **1443** unit / integration tests, 0 fail (node:test, no framework). |
+| `npm test` | **1715** unit / integration tests, 0 fail (node:test, no framework). |
 | `check:dashboard` | Hermes dashboard plugin files are synced identically (`sync-dashboard.mjs --check`). |
 | `check:pwa` | **34/34** PWA checks against `apps/web/public` (manifest, icons, maskable, service worker, viewport). |
 | `check:oauth` | **0** violations: no device credential or OAuth token is readable from the browser bundle. |

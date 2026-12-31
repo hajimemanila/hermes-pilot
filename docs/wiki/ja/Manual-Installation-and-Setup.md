@@ -14,14 +14,14 @@
 ### A. npm から（最短・clone 不要）
 
 ```bash
-npx hermes-pilot@0.3.1 init      # データ・トークン・同梱スキル・ペアリング QR（冪等）
-npx hermes-pilot@0.3.1 start     # ブリッジ起動（http://127.0.0.1:4097）
+npx hermes-pilot@0.3.2 init      # データ・トークン・同梱スキル・ペアリング QR（冪等）
+npx hermes-pilot@0.3.2 start     # ブリッジ起動（http://127.0.0.1:4097）
 ```
 
 ログインをまたいで常駐させるなら、一度だけ入れて `service` を使います。
 
 ```bash
-npm i -g hermes-pilot@0.3.1
+npm i -g hermes-pilot@0.3.2
 hermes-pilot service install     # macOS は launchd、Linux は systemd --user
 ```
 
@@ -34,7 +34,7 @@ npm ci
 node bin/hermes-pilot.mjs init
 ```
 
-GitHub から直接入れる場合、`--ref` は **40 桁の commit SHA** を渡してください（`--ref v0.3.1` のようなタグ指定は拒否されます）。
+GitHub から直接入れる場合、`--ref` は **40 桁の commit SHA** を渡してください（`--ref v0.3.2` のようなタグ指定は拒否されます）。
 
 ### C. このリポジトリを clone して
 

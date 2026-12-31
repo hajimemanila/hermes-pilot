@@ -1,4 +1,4 @@
-**Hermes Pilot v0.3.1 — 日本語ガイド**
+**Hermes Pilot v0.3.2 — 日本語ガイド**
 
 - [🏠 ホーム（全体像と 2 モード案内）](Home.md)
 
