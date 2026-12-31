@@ -131,3 +131,88 @@ test('SettingsPane.jsx and TaskListView.jsx memoize repeated render transforms',
     assert.match(taskList, new RegExp(`const ${name} = useMemo\\(`), `${name} must be memoized with useMemo`)
   }
 })
+
+test('stableState preserves references for identical Tasks tab payloads and updates on nested changes', () => {
+  const prevBoards = [
+    { slug: 'main', name: 'Main', current: true, archived: false },
+    { slug: 'ops', name: 'Ops', current: false, archived: false },
+  ]
+  assert.equal(stableState(prevBoards, structuredClone(prevBoards)), prevBoards)
+  const changedBoards = structuredClone(prevBoards)
+  changedBoards[1].archived = true
+  assert.equal(stableState(prevBoards, changedBoards), changedBoards)
+
+  const prevTasks = [
+    { id: 't1', title: 'B1: Build', status: 'running', description: 'Spec: docs/SPEC.md\nBatch: B1' },
+    { id: 't2', title: 'B2: Test', status: 'todo', description: 'Spec: docs/SPEC.md\nBatch: B2' },
+  ]
+  assert.equal(stableState(prevTasks, structuredClone(prevTasks)), prevTasks)
+  const changedTasks = structuredClone(prevTasks)
+  changedTasks[0].status = 'done'
+  assert.equal(stableState(prevTasks, changedTasks), changedTasks)
+
+  const prevArchitectJobs = {
+    ok: true,
+    jobs: [{ id: 'j1', board: 'main', status: 'running', step: 2 }],
+    specReady: [{ spec: 'docs/SPEC.md', batchCount: 3, launched: false }],
+    pending: [],
+  }
+  assert.equal(stableState(prevArchitectJobs, structuredClone(prevArchitectJobs)), prevArchitectJobs)
+  const changedJobs = structuredClone(prevArchitectJobs)
+  changedJobs.jobs[0].step = 3
+  assert.equal(stableState(prevArchitectJobs, changedJobs), changedJobs)
+
+  const prevSpecsInfo = {
+    repo: 'hermes-pilot',
+    path: '/repo/hermes-pilot',
+    board: 'main',
+    active: [{ path: 'docs/SPEC.md', title: 'SPEC', mtime: 1000, batches: [{ id: 'B1', title: 'Batch 1' }] }],
+    archived: [{ path: 'docs/OLD.md', title: 'OLD', mtime: 500, batches: [{ id: 'B0', title: 'Old' }] }],
+    archivedCount: 1,
+    archivedLoaded: true,
+  }
+  assert.equal(stableState(prevSpecsInfo, structuredClone(prevSpecsInfo)), prevSpecsInfo)
+  const changedSpecs = structuredClone(prevSpecsInfo)
+  changedSpecs.active[0].mtime = 2000
+  assert.equal(stableState(prevSpecsInfo, changedSpecs), changedSpecs)
+
+  const prevCoherence = { ok: true, alerts: [{ id: 'c1', severity: 'warn', count: 2 }] }
+  assert.equal(stableState(prevCoherence, structuredClone(prevCoherence)), prevCoherence)
+  const changedCoherence = { ok: true, alerts: [{ id: 'c1', severity: 'warn', count: 3 }] }
+  assert.equal(stableState(prevCoherence, changedCoherence), changedCoherence)
+
+  const prevLatestReport = { sessionId: 's1', at: 1700000000000, board: 'main', label: 'SPEC', markdown: '# OK' }
+  assert.equal(stableState(prevLatestReport, structuredClone(prevLatestReport)), prevLatestReport)
+  const changedReport = { ...prevLatestReport, markdown: '# Updated' }
+  assert.equal(stableState(prevLatestReport, changedReport), changedReport)
+})
+
+test('useTasksData.js gates all seven polled state setters with stableState', () => {
+  const tasksData = read('apps/web/src/features/tasks/useTasksData.js')
+  assert.match(tasksData, /import \{ stableState \} from '\.\.\/\.\.\/lib\/stableState\.js'/)
+  assert.match(tasksData, /setBoards\(\(prev\) => stableState\(prev, list\)\)/)
+  assert.match(tasksData, /setArchitectJobs\(\(prev\) => stableState\(prev, d\)\)/)
+  assert.match(tasksData, /setTasks\(\(prev\) => stableState\(prev, list\)\)/)
+  assert.match(tasksData, /setUsageData\(\(prev\) => stableState\(prev, d\)\)/)
+  assert.match(tasksData, /setSpecsInfo\(\(prev\) => \{[\s\S]*?return stableState\(prev, next\)/)
+  assert.match(tasksData, /setCoherenceReport\(\(prev\) => stableState\(prev, next\)\)/)
+  assert.match(tasksData, /setLatestReport\(\(prev\) => stableState\(prev, next\)\)/)
+})
+
+test('useSpecLaunchpad.js memoizes all derived spec selectors', () => {
+  const launchpad = read('apps/web/src/features/tasks/useSpecLaunchpad.js')
+  for (const name of [
+    'specParts',
+    'activeSpecRun',
+    'specList',
+    'currentSpec',
+    'specProg',
+    'filedBatchIds',
+    'openBatchIds',
+    'historySpecList',
+    'historySpec',
+    'historyProg',
+  ]) {
+    assert.match(launchpad, new RegExp(`const ${name} = useMemo\\(`), `${name} must be memoized with useMemo`)
+  }
+})
