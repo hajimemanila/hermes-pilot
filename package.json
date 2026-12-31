@@ -52,6 +52,7 @@
     "build": "vite build --config apps/web/vite.config.js",
     "build:demo": "VITE_DEMO_MODE=1 vite build --config apps/web/vite.config.js --outDir dist-demo --base ./ && node scripts/build-demo-embed.mjs",
     "test": "node --test apps/bridge/test/*.test.js apps/web/test/*.test.js",
+    "test:coverage": "node scripts/check-auth-coverage.mjs",
     "postinstall": "node scripts/postinstall.mjs",
     "start": "node apps/bridge/src/server.js",
     "probe:bridge": "node scripts/probe-bridge.mjs",
@@ -67,7 +68,7 @@
     "check:coherence": "node scripts/check-coherence.mjs",
     "check:cold-install": "node scripts/check-cold-install.mjs",
     "smoke:live": "node scripts/smoke-live.mjs",
-    "verify": "npm test && npm run check:dashboard && npm run check:pwa && npm run check:oauth && npm run build && npm run audit:responsive && npm run check:term-enter && npm run check:coherence && npm run check:cold-install",
+    "verify": "npm test && npm run check:dashboard && npm run check:pwa && npm run check:oauth && npm run build && npm run audit:responsive && npm run check:term-enter && npm run check:coherence && npm run check:cold-install && npm run test:coverage",
     "deploy": "node scripts/deploy.mjs",
     "migrate:pilot": "node scripts/migrate-to-hermes-pilot.mjs"
   },
