@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      TZ: UTC
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Create isolated Python 3.12 virtual environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv --without-pip "$RUNNER_TEMP/ci-venv"
+          echo "$RUNNER_TEMP/ci-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests and verify summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Python: $(which python3) ($(python3 --version))"
+          echo "Node: $(which node) ($(node --version))"
+          echo "TZ: ${TZ:-unset}"
+
+          LOG_FILE="$RUNNER_TEMP/npm-test.log"
+          npm test 2>&1 | tee "$LOG_FILE"
+
+          node - "$LOG_FILE" <<'EOF'
+          const fs = require('node:fs');
+
+          const logPath = process.argv[2];
+          const raw = fs.readFileSync(logPath, 'utf8');
+          const clean = raw.replace(/\x1b\[[0-9;]*m/g, '');
+
+          const counts = {};
+          for (const line of clean.split(/\r?\n/)) {
+            const match = line.match(/^(?:#|ℹ)\s+(tests|pass|fail|cancelled|skipped|todo)\s+(\d+)\s*$/);
+            if (match) {
+              counts[match[1]] = Number(match[2]);
+            }
+          }
+
+          const requiredKeys = ['tests', 'pass', 'fail', 'skipped'];
+          const missing = requiredKeys.filter((k) => counts[k] === undefined);
+          if (missing.length > 0) {
+            console.error(`CI test summary error: missing summary fields: ${missing.join(', ')}`);
+            process.exit(1);
+          }
+
+          const cancelled = counts.cancelled ?? 0;
+          console.log(
+            `CI test summary: tests=${counts.tests} pass=${counts.pass} fail=${counts.fail} skipped=${counts.skipped} cancelled=${cancelled}`
+          );
+
+          const MIN_TESTS = 1705;
+          const errors = [];
+          if (counts.fail > 0) {
+            errors.push(`expected 0 failing tests, got ${counts.fail}`);
+          }
+          if (cancelled > 0) {
+            errors.push(`expected 0 cancelled tests, got ${cancelled}`);
+          }
+          if (counts.skipped > 0) {
+            errors.push(`expected 0 skipped tests, got ${counts.skipped}`);
+          }
+          if (counts.tests < MIN_TESTS) {
+            errors.push(`expected at least ${MIN_TESTS} executed tests, got ${counts.tests}`);
+          }
+
+          if (errors.length > 0) {
+            console.error(`CI test baseline check failed: ${errors.join('; ')}`);
+            process.exit(1);
+          }
+          EOF
