@@ -1142,3 +1142,276 @@ finally:
   assert.equal(out.apiRedirBlocked, true, '3xx redirects on bridge API calls must be blocked')
 })
 
+test('pilot_dashboard.py: probe_bridge_identity coalesces concurrent in-flight probes per key', () => {
+  const script = `
+import concurrent.futures, hashlib, hmac, http.server, json, sys, threading, time, urllib.parse
+sys.path.insert(0, ${JSON.stringify(DASH)})
+import pilot_dashboard as logic
+
+token = "b" * 64
+lock = threading.Lock()
+state = {
+    "healthz_count": 0,
+    "api_count": 0,
+    "bad_proof": False,
+    "gate_enabled": False,
+    "gate_first_only": False,
+    "gated_once": False,
+}
+probe_entered = threading.Event()
+probe_release = threading.Event()
+
+class CoalesceBridgeHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_GET(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path == "/healthz":
+            should_gate = False
+            with lock:
+                state["healthz_count"] += 1
+                bad_proof = state["bad_proof"]
+                if state["gate_enabled"]:
+                    if not state["gate_first_only"] or not state["gated_once"]:
+                        state["gated_once"] = True
+                        should_gate = True
+            if should_gate:
+                probe_entered.set()
+                probe_release.wait(timeout=3.0)
+            body = {"ok": True, "version": "0.3.2"}
+            nonces = qs.get("nonce")
+            if nonces:
+                if bad_proof:
+                    body["proof"] = "0" * 64
+                else:
+                    body["proof"] = hmac.new(
+                        token.encode("utf-8"),
+                        f"hermes-pilot-healthz:{nonces[0]}".encode("utf-8"),
+                        hashlib.sha256,
+                    ).hexdigest()
+            raw = json.dumps(body).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+
+        with lock:
+            state["api_count"] += 1
+        if self.headers.get("Authorization") != f"Bearer {token}":
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"ok": false}')
+            return
+        raw = json.dumps({"ok": True, "path": parsed.path}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(raw)
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CoalesceBridgeHandler)
+port = srv.server_address[1]
+base = f"http://127.0.0.1:{port}"
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+def reset_server(*, bad_proof=False, gate_enabled=False, gate_first_only=False):
+    probe_entered.clear()
+    probe_release.clear()
+    with lock:
+        state["healthz_count"] = 0
+        state["api_count"] = 0
+        state["bad_proof"] = bad_proof
+        state["gate_enabled"] = gate_enabled
+        state["gate_first_only"] = gate_first_only
+        state["gated_once"] = False
+
+try:
+    # 1. Cold cache: 6 concurrent bridge_request calls -> 1 /healthz probe, 6 API calls
+    logic.clear_bridge_verification_cache()
+    reset_server(gate_enabled=True, gate_first_only=True)
+    barrier6 = threading.Barrier(6)
+    def run_req(i):
+        barrier6.wait(timeout=3.0)
+        return logic.bridge_request(base, f"/api/item/{i}", token, timeout=3.0)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [pool.submit(run_req, i) for i in range(6)]
+        assert probe_entered.wait(timeout=3.0)
+        time.sleep(0.05)
+        probe_release.set()
+        cold_results = [f.result(timeout=3.0) for f in futs]
+    with lock:
+        cold_healthz = state["healthz_count"]
+        cold_api = state["api_count"]
+
+    # 2. Expired TTL: 2 concurrent bridge_request calls -> 1 /healthz probe, 2 API calls
+    key = (base, logic._token_fingerprint(token))
+    with logic._VERIFY_LOCK:
+        logic._VERIFIED_BRIDGES[key] = time.monotonic() - 1.0
+    reset_server(gate_enabled=True, gate_first_only=True)
+    barrier2 = threading.Barrier(2)
+    def run_pipeline(path):
+        barrier2.wait(timeout=3.0)
+        return logic.bridge_request(base, path, token, timeout=3.0)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        futs = [
+            pool.submit(run_pipeline, "/api/pipeline/status"),
+            pool.submit(run_pipeline, "/api/architect/jobs"),
+        ]
+        assert probe_entered.wait(timeout=3.0)
+        time.sleep(0.05)
+        probe_release.set()
+        expired_results = [f.result(timeout=3.0) for f in futs]
+    with lock:
+        expired_healthz = state["healthz_count"]
+        expired_api = state["api_count"]
+
+    # 3. Concurrent use_cache=False bypasses in-flight coalescing and issues its own /healthz probe
+    logic.clear_bridge_verification_cache()
+    reset_server(gate_enabled=True, gate_first_only=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        leader_fut = pool.submit(logic.probe_bridge_identity, base, token, timeout=3.0, use_cache=True)
+        assert probe_entered.wait(timeout=3.0)
+        uncached_status = logic.probe_bridge_identity(base, token, timeout=3.0, use_cache=False)
+        probe_release.set()
+        cached_status = leader_fut.result(timeout=3.0)
+    with lock:
+        uncached_healthz = state["healthz_count"]
+
+    # 4a. clear_bridge_verification_cache while probe is in flight prevents repopulating _VERIFIED_BRIDGES
+    logic.clear_bridge_verification_cache()
+    reset_server(gate_enabled=True, gate_first_only=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        fut = pool.submit(logic.probe_bridge_identity, base, token, timeout=3.0, use_cache=True)
+        assert probe_entered.wait(timeout=3.0)
+        logic.clear_bridge_verification_cache()
+        probe_release.set()
+        clear_status = fut.result(timeout=3.0)
+    with logic._VERIFY_LOCK:
+        cached_after_clear = key in logic._VERIFIED_BRIDGES
+
+    # 4b. _evict_verified_bridge while probe is in flight prevents repopulating _VERIFIED_BRIDGES
+    logic.clear_bridge_verification_cache()
+    reset_server(gate_enabled=True, gate_first_only=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        fut = pool.submit(logic.probe_bridge_identity, base, token, timeout=3.0, use_cache=True)
+        assert probe_entered.wait(timeout=3.0)
+        logic._evict_verified_bridge(base, token)
+        probe_release.set()
+        evict_status = fut.result(timeout=3.0)
+    with logic._VERIFY_LOCK:
+        cached_after_evict = key in logic._VERIFIED_BRIDGES
+
+    # 5a. Leader failure ("unverified") coalesces waiters cleanly and is never cached
+    logic.clear_bridge_verification_cache()
+    reset_server(bad_proof=True, gate_enabled=True, gate_first_only=True)
+    barrier3 = threading.Barrier(3)
+    def run_fail_probe():
+        barrier3.wait(timeout=3.0)
+        return logic.probe_bridge_identity(base, token, timeout=3.0, use_cache=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        futs = [pool.submit(run_fail_probe) for _ in range(3)]
+        assert probe_entered.wait(timeout=3.0)
+        time.sleep(0.05)
+        probe_release.set()
+        fail_results = [f.result(timeout=3.0) for f in futs]
+    with lock:
+        fail_healthz = state["healthz_count"]
+    with logic._VERIFY_LOCK:
+        cached_after_fail = key in logic._VERIFIED_BRIDGES
+
+    # 5b. Leader unexpected exception wakes waiters cleanly without hanging
+    logic.clear_bridge_verification_cache()
+    boom_entered = threading.Event()
+    boom_release = threading.Event()
+    orig_exec = logic._execute_bridge_identity_probe
+    def failing_exec(norm_base, tok, timeout):
+        boom_entered.set()
+        boom_release.wait(timeout=3.0)
+        raise RuntimeError("simulated probe crash")
+    logic._execute_bridge_identity_probe = failing_exec
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            leader_fut = pool.submit(logic.probe_bridge_identity, base, token, timeout=3.0, use_cache=True)
+            assert boom_entered.wait(timeout=3.0)
+            waiter1 = pool.submit(logic.probe_bridge_identity, base, token, timeout=3.0, use_cache=True)
+            waiter2 = pool.submit(logic.probe_bridge_identity, base, token, timeout=3.0, use_cache=True)
+            time.sleep(0.05)
+            boom_release.set()
+            leader_raised = False
+            try:
+                leader_fut.result(timeout=3.0)
+            except RuntimeError:
+                leader_raised = True
+            waiter_exc_results = [waiter1.result(timeout=3.0), waiter2.result(timeout=3.0)]
+    finally:
+        logic._execute_bridge_identity_probe = orig_exec
+    with logic._VERIFY_LOCK:
+        inflight_after_exc = len(logic._INFLIGHT_PROBES)
+
+    # 6. Waiter timeout expires before leader finishes -> waiter returns "unverified" promptly
+    logic.clear_bridge_verification_cache()
+    reset_server(gate_enabled=True, gate_first_only=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        leader_fut = pool.submit(logic.probe_bridge_identity, base, token, timeout=3.0, use_cache=True)
+        assert probe_entered.wait(timeout=3.0)
+        t0 = time.monotonic()
+        waiter_timeout_status = logic.probe_bridge_identity(base, token, timeout=0.05, use_cache=True)
+        waiter_elapsed = time.monotonic() - t0
+        probe_release.set()
+        leader_after_waiter_timeout = leader_fut.result(timeout=3.0)
+
+    print(json.dumps({
+        "coldOk": all(r.get("ok") is True for r in cold_results),
+        "coldHealthz": cold_healthz,
+        "coldApi": cold_api,
+        "expiredOk": all(r.get("ok") is True for r in expired_results),
+        "expiredHealthz": expired_healthz,
+        "expiredApi": expired_api,
+        "uncachedStatus": uncached_status,
+        "cachedStatus": cached_status,
+        "uncachedHealthz": uncached_healthz,
+        "clearStatus": clear_status,
+        "cachedAfterClear": cached_after_clear,
+        "evictStatus": evict_status,
+        "cachedAfterEvict": cached_after_evict,
+        "failResults": fail_results,
+        "failHealthz": fail_healthz,
+        "cachedAfterFail": cached_after_fail,
+        "leaderRaised": leader_raised,
+        "waiterExcResults": waiter_exc_results,
+        "inflightAfterExc": inflight_after_exc,
+        "waiterTimeoutStatus": waiter_timeout_status,
+        "waiterElapsed": waiter_elapsed,
+        "leaderAfterWaiterTimeout": leader_after_waiter_timeout,
+    }))
+finally:
+    probe_release.set()
+    srv.shutdown()
+`
+  const out = runPython(script)
+  assert.equal(out.coldOk, true)
+  assert.equal(out.coldHealthz, 1, '6 concurrent cold bridge_request calls must emit 1 /healthz probe')
+  assert.equal(out.coldApi, 6)
+  assert.equal(out.expiredOk, true)
+  assert.equal(out.expiredHealthz, 1, '2 concurrent expired-TTL bridge_request calls must emit 1 /healthz probe')
+  assert.equal(out.expiredApi, 2)
+  assert.equal(out.uncachedStatus, 'verified')
+  assert.equal(out.cachedStatus, 'verified')
+  assert.equal(out.uncachedHealthz, 2, 'use_cache=False must bypass in-flight coalescing and emit its own /healthz probe')
+  assert.equal(out.clearStatus, 'verified')
+  assert.equal(out.cachedAfterClear, false, 'clear_bridge_verification_cache during in-flight probe must prevent caching')
+  assert.equal(out.evictStatus, 'verified')
+  assert.equal(out.cachedAfterEvict, false, '_evict_verified_bridge during in-flight probe must prevent caching')
+  assert.deepEqual(out.failResults, ['unverified', 'unverified', 'unverified'])
+  assert.equal(out.failHealthz, 1, 'concurrent failing probes must coalesce to 1 /healthz probe')
+  assert.equal(out.cachedAfterFail, false, 'failed probes must never be cached')
+  assert.equal(out.leaderRaised, true)
+  assert.deepEqual(out.waiterExcResults, ['unverified', 'unverified'])
+  assert.equal(out.inflightAfterExc, 0, 'in-flight probe entry must be cleaned up after exception')
+  assert.equal(out.waiterTimeoutStatus, 'unverified')
+  assert.ok(out.waiterElapsed < 0.5, `waiter timeout must return promptly, took ${out.waiterElapsed}s`)
+  assert.equal(out.leaderAfterWaiterTimeout, 'verified')
+})
+
+
