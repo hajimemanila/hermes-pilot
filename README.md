@@ -333,8 +333,10 @@ directory is that repository / plugin directory; with route **A** use `hermes-pi
 
 1. creates `~/.hermes/plugin-data/hermes-pilot/` (and `review/{sheets,shots,library}`),
 2. generates a **256-bit hex app token** in `token` with mode `0600` (an existing token is never replaced),
-3. if a legacy `~/Projects/akapen`, `~/.hermes/plugin-data/akapen` or `~/.hermes/mobile-pwa` exists, migrates
-   it (files are **copied**, `mtime` preserved, kanban `[akapen]` tags rewritten to `[review]`),
+3. if a legacy `~/Projects/akapen`, `~/.hermes/plugin-data/akapen` or `~/.hermes/mobile-pwa` exists, prompts
+   for confirmation on a TTY (or migrates when `--yes` is passed; non-TTY runs skip migration and suggest
+   `hermes-pilot migrate`). Migration **copies** files with `mtime` preserved and never opens `kanban.db`
+   read-write or rewrites `[akapen]` tags (the bridge reads `[akapen]` for backward compatibility),
 4. copies the bundled skills `quick-review`, `annotation` and `spec-architect` into `~/.hermes/skills/`
    and into the pilot profile's `profiles/<pilot>/skills/` (the PWA defaults to the `mobile` profile;
    idempotent, existing directories untouched, the profile itself is created in step 4b by
@@ -356,13 +358,15 @@ node bin/hermes-pilot.mjs start --port 4097 --host 127.0.0.1
 - **From the app**: Settings → *Pair a device* → *Show Pairing QR* (`GET /api/auth/pairing`). Show it to a
   second phone or tablet.
 
-Scanning the QR opens `https://<host>/?token=<token>` (or `#token=`). The app exchanges the token for an
-**HttpOnly session cookie** through `POST /api/auth/login` and immediately removes it from the address bar
-with `history.replaceState`, so the token stays out of history, bookmarks and screenshots.
+Scanning the QR opens `https://<host>/?token=<code>` (or `#token=`) carrying an **8-character single-use
+pairing code** with a 10-minute TTL (not the permanent 256-bit app token). The app exchanges that code for
+an **HttpOnly session cookie** through `POST /api/auth/login` and immediately removes it from the address
+bar with `history.replaceState`, so the code stays out of history, bookmarks and screenshots.
 
-> The QR contains the app token. Anyone who scans it can control this Hermes — treat a screenshot of it like
-> a password. Rotate the token with `rm ~/.hermes/plugin-data/hermes-pilot/token` and restart the bridge;
-> every device is signed out.
+> The QR contains a 10-minute one-time pairing code, not the permanent app token. Anyone who scans an
+> unused QR before it expires can pair a device and control this Hermes — treat a screenshot of it like a
+> password anyway. Rotate the permanent app token with `rm ~/.hermes/plugin-data/hermes-pilot/token` and
+> restart the bridge; every device is signed out.
 
 ## Keeping it running
 
@@ -409,10 +413,10 @@ The bridge is the only thing listening, and it is the only thing that can reach 
 | Hermes session token | Never leaves the bridge. The PWA only ever holds the app token / cookie. |
 | Writes | Every mutating call needs the **`X-Client: mobile`** header (401 without it) **and** the session cookie, so a cross-site form post cannot drive the app. |
 | Kill switch | Long-press 1.5 s + typed confirmation, and the API re-checks the `confirm` field. The UI never shells out to raw `launchctl`. |
-| Rate limits | Reads 120/min per endpoint bucket, writes 60/min. |
+| Rate limits | Reads 240/min per endpoint bucket, writes 60/min, logins 12/min. |
 | Audit | Every write appends to `~/.hermes/plugin-data/hermes-pilot/audit.jsonl` (viewable in Settings). |
 | Read-only data | Kanban SQLite, usage and receipts are opened read-only; the bridge aggregates them and never migrates a board on its own. |
-| Public paths | Only the app shell (`/`, `/assets/*`, `/manifest.webmanifest`, `/sw.js`, `/icon-*`, `/auth`, `/healthz`) is unauthenticated — Android's WebAPK generator fetches those without credentials. Everything under `/api/*` and `/ws/*` is behind auth. |
+| Public paths | Only the app shell (`/`, `/assets/*`, `/manifest.webmanifest`, `/sw.js`, `/icon-*`, `/auth`, `/healthz`) and `POST /api/auth/login` are unauthenticated — Android's WebAPK generator fetches the shell assets without credentials, and login exchanges a token or pairing code for a session cookie. Every other `/api/*` route and all `/ws/*` routes are behind auth. |
 | Demo | `apps/web/dist-demo` (and the Google Sites embed) is **mock data only** — no token, no bridge, no network calls; nothing from it can reach your Hermes. |
 
 ## Data and environment

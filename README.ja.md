@@ -312,8 +312,10 @@ node bin/hermes-pilot.mjs init
 
 1. `~/.hermes/plugin-data/hermes-pilot/`（と `review/{sheets,shots,library}`）を作成
 2. **256-bit hex のアプリトークン**を `token` に `0600` で生成（既にあれば作り直さない）
-3. 旧 `~/Projects/akapen` / `~/.hermes/plugin-data/akapen` / `~/.hermes/mobile-pwa` があれば移行
-   （**コピー**のみ・`mtime` 保持・カンバンの `[akapen]` タグを `[review]` に書換）
+3. 旧 `~/Projects/akapen` / `~/.hermes/plugin-data/akapen` / `~/.hermes/mobile-pwa` がある場合、TTY 上では
+   確認プロンプトを出し（`--yes` 指定時は自動実行、非 TTY で `--yes` 無しの場合は移行をスキップして
+   `hermes-pilot migrate` を案内）、同意後に移行（**コピー**のみ・`mtime` 保持。`kanban.db` を
+   読み書きで開いたり `[akapen]` タグを書き換えたりはせず、ブリッジ側が後方互換でそのまま読む）
 4. 同梱スキル `quick-review` / `annotation` / `spec-architect` を `~/.hermes/skills/` と Pilot プロファイルの `profiles/<pilot>/skills/` へ配置
 5. 到達可能なアドレス（Tailscale の MagicDNS 名、無ければ LAN IP）を検出して、
    **ペアリング URL とターミナル QR** を表示
@@ -332,12 +334,14 @@ node bin/hermes-pilot.mjs start --port 4097 --host 127.0.0.1
 - **アプリから**: 設定 →「端末を追加」→「ペアリング QR を表示」（`GET /api/auth/pairing`）。
   2 台目のスマホ／タブレットで読み取ります
 
-QR を読むと `https://<host>/?token=<token>`（または `#token=`）が開きます。アプリはそのトークンを
-`POST /api/auth/login` で **HttpOnly のセッション Cookie** に交換し、直後に `history.replaceState` で
-アドレスバーからトークンを消します（履歴・ブックマーク・スクショに残さない）。
+QR を読むと、**8 文字のワンタイム・ペアリングコード**（有効期限 10 分・1 回限り。永続的な 256-bit
+アプリトークンではありません）を含む `https://<host>/?token=<code>`（または `#token=`）が開きます。アプリは
+そのコードを `POST /api/auth/login` で **HttpOnly のセッション Cookie** に交換し、直後に
+`history.replaceState` でアドレスバーから消します（履歴・ブックマーク・スクショに残さない）。
 
-> QR にはアプリトークンが入っています。読み取った人はこの Hermes を操作できます。スクショの共有は
-> パスワードと同じ扱いにしてください。ローテーションは
+> QR に載るのは 10 分有効・1 回限りのワンタイム・ペアリングコードであり、永続的なアプリトークンでは
+> ありません。ただし未使用のまま期限内に読み取られると端末がペアリングされてこの Hermes を操作できるため、
+> スクショの共有はパスワードと同じ扱いにしてください。永続アプリトークンのローテーションは
 > `rm ~/.hermes/plugin-data/hermes-pilot/token` してブリッジを再起動（全端末がログアウトされます）。
 
 ## 常駐化
@@ -384,10 +388,10 @@ launchctl bootout gui/$(id -u)/ai.hermes.hermes-mobile
 | Hermes のセッショントークン | ブリッジの外に出ません。PWA が持つのはアプリトークン／Cookie だけです |
 | 書き込み | 変更系は **`X-Client: mobile`** ヘッダ（無いと 401）とセッション Cookie の両方が必要で、クロスサイトのフォーム送信では動きません |
 | キルスイッチ | 1.5 秒長押し＋確認語。API 側でも `confirm` を検査します。UI から生の `launchctl` は叩きません |
-| レート制限 | 読み取り 120 回/分（エンドポイント別バケット）、書き込み 60 回/分 |
+| レート制限 | 読み取り 240 回/分（エンドポイント別バケット）、書き込み 60 回/分、ログイン 12 回/分 |
 | 監査 | すべての書き込みを `~/.hermes/plugin-data/hermes-pilot/audit.jsonl` へ追記（設定タブから閲覧可） |
 | 読み取り専用 | カンバン SQLite・使用量・レシートは読み取り専用で開き、ブリッジが勝手に板を移行することはありません |
-| 公開パス | 認証不要なのはアプリの殻（`/`, `/assets/*`, `/manifest.webmanifest`, `/sw.js`, `/icon-*`, `/auth`, `/healthz`）だけ。Android の WebAPK 生成が資格情報なしで取りに来るためです。`/api/*` と `/ws/*` はすべて認証の内側です |
+| 公開パス | 認証不要なのはアプリの殻（`/`, `/assets/*`, `/manifest.webmanifest`, `/sw.js`, `/icon-*`, `/auth`, `/healthz`）と `POST /api/auth/login` だけ。Android の WebAPK 生成が資格情報なしで殻を取りに来るためで、ログイン API はトークンやペアリングコードをセッション Cookie に交換します。それ以外の `/api/*` とすべての `/ws/*` は認証の内側です |
 | デモ | `apps/web/dist-demo`（と Google Sites 埋め込み）は**モックデータのみ**。トークンもブリッジもネットワークも使いません |
 
 ## データと環境変数

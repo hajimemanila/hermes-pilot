@@ -243,11 +243,11 @@ tailscale serve status
 - 書き込み系は `X-Client: mobile` ヘッダ必須（無いと 401）
 - キルスイッチは**長押し1.5秒 + 確認語**（API 側でも `confirm` を検査）
 - 実行結果は `~/.hermes/plugin-data/hermes-pilot/audit.jsonl` に追記（設定タブから閲覧）
-- レート制限: 読み取り 120 回/分（エンドポイント別バケット）/ 書き込み 60 回/分
+- レート制限: 読み取り 240 回/分（エンドポイント別バケット）/ 書き込み 60 回/分 / ログイン 12 回/分
 
 ## API（このブリッジの口）
 
-すべて `/api/*` は認証必須。書き込みは追加で `X-Client: mobile` ヘッダが必要。
+`POST /api/auth/login` を除くすべての `/api/*` は認証必須。書き込みは追加で `X-Client: mobile` ヘッダが必要。
 
 ### 基本
 
