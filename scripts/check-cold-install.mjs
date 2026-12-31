@@ -241,7 +241,9 @@ try {
 } catch (err) {
   fail(String(err.message))
 }
-const authed = await fetch(`${baseUrl}/api/capabilities?t=${encodeURIComponent(token)}`)
+const authed = await fetch(`${baseUrl}/api/capabilities`, {
+  headers: { Authorization: `Bearer ${token}` },
+})
 if (authed.status !== 200) fail(`/api/capabilities with the token returned ${authed.status}, expected 200`)
 const anonymous = await fetch(`${baseUrl}/api/capabilities`)
 if (anonymous.status !== 401) fail(`/api/capabilities without the token returned ${anonymous.status}, expected 401`)

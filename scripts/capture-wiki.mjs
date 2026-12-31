@@ -133,9 +133,9 @@ export function tokenCandidates() {
 
 async function probeToken(base, token) {
   try {
-    const res = await fetch(`${base}/api/boards?t=${encodeURIComponent(token)}`, {
+    const res = await fetch(`${base}/api/boards`, {
       method: 'GET',
-      headers: { 'x-client': 'mobile' },
+      headers: { Authorization: `Bearer ${token}`, 'x-client': 'mobile' },
     })
     return res.status === 200
   } catch {
@@ -165,7 +165,9 @@ export async function pickSession(base, token, wanted) {
   if (!want) return ''
   if (want !== 'auto') return want
   try {
-    const res = await fetch(`${base}/api/sessions?t=${encodeURIComponent(token)}`, { headers: { 'x-client': 'mobile' } })
+    const res = await fetch(`${base}/api/sessions`, {
+      headers: { Authorization: `Bearer ${token}`, 'x-client': 'mobile' },
+    })
     if (!res.ok) return ''
     const data = await res.json()
     const list = Array.isArray(data?.sessions) ? data.sessions : []

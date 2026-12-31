@@ -179,13 +179,12 @@ export function createAuth(cfg, { pairCodes = null } = {}) {
 
     /** @param {import('node:http').IncomingMessage} req リクエスト @returns {boolean} */
     authorized(req) {
-      let url
       try {
-        url = new URL(req.url ?? '/', 'http://127.0.0.1')
+        new URL(req.url ?? '/', 'http://127.0.0.1')
       } catch {
         return false
       }
-      const byToken = tokenMatches(bearerToken(req.headers?.authorization)) || tokenMatches(url.searchParams.get('t'))
+      const byToken = tokenMatches(bearerToken(req.headers?.authorization))
       if (!byToken) {
         const cookie = parseCookies(req.headers?.cookie)[cfg.cookieName]
         if (!cookie) return false

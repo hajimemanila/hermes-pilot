@@ -730,7 +730,7 @@ const server = http.createServer(async (req, res) => {
       } catch {
         body = {}
       }
-      const given = typeof body?.token === 'string' ? body.token : (url.searchParams.get('token') ?? '')
+      const given = typeof body?.token === 'string' ? body.token : ''
       const value = auth.exchange(given)
       if (!value) {
         auth.audit({ kind: 'auth.login', ok: false })

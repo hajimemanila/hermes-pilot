@@ -45,11 +45,28 @@ test('認証: トークン交換した Cookie だけが通る', () => {
   assert.equal(auth.exchange('wrong'), null)
   assert.equal(auth.exchange('あ'.repeat(auth.token.length)), null)
 
-  // ?t= クエリ認証でも書き込み時は X-Client 必須
-  assert.equal(auth.authorized({ url: `/api/overview?t=${auth.token}`, headers: {}, method: 'GET' }), true)
-  assert.equal(auth.authorized({ url: `/api/tasks/1/reply?t=${auth.token}`, headers: {}, method: 'POST' }), false)
+  // ?t= クエリ認証は GET でも POST でも拒否する
+  assert.equal(auth.authorized({ url: `/api/overview?t=${auth.token}`, headers: {}, method: 'GET' }), false)
   assert.equal(
     auth.authorized({ url: `/api/tasks/1/reply?t=${auth.token}`, headers: { 'x-client': 'mobile' }, method: 'POST' }),
+    false,
+  )
+
+  // Authorization: Bearer 認証でも書き込み時は X-Client 必須
+  assert.equal(
+    auth.authorized({ url: '/api/overview', headers: { authorization: `Bearer ${auth.token}` }, method: 'GET' }),
+    true,
+  )
+  assert.equal(
+    auth.authorized({ url: '/api/tasks/1/reply', headers: { authorization: `Bearer ${auth.token}` }, method: 'POST' }),
+    false,
+  )
+  assert.equal(
+    auth.authorized({
+      url: '/api/tasks/1/reply',
+      headers: { authorization: `Bearer ${auth.token}`, 'x-client': 'mobile' },
+      method: 'POST',
+    }),
     true,
   )
 })
