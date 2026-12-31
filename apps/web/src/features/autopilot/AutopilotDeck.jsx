@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import { useI18n } from '../../i18n/index.js'
 import {
@@ -19,6 +19,9 @@ import { DeckCardStage } from './DeckCardStage.jsx'
 import { DeckRemixBar } from './DeckRemixBar.jsx'
 
 const FLY_MS = 220
+const STACK_BACK_REST_TRANSFORM = 'scale(0.94) translate3d(0, 14px, 0)'
+const EMPTY_SWIPE = Object.freeze({ direction: null, stamp: null, progress: 0, committed: false })
+const EMPTY_SWIPE_META = Object.freeze({ direction: null, stamp: null })
 
 /**
  * Autopilot Option-Cycle スワイプデッキ（1 選択肢 = 1 カード / 3 枚スタック物理 / きらめき）。
@@ -34,7 +37,8 @@ export function AutopilotDeck({
   const { t } = useI18n()
   const [index, setIndex] = useState(0)
   const [optIndex, setOptIndex] = useState(0)
-  const [drag, setDrag] = useState({ active: false, dx: 0, dy: 0, gx: 50, gy: 35 })
+  const [isDragging, setIsDragging] = useState(false)
+  const [swipeMeta, setSwipeMeta] = useState(EMPTY_SWIPE_META)
   const [flying, setFlying] = useState(null)
   const [undo, setUndo] = useState(null)
   const [remixPending, setRemixPending] = useState(null)
@@ -44,7 +48,21 @@ export function AutopilotDeck({
   const [liveSandbox, setLiveSandbox] = useState(false)
   const [annotationsByVariant, setAnnotationsByVariant] = useState({})
   const [gachaCountByCard, setGachaCountByCard] = useState({})
-  const gestureRef = useRef({ active: false, locked: null, detentDir: null, startX: 0, startY: 0, pointerId: null })
+  const gestureRef = useRef({
+    active: false,
+    locked: null,
+    detentDir: null,
+    swipeDir: null,
+    swipeStamp: null,
+    startX: 0,
+    startY: 0,
+    pointerId: null,
+  })
+  const dragRef = useRef({ active: false, dx: 0, dy: 0, gx: 50, gy: 35, swipe: EMPTY_SWIPE })
+  const rafIdRef = useRef(null)
+  const frontCardRef = useRef(null)
+  const stackBackRef = useRef(null)
+  const stampRef = useRef(null)
   const flyTimerRef = useRef(null)
   const prevKeysRef = useRef(cards.map((c) => c.key))
   const committedKeysRef = useRef(new Set())
@@ -56,13 +74,78 @@ export function AutopilotDeck({
   }
 
   const question = cards[effectiveIndex] || null
-  const cardView = currentOptionCard(question, optIndex)
+  const cardView = useMemo(() => currentOptionCard(question, optIndex), [question, optIndex])
   const nextQuestion = !cardView?.isLastOption ? question : cards[effectiveIndex + 1] || null
-  const nextOptionView = nextQuestion
-    ? currentOptionCard(nextQuestion, !cardView?.isLastOption ? optIndex + 1 : 0)
-    : null
+  const nextOptionIdx = !cardView?.isLastOption ? optIndex + 1 : 0
+  const nextOptionView = useMemo(
+    () => (nextQuestion ? currentOptionCard(nextQuestion, nextOptionIdx) : null),
+    [nextQuestion, nextOptionIdx],
+  )
   const thirdQuestion = cards[effectiveIndex + (!cardView?.isLastOption ? 1 : 2)] || null
-  const swipe = classifySwipe(drag.dx, drag.dy, undefined, { horizontalOnly: true })
+
+  const applyDragStyles = useCallback(() => {
+    const d = dragRef.current
+    const front = frontCardRef.current
+    if (front) {
+      front.style.setProperty('--ap-glint-x', `${d.gx}%`)
+      front.style.setProperty('--ap-glint-y', `${d.gy}%`)
+      if (d.active) {
+        const rotDeg = Math.max(-14, Math.min(14, d.dx / 16))
+        front.style.transform = `translate3d(${d.dx}px, ${d.dy}px, 0) rotate(${rotDeg}deg)`
+      } else {
+        front.style.transform = ''
+      }
+    }
+    const stackBack = stackBackRef.current
+    if (stackBack) {
+      const stackLift = d.active ? Math.min(1, Math.hypot(d.dx, d.dy) / 90) : 0
+      stackBack.style.transform = `scale(${0.94 + stackLift * 0.04}) translate3d(0, ${14 - stackLift * 10}px, 0)`
+    }
+    const stamp = stampRef.current
+    if (stamp && d.swipe?.stamp) {
+      stamp.style.opacity = String(Math.min(1, 0.3 + d.swipe.progress * 0.7))
+    }
+  }, [])
+
+  const cancelDragFrame = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafIdRef.current)
+      }
+      rafIdRef.current = null
+    }
+  }, [])
+
+  const clearDragStyles = useCallback(() => {
+    cancelDragFrame()
+    dragRef.current = { active: false, dx: 0, dy: 0, gx: 50, gy: 35, swipe: EMPTY_SWIPE }
+    const front = frontCardRef.current
+    if (front) {
+      front.style.transform = ''
+      front.style.removeProperty('--ap-glint-x')
+      front.style.removeProperty('--ap-glint-y')
+    }
+    const stackBack = stackBackRef.current
+    if (stackBack) {
+      stackBack.style.transform = STACK_BACK_REST_TRANSFORM
+    }
+    const stamp = stampRef.current
+    if (stamp) {
+      stamp.style.opacity = ''
+    }
+  }, [cancelDragFrame])
+
+  const scheduleDragFrame = useCallback(() => {
+    if (rafIdRef.current !== null) return
+    if (typeof requestAnimationFrame === 'function') {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null
+        applyDragStyles()
+      })
+    } else {
+      applyDragStyles()
+    }
+  }, [applyDragStyles])
 
   useEffect(() => {
     const nextKeys = cards.map((c) => c.key)
@@ -97,7 +180,8 @@ export function AutopilotDeck({
 
   useEffect(() => () => {
     if (flyTimerRef.current) clearTimeout(flyTimerRef.current)
-  }, [])
+    clearDragStyles()
+  }, [clearDragStyles])
 
   useEffect(() => {
     if (!undo) return undefined
@@ -106,7 +190,7 @@ export function AutopilotDeck({
     return () => clearTimeout(id)
   }, [undo])
 
-  const sendRemix = async (targetCard, reason, hint = '', stylePreset = null) => {
+  const sendRemix = useCallback(async (targetCard, reason, hint = '', stylePreset = null) => {
     setRemixPending(null)
     setRemixNoteMode(false)
     setRemixNoteText('')
@@ -121,7 +205,7 @@ export function AutopilotDeck({
         body: payload,
       })
     }
-  }
+  }, [onRemixCard])
 
   useEffect(() => {
     if (!remixPending || remixNoteMode || !remixPending.autoFire) return undefined
@@ -130,12 +214,12 @@ export function AutopilotDeck({
       sendRemix(remixPending.card, 'alternative', '')
     }, ms)
     return () => clearTimeout(id)
-  }, [remixPending, remixNoteMode])
+  }, [remixPending, remixNoteMode, sendRemix])
 
   const shotUrlFor = (shot, taskId) =>
     shot && taskId ? `/api/review/${encodeURIComponent(taskId)}/thumb/${shot}` : null
 
-  const applyOutcome = (direction, rect) => {
+  const applyOutcome = useCallback((direction, rect) => {
     if (!question || !cardView) return
     const res = resolveOptionSwipe(question, optIndex, direction)
     if (!res) return
@@ -205,9 +289,9 @@ export function AutopilotDeck({
         ...(savedAnnotation ? { annotation: savedAnnotation } : {}),
       })
     }, FLY_MS)
-  }
+  }, [annotationsByVariant, cardView, onCommitAction, onSaveMemo, optIndex, question])
 
-  const handlePointerDown = (e) => {
+  const handlePointerDown = useCallback((e) => {
     if (!cardView || flying || e.button > 0) return
     if (e.target?.closest?.('button, a, input, textarea, iframe, .ap-sandbox-active, .ap-stage-ctl, .ap-card-copy')) return
     if (isInEdgeDeadZone(e.clientX, typeof window !== 'undefined' ? window.innerWidth : 0)) return
@@ -215,13 +299,15 @@ export function AutopilotDeck({
       active: true,
       locked: null,
       detentDir: null,
+      swipeDir: null,
+      swipeStamp: null,
       startX: e.clientX,
       startY: e.clientY,
       pointerId: e.pointerId,
     }
-  }
+  }, [cardView, flying])
 
-  const handlePointerMove = (e) => {
+  const handlePointerMove = useCallback((e) => {
     const g = gestureRef.current
     if (!g.active || g.pointerId !== e.pointerId) return
     const dx = e.clientX - g.startX
@@ -235,6 +321,7 @@ export function AutopilotDeck({
       }
       g.locked = 'h'
       e.currentTarget?.setPointerCapture?.(e.pointerId)
+      setIsDragging(true)
     }
     const liveSwipe = classifySwipe(dx, 0, undefined, { horizontalOnly: true })
     if (liveSwipe.committed && liveSwipe.direction) {
@@ -254,26 +341,40 @@ export function AutopilotDeck({
       g.detentDir = null
     }
     const gx = Math.max(10, Math.min(90, Math.round(50 + dx / 5)))
-    setDrag({ active: true, dx, dy: 0, gx, gy: 35 })
-  }
+    dragRef.current = { active: true, dx, dy: 0, gx, gy: 35, swipe: liveSwipe }
+    if (g.swipeDir !== liveSwipe.direction || g.swipeStamp !== liveSwipe.stamp) {
+      g.swipeDir = liveSwipe.direction
+      g.swipeStamp = liveSwipe.stamp
+      setSwipeMeta(
+        liveSwipe.direction || liveSwipe.stamp
+          ? { direction: liveSwipe.direction, stamp: liveSwipe.stamp }
+          : EMPTY_SWIPE_META,
+      )
+    }
+    scheduleDragFrame()
+  }, [scheduleDragFrame])
 
-  const handlePointerEnd = (e) => {
+  const handlePointerEnd = useCallback((e) => {
     const g = gestureRef.current
     if (g.pointerId !== e.pointerId) return
     const wasHorizontal = g.active && g.locked === 'h'
     g.active = false
     g.locked = null
     g.detentDir = null
+    g.swipeDir = null
+    g.swipeStamp = null
     if (!wasHorizontal) return
     const finalSwipe = classifySwipe(e.clientX - g.startX, e.clientY - g.startY, undefined, { horizontalOnly: true })
     const rect = e.currentTarget?.getBoundingClientRect?.()
-    setDrag({ active: false, dx: 0, dy: 0, gx: 50, gy: 35 })
+    clearDragStyles()
+    setIsDragging(false)
+    setSwipeMeta(EMPTY_SWIPE_META)
     if (e.type !== 'pointercancel' && finalSwipe.committed && finalSwipe.direction) {
       applyOutcome(finalSwipe.direction, rect)
     }
-  }
+  }, [applyOutcome, clearDragStyles])
 
-  const handleUndo = () => {
+  const handleUndo = useCallback(() => {
     if (!isUndoActive(undo)) {
       setUndo(null)
       return
@@ -285,7 +386,57 @@ export function AutopilotDeck({
     setIndex((i) => Math.max(0, i - 1))
     setOptIndex(prev.prevOptionIndex || 0)
     onUndoAction?.(prev)
-  }
+  }, [onUndoAction, undo])
+
+  const handlePickVariant = useCallback((idx) => {
+    haptic('tap')
+    setOptIndex(idx)
+  }, [])
+
+  const handleToggleSandbox = useCallback(() => {
+    setLiveSandbox((v) => !v)
+  }, [])
+
+  const handleToggleGacha = useCallback(() => {
+    if (!question) return
+    haptic('tap')
+    setRemixNoteMode(false)
+    setRemixPending((cur) =>
+      cur && cur.cardKey === question.key ? null : createRemixPending(question, Date.now(), 60_000, false),
+    )
+  }, [question])
+
+  const handleBackToFirst = useCallback(() => {
+    haptic('tap')
+    setRemixPending(null)
+    setOptIndex(0)
+  }, [])
+
+  const handleRemixChip = useCallback((chipId) => {
+    if (chipId === 'note') setRemixNoteMode(true)
+    else if (remixPending?.card) sendRemix(remixPending.card, chipId, '')
+  }, [remixPending, sendRemix])
+
+  const handleSubmitRemixNote = useCallback((text) => {
+    if (remixPending?.card) sendRemix(remixPending.card, 'note', text)
+  }, [remixPending, sendRemix])
+
+  const handleRollStyle = useCallback((presetId) => {
+    if (!remixPending?.card) return
+    const key = remixPending.card.key
+    setGachaCountByCard((prev) => ({ ...prev, [key]: (prev[key] || 0) + 1 }))
+    sendRemix(remixPending.card, 'style_gacha', presetId, presetId)
+  }, [remixPending, sendRemix])
+
+  // 葉（DeckActionBar）へ渡す訳文。i18n キーは親に残す（SPEC §3.2）。
+  const actionLabels = useMemo(() => ({
+    aria: t('autopilot.actionsAria'),
+    remix: t('autopilot.btn.remix'),
+    nextOpt: t('autopilot.btn.nextOpt'),
+    hold: t('autopilot.btn.hold'),
+    annotate: t('autopilot.btn.annotate'),
+    go: t('autopilot.btn.go'),
+  }), [t])
 
   if (!cardView) {
     return (
@@ -305,28 +456,13 @@ export function AutopilotDeck({
     )
   }
 
-  const rotDeg = drag.active ? Math.max(-14, Math.min(14, drag.dx / 16)) : 0
-  const stackLift = drag.active ? Math.min(1, Math.hypot(drag.dx, drag.dy) / 90) : 0
-  const frontStyle = {
-    '--ap-glint-x': `${drag.gx}%`,
-    '--ap-glint-y': `${drag.gy}%`,
-    ...(drag.active
-      ? { transform: `translate3d(${drag.dx}px, ${drag.dy}px, 0) rotate(${rotDeg}deg)` }
-      : {}),
-  }
-  const glowCls = swipe.direction ? ` glow-${swipe.direction}` : ''
+  const glowCls = swipeMeta.direction ? ` glow-${swipeMeta.direction}` : ''
   const flyCls = flying ? ` fly-${flying}` : ''
+  const initialStampOpacity = swipeMeta.stamp
+    ? Math.min(1, 0.3 + (dragRef.current.swipe?.progress || 0) * 0.7)
+    : 0
   const shotUrl = shotUrlFor(cardView.shot, question.taskId)
   const undoActive = isUndoActive(undo)
-  // 葉（DeckActionBar）へ渡す訳文。i18n キーは親に残す（SPEC §3.2）。
-  const actionLabels = {
-    aria: t('autopilot.actionsAria'),
-    remix: t('autopilot.btn.remix'),
-    nextOpt: t('autopilot.btn.nextOpt'),
-    hold: t('autopilot.btn.hold'),
-    annotate: t('autopilot.btn.annotate'),
-    go: t('autopilot.btn.go'),
-  }
 
   return (
     <section className="ap-deck-shell" aria-label={t('autopilot.deckAria')}>
@@ -338,10 +474,13 @@ export function AutopilotDeck({
         index={effectiveIndex}
         cards={cards}
         optIndex={optIndex}
-        drag={drag}
-        swipe={swipe}
-        stackLift={stackLift}
-        frontStyle={frontStyle}
+        isDragging={isDragging}
+        swipeDirection={swipeMeta.direction}
+        swipeStamp={swipeMeta.stamp}
+        initialStampOpacity={initialStampOpacity}
+        frontCardRef={frontCardRef}
+        stackBackRef={stackBackRef}
+        stampRef={stampRef}
         glowCls={glowCls}
         flyCls={flyCls}
         shotUrl={shotUrl}
@@ -352,18 +491,9 @@ export function AutopilotDeck({
         onPointerMove={handlePointerMove}
         onPointerEnd={handlePointerEnd}
         onSelectOption={setOptIndex}
-        onPickVariant={(idx) => {
-          haptic('tap')
-          setOptIndex(idx)
-        }}
-        onToggleSandbox={() => setLiveSandbox((v) => !v)}
-        onToggleGacha={() => {
-          haptic('tap')
-          setRemixNoteMode(false)
-          setRemixPending((cur) =>
-            cur && cur.cardKey === question.key ? null : createRemixPending(question, Date.now(), 60_000, false),
-          )
-        }}
+        onPickVariant={handlePickVariant}
+        onToggleSandbox={handleToggleSandbox}
+        onToggleGacha={handleToggleGacha}
         t={t}
       />
 
@@ -372,21 +502,10 @@ export function AutopilotDeck({
         noteMode={remixNoteMode}
         noteText={remixNoteText}
         onNoteText={setRemixNoteText}
-        onBackToFirst={() => {
-          haptic('tap')
-          setRemixPending(null)
-          setOptIndex(0)
-        }}
-        onChip={(chipId) => {
-          if (chipId === 'note') setRemixNoteMode(true)
-          else sendRemix(remixPending.card, chipId, '')
-        }}
-        onSubmitNote={(text) => sendRemix(remixPending.card, 'note', text)}
-        onRollStyle={(presetId) => {
-          const key = remixPending.card.key
-          setGachaCountByCard((prev) => ({ ...prev, [key]: (prev[key] || 0) + 1 }))
-          sendRemix(remixPending.card, 'style_gacha', presetId, presetId)
-        }}
+        onBackToFirst={handleBackToFirst}
+        onChip={handleRemixChip}
+        onSubmitNote={handleSubmitRemixNote}
+        onRollStyle={handleRollStyle}
         gachaCount={gachaCountByCard[remixPending?.card?.key] || 0}
         t={t}
       />
