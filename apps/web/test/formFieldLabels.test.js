@@ -84,3 +84,42 @@ test('apps/dashboard/index.js defines Field with htmlFor and wraps all 3 control
   assert.match(dash, /Field,\s*\{\s*label:\s*t\.snippetLabel\s*\}/)
   assert.match(dash, /Field,\s*\{\s*label:\s*kind === "term" \? t\.snippetCommandLabel : t\.snippetText\s*\}/)
 })
+
+test('apps/dashboard/index.js extends Field with aria-invalid, aria-describedby, and visuallyHiddenLabel', () => {
+  const dash = read('apps/dashboard/index.js')
+  const css = read('apps/dashboard/style.css')
+
+  assert.match(css, /\.hp-sr-only\s*\{[\s\S]*?position:\s*absolute/)
+  assert.match(dash, /var hintId = props\.hint \? id \+ "-hint" : null/)
+  assert.match(dash, /var errId = props\.error \? id \+ "-error" : null/)
+  assert.match(dash, /"aria-invalid":\s*props\.error \? "true" : undefined/)
+  assert.match(dash, /"aria-describedby":\s*describedBy/)
+  assert.match(dash, /props\.visuallyHiddenLabel \? "hp-sr-only" : "hp-field-label"/)
+})
+
+test('SettingsSection migrates field() and langField() onto Field without wrapping inputs inside <label>', () => {
+  const dash = read('apps/dashboard/index.js')
+  const settingsStart = dash.indexOf('function SettingsSection(props)')
+  const settingsEnd = dash.indexOf('function ServiceSection(props)')
+  assert.ok(settingsStart !== -1 && settingsEnd > settingsStart)
+  const settings = dash.slice(settingsStart, settingsEnd)
+
+  assert.match(settings, /Field,\s*\{\s*label:\s*label,\s*hint:\s*hint,\s*error:\s*message,\s*wide:\s*wide\s*\}/)
+  assert.match(settings, /Field,\s*\{\s*label:\s*t\.langLabel,\s*hint:\s*t\.langHint,\s*error:\s*message\s*\}/)
+  assert.doesNotMatch(settings, /h\(\s*"label",\s*\{\s*className:\s*"hp-field/)
+})
+
+test('LogsSection labels the log line-count <select> via Field with visuallyHiddenLabel', () => {
+  const dash = read('apps/dashboard/index.js')
+  const logsStart = dash.indexOf('function LogsSection(props)')
+  const logsEnd = dash.indexOf('function App()')
+  assert.ok(logsStart !== -1 && logsEnd > logsStart)
+  const logs = dash.slice(logsStart, logsEnd)
+
+  assert.match(
+    logs,
+    /Field,\s*\{\s*label:\s*t\.logLinesLabel,\s*visuallyHiddenLabel:\s*true,\s*className:\s*"hp-field-inline"\s*\}[\s\S]*?"select"/,
+  )
+  assert.match(dash, /logLinesLabel:\s*"Log lines"/)
+  assert.match(dash, /logLinesLabel:\s*"表示行数"/)
+})

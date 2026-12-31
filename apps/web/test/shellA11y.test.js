@@ -77,6 +77,61 @@ test('apps/dashboard/index.js moves focus in jumpTo, sets lang on .hp-root, and 
   }
 })
 
+test('apps/dashboard/index.js uses SegmentedGroup with role=group and aria-pressed in Snippets, Logs, and Pipeline', () => {
+  const dash = read('apps/dashboard/index.js')
+  assert.match(dash, /function SegmentedGroup\(props\)/)
+  assert.match(dash, /role:\s*"group"/)
+  assert.match(dash, /"aria-pressed":\s*active/)
+
+  const pipeline = dash.slice(dash.indexOf('function PipelineSection(props)'), dash.indexOf('function StatusBar(props)'))
+  assert.match(pipeline, /h\(SegmentedGroup,\s*\{[\s\S]*?label:\s*t\.pipelineProfile/)
+  assert.doesNotMatch(pipeline, /disabled:\s*busy \|\| !data \|\| data\.source === "offline" \|\| on/)
+
+  const snippets = dash.slice(dash.indexOf('function SnippetsSection(props)'), dash.indexOf('var LOG_FILES'))
+  assert.match(snippets, /h\(SegmentedGroup,\s*\{[\s\S]*?label:\s*t\.snippetsKindLabel/)
+  assert.match(snippets, /h\(SegmentedGroup,\s*\{[\s\S]*?label:\s*t\.snippetsLangLabel/)
+
+  const logs = dash.slice(dash.indexOf('function LogsSection(props)'), dash.indexOf('function App()'))
+  assert.match(logs, /h\(SegmentedGroup,\s*\{[\s\S]*?label:\s*t\.logSourceLabel/)
+  assert.match(logs, /h\(SegmentedGroup,\s*\{[\s\S]*?label:\s*t\.auditViewLabel/)
+})
+
+test('apps/dashboard/index.js mounts polite LiveAnnouncer in Pairing, Service, and Snippets sections', () => {
+  const dash = read('apps/dashboard/index.js')
+  assert.match(dash, /function StatusRegion\(props\)/)
+  assert.match(dash, /function LiveAnnouncer\(props\)/)
+  assert.match(dash, /role:\s*"status",\s*"aria-live":\s*"polite",\s*"aria-atomic":\s*"true"/)
+
+  const pairing = dash.slice(dash.indexOf('function PairingSection(props)'), dash.indexOf('function SettingsSection(props)'))
+  assert.match(pairing, /h\(LiveAnnouncer,\s*\{\s*message:\s*liveMsg\s*\}\)/)
+  assert.match(pairing, /setLiveMsg\(t\.copied\)/)
+  assert.match(pairing, /if \(isExpired && !wasExpired\.current\) setLiveMsg\(t\.expired\)/)
+
+  const service = dash.slice(dash.indexOf('function ServiceSection(props)'), dash.indexOf('function LinksSection(props)'))
+  assert.match(service, /h\(LiveAnnouncer,\s*\{\s*message:\s*liveMsg\s*\}\)/)
+  assert.match(service, /setLiveMsg\(t\.restartArmed\)/)
+  assert.match(service, /setLiveMsg\(t\.serviceOutputReady\)/)
+
+  const snippets = dash.slice(dash.indexOf('function SnippetsSection(props)'), dash.indexOf('var LOG_FILES'))
+  assert.match(snippets, /h\(LiveAnnouncer,\s*\{\s*message:\s*liveMsg\s*\}\)/)
+  assert.match(snippets, /setLiveMsg\(t\.resetArmed\)/)
+})
+
+test('apps/dashboard/index.js renders AuditStatusBadge with non-color localized status text and badge styles', () => {
+  const dash = read('apps/dashboard/index.js')
+  const css = read('apps/dashboard/style.css')
+
+  assert.match(dash, /function AuditStatusBadge\(props\)/)
+  assert.match(dash, /"aria-hidden":\s*"true"/)
+  assert.match(dash, /ok \? props\.t\.auditOk : props\.t\.auditFailed/)
+  assert.match(dash, /h\(AuditStatusBadge,\s*\{\s*ok:\s*entry\.ok,\s*t:\s*t\s*\}\)/)
+  assert.match(dash, /auditOk:\s*"OK"/)
+  assert.match(dash, /auditFailed:\s*"Failed"/)
+  assert.match(dash, /auditOk:\s*"成功"/)
+  assert.match(dash, /auditFailed:\s*"失敗"/)
+  assert.match(css, /\.hp-badge-bad\s*\{[\s\S]*?color:\s*var\(--hp-bad\)/)
+})
+
 test('en.json and ja.json define app.skipToMain, app.primaryNav, and notes.removeChecklistItem', () => {
   const en = JSON.parse(read('apps/web/src/i18n/en.json'))
   const ja = JSON.parse(read('apps/web/src/i18n/ja.json'))
