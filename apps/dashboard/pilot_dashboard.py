@@ -480,15 +480,30 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         raise urllib.error.HTTPError(req.full_url, code, f"Redirect blocked ({code})", headers, fp)
 
 
+class _InFlightProbe:
+    """Singleflight synchronization state for an in-flight bridge identity probe."""
+
+    __slots__ = ("event", "result", "invalidated")
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.result: str = "unverified"
+        self.invalidated: bool = False
+
+
 _NO_REDIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
 _VERIFY_LOCK = threading.Lock()
 _VERIFIED_BRIDGES: dict[tuple[str, str], float] = {}
+_INFLIGHT_PROBES: dict[tuple[str, str], _InFlightProbe] = {}
 
 
 def clear_bridge_verification_cache() -> None:
     """Clear cached bridge identity verification entries."""
     with _VERIFY_LOCK:
         _VERIFIED_BRIDGES.clear()
+        for probe in _INFLIGHT_PROBES.values():
+            probe.invalidated = True
+        _INFLIGHT_PROBES.clear()
 
 
 def _token_fingerprint(token: str) -> str:
@@ -517,35 +532,16 @@ def _normalize_bridge_base(base: str) -> Optional[str]:
 def _evict_verified_bridge(base: str, token: Optional[str]) -> None:
     if not token:
         return
-    key = (base, _token_fingerprint(token))
+    norm_base = _normalize_bridge_base(base) or base
+    key = (norm_base, _token_fingerprint(token))
     with _VERIFY_LOCK:
         _VERIFIED_BRIDGES.pop(key, None)
+        inflight = _INFLIGHT_PROBES.pop(key, None)
+        if inflight is not None:
+            inflight.invalidated = True
 
 
-def probe_bridge_identity(
-    base: str,
-    token: Optional[str],
-    *,
-    timeout: float = 2.0,
-    use_cache: bool = True,
-) -> str:
-    """Verify that *base* is the Hermes Pilot bridge via ``/healthz?nonce=...`` HMAC proof.
-
-    Returns ``"verified"``, ``"unreachable"`` (nothing listening / ECONNREFUSED),
-    or ``"unverified"`` (listener responded without a valid HMAC proof or invalid base).
-    """
-    norm_base = _normalize_bridge_base(base)
-    if norm_base is None:
-        return "unverified"
-    cache_key: Optional[tuple[str, str]] = (norm_base, _token_fingerprint(token)) if token else None
-    if use_cache and cache_key is not None:
-        now = time.monotonic()
-        with _VERIFY_LOCK:
-            expires = _VERIFIED_BRIDGES.get(cache_key)
-            if expires is not None and expires > now:
-                return "verified"
-            _VERIFIED_BRIDGES.pop(cache_key, None)
-
+def _execute_bridge_identity_probe(norm_base: str, token: Optional[str], timeout: float) -> str:
     nonce = secrets.token_hex(16)
     probe_url = f"{norm_base}/healthz?{urllib.parse.urlencode({'nonce': nonce})}"
     req = urllib.request.Request(probe_url, headers={"accept": "application/json"}, method="GET")
@@ -578,11 +574,64 @@ def probe_bridge_identity(
     ).hexdigest()
     if not hmac.compare_digest(proof, expected):
         return "unverified"
-
-    if cache_key is not None:
-        with _VERIFY_LOCK:
-            _VERIFIED_BRIDGES[cache_key] = time.monotonic() + BRIDGE_VERIFY_TTL
     return "verified"
+
+
+def probe_bridge_identity(
+    base: str,
+    token: Optional[str],
+    *,
+    timeout: float = 2.0,
+    use_cache: bool = True,
+) -> str:
+    """Verify that *base* is the Hermes Pilot bridge via ``/healthz?nonce=...`` HMAC proof.
+
+    Returns ``"verified"``, ``"unreachable"`` (nothing listening / ECONNREFUSED),
+    or ``"unverified"`` (listener responded without a valid HMAC proof or invalid base).
+    """
+    norm_base = _normalize_bridge_base(base)
+    if norm_base is None:
+        return "unverified"
+    cache_key: Optional[tuple[str, str]] = (norm_base, _token_fingerprint(token)) if token else None
+    if not use_cache or cache_key is None:
+        return _execute_bridge_identity_probe(norm_base, token, timeout)
+
+    inflight: Optional[_InFlightProbe] = None
+    is_leader = False
+    now = time.monotonic()
+    with _VERIFY_LOCK:
+        expires = _VERIFIED_BRIDGES.get(cache_key)
+        if expires is not None and expires > now:
+            return "verified"
+        _VERIFIED_BRIDGES.pop(cache_key, None)
+        inflight = _INFLIGHT_PROBES.get(cache_key)
+        if inflight is None:
+            inflight = _InFlightProbe()
+            _INFLIGHT_PROBES[cache_key] = inflight
+            is_leader = True
+
+    if not is_leader:
+        wait_timeout = None if timeout is None else max(0.0, timeout)
+        if inflight.event.wait(timeout=wait_timeout):
+            return inflight.result
+        return "unverified"
+
+    result = "unverified"
+    try:
+        result = _execute_bridge_identity_probe(norm_base, token, timeout)
+    finally:
+        with _VERIFY_LOCK:
+            if (
+                result == "verified"
+                and not inflight.invalidated
+                and _INFLIGHT_PROBES.get(cache_key) is inflight
+            ):
+                _VERIFIED_BRIDGES[cache_key] = time.monotonic() + BRIDGE_VERIFY_TTL
+            if _INFLIGHT_PROBES.get(cache_key) is inflight:
+                _INFLIGHT_PROBES.pop(cache_key, None)
+            inflight.result = result
+            inflight.event.set()
+    return result
 
 
 def bridge_request(
