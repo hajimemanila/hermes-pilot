@@ -58,11 +58,15 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 | コマンド | 内容 | このツリーでの実測 |
 |---|---|---|
 | `npm test` | 単体・結合テスト（`node:test`） | **1715 件 / 0 fail** |
+| `npm run check:dashboard` | Hermes ダッシュボードのプラグインファイル一致検査（`sync-dashboard.mjs --check`） | exit 0 |
 | `npm run check:pwa` | PWA 34 項目（manifest・アイコン・マスカブル・Service Worker・viewport） | **34/34** |
 | `npm run check:oauth` | OAuth / 資格情報の境界検査 | **0 違反** |
 | `npm run build` | Vite 本番ビルド（`demo/` 非混入） | exit 0 |
-| `npm run audit:responsive` | `390×844` / `844×390` / `820×1180` のレイアウト監査 | 0 違反 |
-| `npm run verify` | 上記 5 つを直列実行（変更時の関門） | exit 0 |
+| `npm run audit:responsive` | 7 viewport（`390×844` / `744×1024` / `768×1024` / `820×1180` / `1180×820` / `844×390` / `640×960`）のレイアウト監査 | 0 違反 |
+| `npm run check:term-enter` | ターミナルの Enter キー＆PTY 入力の回帰検査 | exit 0 |
+| `npm run check:coherence` | Layer 2 契約パリティ（16 ルール） | 0 hard fail |
+| `npm run check:cold-install` | クリーンインストール／CLI スモーク検査 | exit 0 |
+| `npm run verify` | 上記 9 つを直列実行（変更時の関門） | exit 0 |
 
 ## コヒーレンス診断（汎用 Layer 1＋任意 Layer 2）
 
@@ -97,9 +101,13 @@ Layer 1 は Node / npm / このリポジトリの語彙を一切仮定しない�
 }
 ```
 
-- `checker` は**登録済みリポジトリ配下の相対 `.mjs` / `.js` のみ**（`..` と絶対パスは拒否）。`node <checker> --json` を
-  `shell: false`・10 秒タイムアウトで実行し、返った `{ hardFails, softSignals }` を Layer 1 の結果へマージする。
-  タイムアウト・JSON 不正は `softSignals` に落として本体を止めない
+- `checker` は**登録済みリポジトリ配下の相対 `.mjs` / `.js` / `.cjs` のみ**（`..` と絶対パスは拒否）かつ**既定 OFF の SHA-256 許可リスト承認制**。
+  プラグイン管理の `coherence-allowlist.json` に `(repoRoot, checker, sha256)` が承認登録されているときだけ
+  `node <checker> --json` を `shell: false`・10 秒タイムアウトで実行し、返った `{ hardFails, softSignals }` を Layer 1 の結果へマージする。
+  未承認またはチェッカー変更で SHA-256 が不一致の場合は実行せず `softSignals` に `repo-checker-approval` を出し、タイムアウト・JSON 不正も `softSignals` に落として本体を止めない
+- `forbiddenPatterns` と glob（`ignoreGlobs` / `files` / `ignore`）は信頼境界外として静的 ReDoS 防御とサイズ上限を課す（`apps/bridge/src/coherence/pattern-safety.js`）:
+  最大 64 パターン・1 パターン最大 256 文字・1 行走査上限 4096 文字・全文事前チェック上限 64KB・グループネスト深さ最大 8・
+  量指定子 `{m,n}` 上限 100・無制限量指定子（`*` / `+` / `{m,}`）最大 6 個（glob は 1 リスト最大 64 件・256 文字・ワイルドカード最大 8 個）
 - このリポジトリの参照実装は `scripts/check-coherence.mjs`（`--json` / `--strict` / `--update-baseline` / `--allow-grow`、
   英語出力）。API 契約・イベント／ストレージ契約・禁止パターン・Docs の `npm run` 整合を見る
 - 自リポジトリの検証コマンド（ここでは `npm run verify`）の末尾に自分のチェッカーを連結しておくと、
@@ -288,11 +296,12 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 - **モデル割当の置き場所**: リポジトリではなく実機プロファイル。`~/.hermes/SOUL.md` は毎ターン読まれる
   ためマーカー内を短く保ち（「抽象ロールに従いプロファイルメモリの割当表を参照」）、具体的な
   ロール→モデル対応とフォールバック順は `~/.hermes/profiles/<name>/` 側の `SOUL.md`・メモリに置きます。
-- **SOUL への追記範囲（過干渉しない）**: `POST /api/pipeline/optimize` は
-  (1) `~/.hermes/SOUL.md` と (2) Pilot 用プロファイル `profiles/mobile/SOUL.md`（無ければ作成）に
-  マーカーブロック（`<!-- hermes-pilot:a2b:start -->`〜`end`）を冪等適用します。
-  **それ以外のプロファイルは、既にマーカーがある `SOUL.md` だけを同期**し、Pilot を一度も使っていない
-  プロファイルには 1 文字も書きません（明示的に `profiles: [...]` で指定したときだけ追記）。
+- **SOUL への追記範囲（過干渉しない）**: `POST /api/pipeline/optimize` は単数文字列の `profile`（省略時は設定済みの
+  Pilot プロファイル・既定 `mobile`）を対象とし、アクティブな Pilot プロファイル
+  `~/.hermes/profiles/<pilot>/SOUL.md`（未作成なら `config.yaml` と `SOUL.md` を作成、`pilotProfile = default` のときは
+  `~/.hermes/SOUL.md`）へマーカーブロック（`<!-- hermes-pilot:a2b:start -->`〜`end`）を冪等適用します。
+  **ルートの `~/.hermes/SOUL.md` や他のプロファイルは、既にマーカーがある `SOUL.md` だけを同期**し、
+  Pilot を一度も使っていないプロファイルには 1 文字も書きません。
   書き込みはマーカー内のみ・内容が変わるときだけ・事前に `.bak-<stamp>` を 1 枚退避します。
   `GET /api/pipeline/status` は `profiles: [{ name, path, exists, applied, backups }]` を返し、
   ファイル本文は決して返しません。
@@ -312,7 +321,7 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | GET | `/api/architect/config` | 実行ランナー設定（`runner` は常に `hermes`） |
 | PUT | `/api/architect/config` | `{ runner }`。`hermes` 以外は **400 `INVALID_RUNNER`**（ランナーは `Hermes Native` 固定） |
 | GET | `/api/pipeline/status` | 環境最適化の適用状況（ルート＋プロファイル別。`SOUL.md` の中身は返さない） |
-| POST | `/api/pipeline/optimize` | `{ soul?, skills? }` … `SOUL.md`（ルート／プロファイル）へ冪等追記＋3 スキル配置 |
+| POST | `/api/pipeline/optimize` | `{ profile?, soul?, skills? }` … 対象 Pilot プロファイル（既定 `mobile`）の `SOUL.md` へ冪等追記＋3 スキル配置 |
 | GET | `/api/telemetry/receipt?board=&spec=&hours=` | 完了レシート用の集計（コスト・キャッシュ率・節約見込・操作メトリクス）。欠損は `null` ＋ `missing` |
 
 ### カンバン・レビュー
@@ -385,7 +394,7 @@ session.interrupt {session_id}
 ## PWA の更新反映
 
 - Service Worker は **画面遷移だけ network-first**、ハッシュ付きアセットは cache-first
-- キャッシュ名は `hermes-mobile-v2`。破壊的変更時はここを上げる
+- キャッシュ名は `hermes-pilot-v4`。破壊的変更時はここを上げる
 - 端末で古い画面が出たら、アプリを完全終了 → 再起動（Android）
 
 ### インストールできないとき（重要）
@@ -1048,48 +1057,6 @@ icons: /icon-192-v3.png(any) /icon-512-v3.png(any)
 認証なしでも全て 200（icon.svg の 401 を修正）
 画素: any = 四隅 alpha 0（透明グリフ 60%）/ maskable = 四隅 rgba(11,47,54,255)・alpha 最小 255
 SW: caches.keys() = ['hermes-mobile-v5']
-```
-
-### 追記3: 画像の作りを DSH と同一に（単色ベタ）+ 起動形態の診断（2026-10-23）
-
-ユーザーの指摘どおり、**画像の作りに差があった**。
-
-| | DSH（白枠なし） | 旧 Hermes Mobile |
-| --- | --- | --- |
-| 背景 | **単色ベタ** `#08161a` | **グラデーション** `#0b2f36 → #06161a` |
-| 光沢 | なし | **中央に淡いグロー** |
-| 図柄 | 約40% | 約45〜55%（影付き） |
-
-OS がアイコンを前景/背景レイヤーに分けて合成する場合、グラデーションの前景には
-**矩形の境目**が出る。DSH は `background_color` と同じ単色なので境目が原理的に出ない。
-
-#### 修正
-
-- 背景を **単色 `#06161a`（theme_color / background_color と同値）** に。グロー・グラデーションを廃止
-- 図柄を DSH 並みに縮小（maskable は中心半径 0.265 < 安全域 0.400）
-- `icon.svg`（favicon）も同色の単色ベタに統一
-- アイコンは `-v4`、SW は `v6`
-
-#### 起動形態の診断（重要）
-
-設定タブの「起動元」で、端末が **WebAPK かどうか**が分かる。
-WebAPK は `document.referrer` が `android-app://org.chromium.webapk.…` になる。
-実機の報告は **「スタンドアロン・referrer なし」** ＝ WebAPK ではなく
-Chrome の「ホーム画面に追加」による**ショートカット**として入っている可能性が高い。
-
-ショートカットのアイコンは Android がレガシーアイコンとして扱い、**白いカードの上に置く**。
-これが白枠の正体で、manifest のアイコンをいくら直しても変わらない。
-→ Chrome のメニューで「**アプリをインストール**」を選ぶ（「ホーム画面に追加」ではない）必要がある。
-
-#### 実測（:8444）
-
-```
-manifest: id=/hermes-mobile / errors:[] / installabilityErrors:[]
-icons: any(192,512) + maskable(192,512) + svg
-配信: v4 5ファイル + icon.svg すべて 200
-画素: maskable 四隅 (6,22,26,255)・単色判定=True・alpha最小255・図柄半径0.265
-      any は四隅 alpha 0（透明グリフ）
-SW: ['hermes-mobile-v6']
 ```
 
 ### 追記3: 画像の作りを DSH と同一に（単色ベタ）+ 起動形態の診断（2026-10-23）

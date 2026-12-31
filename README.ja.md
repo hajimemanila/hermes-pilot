@@ -44,7 +44,7 @@ English README: [`README.md`](README.md)
 - **外部プラグイン不要** — リポジトリはプロジェクトフォルダの 1 階層スキャンで見つけ、システム状態は
   Hermes 標準 API だけで組み立てます
 
-## Autopilot モード（v0.3.0）
+## Autopilot モード
 
 トップバーのレンズトグル（`✨ Autopilot ⇄ 🎛 Cockpit`）から、既存のカンバンや作業状態を変えずにライト層向け 4 幕スタジオへ切り替えられます。
 
@@ -196,11 +196,13 @@ Pilot 未使用の環境には触りません（実行前に `.bak-<stamp>` を�
 - **スニペット帯トグル** — チャット入力欄の上、注釈ツールバー、端末キーのチップ帯はそれぞれ折りたためます。
   選択は帯ごとに記憶され、390px の画面で入力欄とキーボードが場所を取り合いません。
 - **1 タップ環境最適化** — *設定 → この Hermes を最適化*（`POST /api/pipeline/optimize`）が
-  Pilot 用プロファイル `~/.hermes/profiles/<pilot>/SOUL.md`（既定 `mobile`）へ A2B の規律節を**冪等に**
-  適用し（ルートの `~/.hermes/SOUL.md` と他プロファイルはマーカー既存時のみ同期、実行前に `.bak-<stamp>` を退避）、
-  同梱 3 スキルを `~/.hermes/skills/` と Pilot プロファイルの `profiles/<pilot>/skills/` へ
-  配置します。`GET /api/pipeline/status` はプロファイルごとの適用済み状況だけを返し、`SOUL.md` の中身は
-  返しません。
+  Pilot 用プロファイル `~/.hermes/profiles/<pilot>/SOUL.md`（既定 `mobile`。未作成なら `config.yaml` と `SOUL.md` を生成）へ
+  A2B の規律節（英語。散文の言語はプロファイル設定に従う）を**冪等に**適用します（ルートの `~/.hermes/SOUL.md` と
+  他プロファイルは `pilotProfile = default` の場合を除きマーカー既存時のみ同期、実行前に `.bak-<stamp>` を退避）。
+  続けて同梱 3 スキルを `~/.hermes/skills/` **と** Pilot プロファイルの `profiles/<pilot>/skills/` へ配置します
+  （PWA の既定プロファイルは `mobile` のため、2 か所目がないと Pilot セッションから `quick-review` / `annotation` /
+  `spec-architect` を読み込めません。既存の実ディレクトリは上書きせず、`pilotProfile = default` のときは二重配置しません）。
+  `GET /api/pipeline/status` はプロファイルごとの適用済み状況だけを返し、`SOUL.md` の中身は返しません。
 - **旧 cron の自動片付け** — `migrate`（と `init`）は旧 `mobile-akapen-watch` / `mobile-review-watch` の
   cron を削除します。完了フィードはブリッジ内蔵の監視が書くようになり、2 者が書くと報告が二重になるためです。
   他の cron とストアのトップレベル構造は変更しません。
@@ -291,8 +293,12 @@ node bin/hermes-pilot.mjs init
 ```
 
 GitHub から直接入れることもできますが、`--ref` は**40 桁の commit SHA** を渡してください
-（`--ref v0.3.2` のようなタグ指定は CLI が拒否します）。owner/repo 指定は未レビューの
+（`--ref v0.3.2` のようなタグ指定やブランチ指定は CLI が拒否します）。owner/repo 指定は未レビューの
 community source としてスキャンされるため、`--force` の確認が 1 回入ります。
+
+```bash
+hermes plugins install hajimemanila/hermes-pilot --ref <40-char-sha>   # タグやブランチではなく 40 桁 SHA
+```
 
 **C. このリポジトリを clone して**
 
@@ -316,7 +322,7 @@ node bin/hermes-pilot.mjs init
    確認プロンプトを出し（`--yes` 指定時は自動実行、非 TTY で `--yes` 無しの場合は移行をスキップして
    `hermes-pilot migrate` を案内）、同意後に移行（**コピー**のみ・`mtime` 保持。`kanban.db` を
    読み書きで開いたり `[akapen]` タグを書き換えたりはせず、ブリッジ側が後方互換でそのまま読む）
-4. 同梱スキル `quick-review` / `annotation` / `spec-architect` を `~/.hermes/skills/` と Pilot プロファイルの `profiles/<pilot>/skills/` へ配置
+4. 同梱スキル `quick-review` / `annotation` / `spec-architect` を `~/.hermes/skills/` と Pilot プロファイルの `profiles/<pilot>/skills/` へ配置（PWA の既定プロファイルは `mobile`。冪等で既存の実ディレクトリは上書きせず、プロファイル自体はスキル配置ではなく step 4b の `ensurePilotProfile` が作成する）
 5. 到達可能なアドレス（Tailscale の MagicDNS 名、無ければ LAN IP）を検出して、
    **ペアリング URL とターミナル QR** を表示
 
