@@ -88,6 +88,7 @@
       restart: "Restart bridge",
       restartArmed: "Tap again to restart",
       output: "Output",
+      serviceOutputReady: "Command output updated",
       linksTitle: "Open the PWA",
       lan: "LAN",
       tailscale: "Tailscale",
@@ -112,6 +113,8 @@
       boardReady: "Board ready",
       snippetsTitle: "Snippets",
       snippetsLead: "The chat and terminal shortcuts. Hot pins one to the PWA's quick bar.",
+      snippetsKindLabel: "Snippet category",
+      snippetsLangLabel: "Snippet language",
       tabChat: "Chat",
       tabTerm: "Terminal",
       hot: "Hot",
@@ -149,6 +152,8 @@
       pipelineBatches: "{n} batches",
       logsTitle: "Logs & audit",
       logsLead: "Tail of the gateway, error, bridge and audit logs. Tokens are redacted before they reach this page.",
+      logSourceLabel: "Log source",
+      logLinesLabel: "Log lines",
       logGateway: "Gateway",
       logErrors: "Errors",
       logPilot: "Bridge",
@@ -159,8 +164,11 @@
       langHint: "Auto follows the browser. EN / 日本語 is saved to config.json.",
       langAuto: "Auto",
       navLabel: "Jump to a section",
+      auditViewLabel: "Audit view",
       auditList: "List",
       auditRaw: "Raw",
+      auditOk: "OK",
+      auditFailed: "Failed",
       auditShowMore: "▼ Show {n} more",
       auditCollapse: "▲ Collapse",
       auditEmpty: "No audit entries yet.",
@@ -225,6 +233,7 @@
       restart: "ブリッジを再起動",
       restartArmed: "もう一度タップで再起動",
       output: "出力",
+      serviceOutputReady: "コマンド出力を更新しました",
       linksTitle: "PWA を開く",
       lan: "LAN",
       tailscale: "Tailscale",
@@ -249,6 +258,8 @@
       boardReady: "ボードを用意しました",
       snippetsTitle: "スニペット",
       snippetsLead: "チャットとターミナルの定型文。Hot にすると PWA のクイックバーに出ます。",
+      snippetsKindLabel: "スニペット種別",
+      snippetsLangLabel: "スニペット言語",
       tabChat: "チャット",
       tabTerm: "ターミナル",
       hot: "Hot",
@@ -286,6 +297,8 @@
       pipelineBatches: "{n} バッチ",
       logsTitle: "ログ・監査",
       logsLead: "ゲートウェイ・エラー・ブリッジ・監査ログの末尾。トークンは秘匿してから返します。",
+      logSourceLabel: "ログ種別",
+      logLinesLabel: "表示行数",
       logGateway: "ゲートウェイ",
       logErrors: "エラー",
       logPilot: "ブリッジ",
@@ -296,8 +309,11 @@
       langHint: "「自動」はブラウザの言語に従います。EN / 日本語 は config.json に保存されます。",
       langAuto: "自動",
       navLabel: "セクションへ移動",
+      auditViewLabel: "監査表示",
       auditList: "一覧",
       auditRaw: "生ログ",
+      auditOk: "成功",
+      auditFailed: "失敗",
       auditShowMore: "▼ 他 {n} 件を表示",
       auditCollapse: "▲ 折りたたむ",
       auditEmpty: "監査ログはまだありません。",
@@ -572,23 +588,118 @@
     );
   }
 
-  /** Labeled form field helper associating <label htmlFor> with its child control. */
+  /** Labeled form field helper associating <label htmlFor>, hints, and errors with its child control. */
   function Field(props) {
     var autoId = useId ? useId() : null;
     var fallbackRef = useRef(null);
     if (!autoId && !fallbackRef.current) fallbackRef.current = "hp-field-" + (++fieldSeq);
     var id = props.id || autoId || fallbackRef.current;
+    var hintId = props.hint ? id + "-hint" : null;
+    var errId = props.error ? id + "-error" : null;
+    var existingDescribedBy =
+      React.isValidElement(props.children) && props.children.props
+        ? props.children.props["aria-describedby"]
+        : null;
+    var describedByParts = [];
+    if (existingDescribedBy) describedByParts.push(existingDescribedBy);
+    if (hintId) describedByParts.push(hintId);
+    if (errId) describedByParts.push(errId);
+    var describedBy = describedByParts.length ? describedByParts.join(" ") : undefined;
+    var controlProps = {
+      id: id,
+      "aria-invalid": props.error ? "true" : undefined,
+      "aria-describedby": describedBy
+    };
     var control =
       typeof props.children === "function"
-        ? props.children(id)
+        ? props.children(id, controlProps)
         : React.isValidElement(props.children)
-          ? React.cloneElement(props.children, { id: id })
+          ? React.cloneElement(props.children, controlProps)
           : props.children;
+    var fieldClass =
+      "hp-field" +
+      (props.wide ? " hp-field-wide" : "") +
+      (props.error ? " hp-field-bad" : "") +
+      (props.className ? " " + props.className : "");
     return h(
       "div",
-      { className: "hp-field" + (props.className ? " " + props.className : "") },
-      h("label", { htmlFor: id, className: "hp-field-label" }, props.label),
-      control
+      { className: fieldClass },
+      h(
+        "label",
+        {
+          htmlFor: id,
+          className: props.visuallyHiddenLabel ? "hp-sr-only" : "hp-field-label"
+        },
+        props.label
+      ),
+      control,
+      props.hint ? h("span", { id: hintId, className: "hp-field-hint" }, props.hint) : null,
+      props.error ? h("span", { id: errId, className: "hp-field-error" }, props.error) : null
+    );
+  }
+
+  /** Accessible segmented button group using role="group" and native <button aria-pressed>. */
+  function SegmentedGroup(props) {
+    var btnBase = props.buttonClassName || "hp-tab";
+    var btnActive = props.activeClassName || "hp-tab-active";
+    var keyPrefix = props.keyPrefix || "seg-";
+    return h(
+      "div",
+      {
+        className: props.className || "hp-seg-group",
+        role: "group",
+        "aria-label": props.label,
+        style: props.style || undefined
+      },
+      (props.options || []).map(function (option) {
+        var active = option.value === props.value;
+        return h(
+          "button",
+          {
+            key: keyPrefix + option.value,
+            type: "button",
+            className: btnBase + (active ? " " + btnActive : ""),
+            "aria-pressed": active,
+            lang: option.lang || undefined,
+            disabled: Boolean(props.disabled || option.disabled),
+            onClick: function () {
+              if (props.onChange) props.onChange(option.value);
+            }
+          },
+          option.label
+        );
+      })
+    );
+  }
+
+  /** Polite status live region (WCAG 2.2 SC 4.1.3 / ARIA22). */
+  function StatusRegion(props) {
+    return h(
+      props.as || "p",
+      {
+        className: props.className || "hp-status",
+        role: "status",
+        "aria-live": "polite",
+        "aria-atomic": "true"
+      },
+      props.children || ""
+    );
+  }
+
+  /** Persistently mounted visually hidden polite live region for async status announcements. */
+  function LiveAnnouncer(props) {
+    return h(StatusRegion, { as: "div", className: "hp-sr-only" }, props.message || "");
+  }
+
+  /** Explicit non-color audit status badge pairing a decorative symbol with localized text. */
+  function AuditStatusBadge(props) {
+    if (typeof props.ok !== "boolean") return null;
+    var ok = props.ok === true;
+    return h(
+      "span",
+      { className: "hp-badge hp-audit-status " + (ok ? "hp-badge-ok" : "hp-badge-bad") },
+      h("span", { "aria-hidden": "true" }, ok ? "✓" : "✕"),
+      ok ? props.t.auditOk : props.t.auditFailed
     );
   }
 
@@ -677,12 +788,22 @@
       h(Chip, { label: t.pipelineRunner, value: t.pipelineHermes }),
       h("p", { className: "hp-hint" }, t.pipelineHermesFixed),
       availProfiles.length ? h("div", { className: "hp-kv" }, h("span", null, t.pipelineProfile),
-        h("div", { className: "hp-actions", style: { marginTop: 0 } }, availProfiles.map(function (name) {
-          var on = name === pilotProfile;
-          return h("button", { key: name, type: "button", className: "hp-btn hp-btn-sm" + (on ? " hp-btn-primary" : ""),
-            disabled: busy || !data || data.source === "offline" || on,
-            onClick: function () { act({ action: "setProfile", profile: name }); } }, name);
-        }))) : null,
+        h(SegmentedGroup, {
+          label: t.pipelineProfile,
+          className: "hp-actions",
+          style: { marginTop: 0 },
+          buttonClassName: "hp-btn hp-btn-sm",
+          activeClassName: "hp-btn-primary",
+          keyPrefix: "profile-",
+          value: pilotProfile,
+          disabled: busy || !data || data.source === "offline",
+          options: availProfiles.map(function (name) {
+            return { value: name, label: name };
+          }),
+          onChange: function (name) {
+            if (name !== pilotProfile) act({ action: "setProfile", profile: name });
+          }
+        })) : null,
       h("div", { className: "hp-kv" }, h("span", null, t.pipelineSoul), h("strong", null, soulApplied ? t.pipelineApplied : t.pipelineMissing)),
       h("div", { className: "hp-kv" }, h("span", null, t.pipelineSkills), h("strong", null, String(skillsPresent))),
       profTotal ? h("div", { className: "hp-kv" }, h("span", null, t.pipelineProfileSkills.replace("{profile}", pilotProfile)), h("strong", null, profPresent + "/" + profTotal)) : null,
@@ -744,6 +865,10 @@
     var copiedState = useState("");
     var copied = copiedState[0];
     var setCopied = copiedState[1];
+    var liveState = useState("");
+    var liveMsg = liveState[0];
+    var setLiveMsg = liveState[1];
+    var wasExpired = useRef(false);
 
     var load = useCallback(function () {
       setBusy(true);
@@ -785,13 +910,26 @@
 
     var targets = (data && data.targets) || [];
     var minutes = expiresAt ? Math.max(0, Math.ceil((expiresAt - (now || Date.now())) / 60000)) : 0;
+    var isExpired = Boolean(expiresAt) && minutes === 0;
+
+    useEffect(
+      function () {
+        if (isExpired && !wasExpired.current) setLiveMsg(t.expired);
+        wasExpired.current = isExpired;
+      },
+      [isExpired, t.expired]
+    );
 
     function copy(url) {
       copyText(url)
         .then(function () {
           setCopied(url);
+          setLiveMsg(t.copied);
           setTimeout(function () {
             setCopied("");
+            setLiveMsg(function (prev) {
+              return prev === t.copied ? "" : prev;
+            });
           }, 1500);
         })
         .catch(function () {
@@ -863,7 +1001,8 @@
               )
             )
           )
-        : h("p", { className: "hp-hint" }, busy ? t.loading : t.failed)
+        : h("p", { className: "hp-hint" }, busy ? t.loading : t.failed),
+      h(LiveAnnouncer, { message: liveMsg })
     );
   }
 
@@ -902,9 +1041,8 @@
       var errCode = errors[name];
       var message = errCode ? (t.err[errCode] || errCode) : null;
       return h(
-        "label",
-        { className: "hp-field" + (wide ? " hp-field-wide" : "") + (errCode ? " hp-field-bad" : "") },
-        h("span", { className: "hp-field-label" }, label),
+        Field,
+        { label: label, hint: hint, error: message, wide: wide },
         type === "area"
           ? h("textarea", {
               rows: 4,
@@ -926,9 +1064,7 @@
                 next[name] = e.target.value;
                 setForm(Object.assign({}, form, next));
               }
-            }),
-        hint ? h("span", { className: "hp-field-hint" }, hint) : null,
-        message ? h("span", { className: "hp-field-error" }, message) : null
+            })
       );
     }
 
@@ -939,10 +1075,10 @@
     function langField() {
       var value = props.langChoice || "auto";
       var errCode = errors.lang;
+      var message = errCode ? (t.err[errCode] || errCode) : null;
       return h(
-        "label",
-        { className: "hp-field" + (errCode ? " hp-field-bad" : "") },
-        h("span", { className: "hp-field-label" }, t.langLabel),
+        Field,
+        { label: t.langLabel, hint: t.langHint, error: message },
         h(
           "select",
           {
@@ -961,9 +1097,7 @@
           ].map(function (option) {
             return h("option", { key: "lang-" + option.value, value: option.value }, option.label);
           })
-        ),
-        h("span", { className: "hp-field-hint" }, t.langHint),
-        errCode ? h("span", { className: "hp-field-error" }, t.err[errCode] || errCode) : null
+        )
       );
     }
 
@@ -1036,6 +1170,9 @@
     var armedState = useState(false);
     var armed = armedState[0];
     var setArmed = armedState[1];
+    var liveState = useState("");
+    var liveMsg = liveState[0];
+    var setLiveMsg = liveState[1];
     var timer = useRef(null);
 
     useEffect(function () {
@@ -1047,15 +1184,19 @@
     function run(action) {
       setBusy(action);
       setOut(null);
+      setLiveMsg("");
       request("/service/" + action, { method: "POST" })
         .then(function (res) {
           var body = res.body || {};
           setOut((body.stdout || reasonOf(res, "")) + (body.ok ? "" : " (exit " + body.code + ")"));
+          setLiveMsg(t.serviceOutputReady);
           setBusy("");
           if (props.onChanged) props.onChanged();
         })
         .catch(function (e) {
-          setOut(String((e && e.message) || e));
+          var msg = String((e && e.message) || e);
+          setOut(msg);
+          setLiveMsg(msg);
           setBusy("");
         });
     }
@@ -1063,14 +1204,19 @@
     function restart() {
       if (!armed) {
         setArmed(true);
+        setLiveMsg(t.restartArmed);
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(function () {
           setArmed(false);
+          setLiveMsg(function (prev) {
+            return prev === t.restartArmed ? "" : prev;
+          });
         }, 5000);
         return;
       }
       if (timer.current) clearTimeout(timer.current);
       setArmed(false);
+      setLiveMsg("");
       run("restart");
     }
 
@@ -1103,7 +1249,8 @@
             h("summary", null, t.output),
             h("pre", null, out)
           )
-        : null
+        : null,
+      h(LiveAnnouncer, { message: liveMsg })
     );
   }
 
@@ -1407,6 +1554,9 @@
     var armedState = useState(false);
     var armed = armedState[0];
     var setArmed = armedState[1];
+    var liveState = useState("");
+    var liveMsg = liveState[0];
+    var setLiveMsg = liveState[1];
     var timer = useRef(null);
 
     var load = useCallback(
@@ -1500,14 +1650,19 @@
     function resetNow() {
       if (!armed) {
         setArmed(true);
+        setLiveMsg(t.resetArmed);
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(function () {
           setArmed(false);
+          setLiveMsg(function (prev) {
+            return prev === t.resetArmed ? "" : prev;
+          });
         }, 5000);
         return;
       }
       if (timer.current) clearTimeout(timer.current);
       setArmed(false);
+      setLiveMsg("");
       save({ reset: true }, t.saved);
     }
 
@@ -1517,20 +1672,6 @@
     });
     var fromFile = data && data.source === "file";
 
-    function tabButton(value, label) {
-      return h(
-        "button",
-        {
-          type: "button",
-          className: "hp-tab" + (kind === value ? " hp-tab-active" : ""),
-          onClick: function () {
-            setKind(value);
-          }
-        },
-        label
-      );
-    }
-
     return h(
       Card,
       { id: "hp-sec-snippets", title: t.snippetsTitle, hint: t.snippetsLead },
@@ -1538,30 +1679,26 @@
       h(
         "div",
         { className: "hp-tabs" },
-        tabButton("chat", t.tabChat),
-        tabButton("term", t.tabTerm),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "hp-tab" + (lang === "en" ? " hp-tab-active" : ""),
-            onClick: function () {
-              setLang("en");
-            }
-          },
-          "EN"
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "hp-tab" + (lang === "ja" ? " hp-tab-active" : ""),
-            onClick: function () {
-              setLang("ja");
-            }
-          },
-          "JA"
-        )
+        h(SegmentedGroup, {
+          label: t.snippetsKindLabel,
+          keyPrefix: "snip-kind-",
+          value: kind,
+          options: [
+            { value: "chat", label: t.tabChat },
+            { value: "term", label: t.tabTerm }
+          ],
+          onChange: setKind
+        }),
+        h(SegmentedGroup, {
+          label: t.snippetsLangLabel,
+          keyPrefix: "snip-lang-",
+          value: lang,
+          options: [
+            { value: "en", label: "EN", lang: "en" },
+            { value: "ja", label: "JA", lang: "ja" }
+          ],
+          onChange: setLang
+        })
       ),
       fromFile ? h("p", { className: "hp-hint" }, t.snippetsFileOnly) : null,
       builtin.length
@@ -1723,7 +1860,8 @@
           armed ? t.resetArmed : t.resetSnippets
         ),
         note ? h("span", { className: "hp-note", role: "status", "aria-live": "polite", "aria-atomic": "true" }, note) : null
-      )
+      ),
+      h(LiveAnnouncer, { message: liveMsg })
     );
   }
 
@@ -1810,32 +1948,31 @@
       h(
         "div",
         { className: "hp-actions" },
-        LOG_FILES.map(function (value) {
-          return h(
-            "button",
-            {
-              key: "log-" + value,
-              type: "button",
-              className: "hp-tab" + (name === value ? " hp-tab-active" : ""),
-              onClick: function () {
-                setName(value);
-              }
-            },
-            labels[value]
-          );
+        h(SegmentedGroup, {
+          label: t.logSourceLabel,
+          keyPrefix: "log-",
+          value: name,
+          options: LOG_FILES.map(function (value) {
+            return { value: value, label: labels[value] };
+          }),
+          onChange: setName
         }),
         h(
-          "select",
-          {
-            className: "hp-select",
-            value: String(lines),
-            onChange: function (e) {
-              setLines(Number(e.target.value));
-            }
-          },
-          [60, 120, 300].map(function (n) {
-            return h("option", { key: "n" + n, value: String(n) }, String(n));
-          })
+          Field,
+          { label: t.logLinesLabel, visuallyHiddenLabel: true, className: "hp-field-inline" },
+          h(
+            "select",
+            {
+              className: "hp-select",
+              value: String(lines),
+              onChange: function (e) {
+                setLines(Number(e.target.value));
+              }
+            },
+            [60, 120, 300].map(function (n) {
+              return h("option", { key: "n" + n, value: String(n) }, String(n));
+            })
+          )
         ),
         h(
           "button",
@@ -1845,34 +1982,19 @@
       ),
       h("p", { className: "hp-hint hp-log-meta" }, (data && data.path) || "", data ? " · " + body.length : ""),
       isAudit
-        ? h(
-            "div",
-            { className: "hp-audit-toggle" },
-            h(
-              "button",
-              {
-                type: "button",
-                className: "hp-tab" + (rawView ? "" : " hp-tab-active"),
-                "aria-pressed": !rawView,
-                onClick: function () {
-                  setRawView(false);
-                }
-              },
-              t.auditList
-            ),
-            h(
-              "button",
-              {
-                type: "button",
-                className: "hp-tab" + (rawView ? " hp-tab-active" : ""),
-                "aria-pressed": rawView,
-                onClick: function () {
-                  setRawView(true);
-                }
-              },
-              t.auditRaw
-            )
-          )
+        ? h(SegmentedGroup, {
+            label: t.auditViewLabel,
+            className: "hp-audit-toggle",
+            keyPrefix: "audit-view-",
+            value: rawView ? "raw" : "list",
+            options: [
+              { value: "list", label: t.auditList },
+              { value: "raw", label: t.auditRaw }
+            ],
+            onChange: function (mode) {
+              setRawView(mode === "raw");
+            }
+          })
         : null,
       isAudit && !rawView
         ? auditShown.length
@@ -1887,7 +2009,12 @@
                   h(
                     "div",
                     { className: "hp-audit-head" },
-                    h("span", { className: "hp-audit-kind" }, entry.kind || "—"),
+                    h(
+                      "span",
+                      { className: "hp-audit-kind-wrap" },
+                      h("span", { className: "hp-audit-kind" }, entry.kind || "—"),
+                      h(AuditStatusBadge, { ok: entry.ok, t: t })
+                    ),
                     h("span", { className: "hp-audit-at" }, shortTime(entry.at))
                   ),
                   entry.detail ? h("p", { className: "hp-audit-detail" }, entry.detail) : null
