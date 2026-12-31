@@ -815,34 +815,31 @@ export function App() {
       else setLoginError(t('app.loginInvalid'))
     }
     return (
-      <form className="login" onSubmit={submitLogin}>
-        <h1>Hermes Pilot</h1>
-        <p>{t('app.loginPrompt')}</p>
-        <FormField label={t('app.loginTokenLabel')}>
-          <input
-            type="password"
-            value={tokenInput}
-            onChange={(e) => {
-              setTokenInput(e.target.value)
-              if (loginError) setLoginError(null)
-            }}
-            placeholder="~/.hermes/plugin-data/hermes-pilot/token"
-            autoComplete="off"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-          />
-        </FormField>
-        {loginError && (
-          <p className="login-error" role="alert">
-            {loginError}
-          </p>
-        )}
-        <button type="submit" disabled={loginBusy || !tokenInput.trim()}>
-          {t('app.loginButton')}
-        </button>
-        <p className="hint">{t('app.loginHint')}</p>
-      </form>
+      <main>
+        <form className="login" onSubmit={submitLogin}>
+          <h1>Hermes Pilot</h1>
+          <p>{t('app.loginPrompt')}</p>
+          <FormField label={t('app.loginTokenLabel')} error={loginError} errorClassName="login-error">
+            <input
+              type="password"
+              value={tokenInput}
+              onChange={(e) => {
+                setTokenInput(e.target.value)
+                if (loginError) setLoginError(null)
+              }}
+              placeholder="~/.hermes/plugin-data/hermes-pilot/token"
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </FormField>
+          <button type="submit" disabled={loginBusy || !tokenInput.trim()}>
+            {t('app.loginButton')}
+          </button>
+          <p className="hint">{t('app.loginHint')}</p>
+        </form>
+      </main>
     )
   }
 

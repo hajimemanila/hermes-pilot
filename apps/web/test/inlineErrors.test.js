@@ -185,3 +185,21 @@ test('TabError in App.jsx includes role="alert"', () => {
   const app = read('apps/web/src/App.jsx')
   assert.match(app, /function TabError\s*\([\s\S]*?<div className="card" role="alert">/)
 })
+
+test('App.jsx authNeeded login fallback wraps form in <main> and wires loginError via FormField', () => {
+  const app = read('apps/web/src/App.jsx')
+  const authStart = app.indexOf('if (authNeeded)')
+  const authEnd = app.indexOf('const connLabel =', authStart)
+  assert.ok(authStart !== -1 && authEnd > authStart, 'authNeeded branch should exist in App.jsx')
+  const authBlock = app.slice(authStart, authEnd)
+
+  assert.match(authBlock, /<main>\s*<form className="login" onSubmit=\{submitLogin\}>[\s\S]*?<\/form>\s*<\/main>/)
+  assert.match(
+    authBlock,
+    /<FormField\s+label=\{t\('app\.loginTokenLabel'\)\}\s+error=\{loginError\}\s+errorClassName="login-error">/,
+  )
+  assert.ok(
+    !authBlock.includes('<p className="login-error"'),
+    'loginError should be rendered via FormField InlineError rather than a detached <p>',
+  )
+})

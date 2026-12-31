@@ -14,6 +14,7 @@ import { langOf } from './respond.js'
 const LOGIN_TEXT = {
   en: {
     title: 'Hermes Pilot — Sign in',
+    label: 'App token',
     placeholder: 'App token',
     submit: 'Enter',
     hint: 'Find the token in <code>~/.hermes/plugin-data/hermes-pilot/token</code>.',
@@ -22,6 +23,7 @@ const LOGIN_TEXT = {
   },
   ja: {
     title: 'Hermes Pilot — ログイン',
+    label: 'アプリトークン',
     placeholder: 'アプリトークン',
     submit: '入る',
     hint: 'トークンは <code>~/.hermes/plugin-data/hermes-pilot/token</code>（トークンファイル）を確認してください。',
@@ -30,19 +32,25 @@ const LOGIN_TEXT = {
   },
 }
 
-const LOGIN_HTML = `<!doctype html><meta charset="utf-8">
+const LOGIN_HTML = `<!doctype html><html lang="__LANG__"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>__TITLE__</title>
-<style>body{background:#07171b;color:#e6f4f1;font:15px/1.6 system-ui;margin:0;display:grid;place-items:center;height:100vh}
-form{background:#0d242a;padding:24px;border-radius:16px;border:1px solid #1d3a41;width:min(88vw,360px)}
-h1{font-size:16px;margin:0 0 12px}input{width:100%;padding:12px;border-radius:10px;border:1px solid #24515a;background:#081e23;color:#e6f4f1;font-size:15px;box-sizing:border-box}
-button{margin-top:12px;width:100%;padding:12px;border-radius:10px;border:0;background:#13807f;color:#fff;font-size:15px}
-.err{color:#f87171;font-size:13px;margin:10px 0 0}
-p{color:#7fa6a3;font-size:12px;margin:10px 0 0}</style>
+<style>body{background:#07171b;color:#e6f4f1;font:0.9375rem/1.6 system-ui;margin:0;padding:1rem;box-sizing:border-box;display:grid;place-items:center;min-height:100vh}
+main{width:min(100%,360px)}
+form{background:#0d242a;padding:1.5rem;border-radius:16px;border:1px solid #1d3a41;box-sizing:border-box;width:100%}
+h1{font-size:1rem;margin:0 0 0.75rem}
+label{display:block;font-size:0.875rem;font-weight:600;color:#c8e4e0;margin:0 0 0.375rem}
+input{width:100%;padding:0.75rem;border-radius:10px;border:1px solid #4f8793;background:#081e23;color:#e6f4f1;font-size:0.9375rem;box-sizing:border-box}
+button{margin-top:0.75rem;width:100%;padding:0.75rem;border-radius:10px;border:0;background:#13807f;color:#fff;font-size:0.9375rem;cursor:pointer}
+input:focus-visible,button:focus-visible{outline:2px solid #5eead4;outline-offset:2px}
+.err{color:#f87171;font-size:0.8125rem;margin:0.625rem 0 0}
+p{color:#7fa6a3;font-size:0.75rem;margin:0.625rem 0 0}
+code{overflow-wrap:anywhere}</style></head><body><main>
 <form method="post" action="/auth"><h1>Hermes Pilot</h1>
-<input type="password" name="t" placeholder="__PLACEHOLDER__" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label for="token">__LABEL__</label>
+<input type="password" name="t" id="token" placeholder="__PLACEHOLDER__" autocomplete="off" autocapitalize="off" spellcheck="false"__INPUT_ARIA__>
 <button type="submit">__SUBMIT__</button>__ERROR__
-<p>__HINT__</p></form>`
+<p id="token-hint">__HINT__</p></form></main></body></html>`
 
 /**
  * ログイン画面の HTML を要求言語で組み立てる。
@@ -58,11 +66,20 @@ export function loginPage(req, opts = {}) {
   } catch {
     url = new URL('/', 'http://x')
   }
-  const L = LOGIN_TEXT[langOf(req, url)] ?? LOGIN_TEXT.en
-  const errMsg = opts?.error && L[opts.error] ? `\n<p class="err" role="alert">${L[opts.error]}</p>` : ''
+  const resolved = langOf(req, url)
+  const lang = resolved in LOGIN_TEXT ? resolved : 'en'
+  const L = LOGIN_TEXT[lang]
+  const hasError = Boolean(opts?.error && L[opts.error])
+  const errMsg = hasError ? `\n<p id="token-error" class="err" role="alert">${L[opts.error]}</p>` : ''
+  const inputAria = hasError
+    ? ' aria-invalid="true" aria-describedby="token-error token-hint"'
+    : ' aria-describedby="token-hint"'
   return LOGIN_HTML
+    .replace('__LANG__', lang)
     .replace('__TITLE__', L.title)
+    .replace('__LABEL__', L.label)
     .replace('__PLACEHOLDER__', L.placeholder)
+    .replace('__INPUT_ARIA__', inputAria)
     .replace('__SUBMIT__', L.submit)
     .replace('__ERROR__', errMsg)
     .replace('__HINT__', L.hint)
