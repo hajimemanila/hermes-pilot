@@ -784,25 +784,39 @@ def build_status(
     base = f"http://{BRIDGE_HOST}:{int(cfg.get('servicePort') or DEFAULT_PORT)}"
 
     bridge: dict[str, Any] = {"reachable": False, "version": None}
-    try:
-        me = get(base, "/api/me", token)
-        bridge = {"reachable": bool(isinstance(me, Mapping) and me.get("ok")), "version": (me or {}).get("version") if isinstance(me, Mapping) else None}
-    except BridgeUnavailable:
-        bridge = {"reachable": False, "version": None}
+    remote: Any = None
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        me_future = pool.submit(get, base, "/api/me", token)
+        cap_future = pool.submit(get, base, "/api/capabilities", token)
+        ip_future = pool.submit(ip_lookup)
+        svc_future = pool.submit(service)
 
-    capabilities = local_capabilities(paths)
-    if bridge["reachable"]:
         try:
-            remote = get(base, "/api/capabilities", token)
-            if isinstance(remote, Mapping) and remote:
-                capabilities = dict(remote)
+            me = me_future.result()
+            bridge = {
+                "reachable": bool(isinstance(me, Mapping) and me.get("ok")),
+                "version": (me or {}).get("version") if isinstance(me, Mapping) else None,
+            }
         except BridgeUnavailable:
-            pass
+            bridge = {"reachable": False, "version": None}
 
-    lan_url, tailscale_url = _urls(cfg, ip=ip_lookup())
+        try:
+            remote = cap_future.result()
+        except BridgeUnavailable:
+            remote = None
+
+        ip = ip_future.result()
+        svc = svc_future.result()
+
+    if bridge["reachable"] and isinstance(remote, Mapping) and remote:
+        capabilities = dict(remote)
+    else:
+        capabilities = local_capabilities(paths)
+
+    lan_url, tailscale_url = _urls(cfg, ip=ip)
     payload = {
         "ok": True,
-        "service": service(),
+        "service": svc,
         "port": int(cfg.get("servicePort") or DEFAULT_PORT),
         "dataDir": str(paths["dataDir"]),
         "lanUrl": lan_url,

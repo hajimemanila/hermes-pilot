@@ -1414,4 +1414,179 @@ finally:
   assert.equal(out.leaderAfterWaiterTimeout, 'verified')
 })
 
+test('pilot_dashboard.py: build_status runs all four probes concurrently and defers local_capabilities to fallback', () => {
+  const script = `
+import importlib.util, json, sys, tempfile, threading, time
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("pd_status_par", ${JSON.stringify(path.join(DASH, 'pilot_dashboard.py'))})
+m = importlib.util.module_from_spec(spec); sys.modules["pd_status_par"] = m; spec.loader.exec_module(m)
+
+token = "0123456789abcdef" * 4
+tmp = Path(tempfile.mkdtemp())
+(tmp / "token").write_text(token)
+(tmp / "config.json").write_text(json.dumps({
+    "lang": "en",
+    "scanDirs": ["~/Projects"],
+    "servicePort": 4097,
+    "tlsPort": 8444,
+    "tailscaleDns": "box.tailnet.ts.net",
+}))
+paths = {
+    "home": tmp,
+    "hermesHome": tmp / ".hermes",
+    "dataDir": tmp,
+    "configPath": tmp / "config.json",
+    "tokenPath": tmp / "token",
+}
+
+orig_local = m.local_capabilities
+local_lock = threading.Lock()
+local_calls = 0
+def counted_local(p, **kw):
+    global local_calls
+    with local_lock:
+        local_calls += 1
+    return orig_local(p, **kw)
+m.local_capabilities = counted_local
+
+delay = 0.12
+
+def online_get(base, path, tok):
+    time.sleep(delay)
+    if path == "/api/me":
+        return {"ok": True, "version": "0.3.2", "token": tok}
+    if path == "/api/capabilities":
+        return {
+            "os": "darwin",
+            "serviceManager": "launchd",
+            "hasTailscale": True,
+            "hasHermesCli": True,
+            "pilotServiceUnit": "ai.hermes.pilot",
+        }
+    raise AssertionError(f"unexpected path: {path}")
+
+def slow_service():
+    time.sleep(delay)
+    return {"manager": "launchd", "unit": "ai.hermes.pilot", "state": "running"}
+
+def slow_ip():
+    time.sleep(delay)
+    return "10.0.0.2"
+
+# 1. Online: all 4 probes run in parallel and local_capabilities is never called.
+local_calls = 0
+t0 = time.perf_counter()
+online = m.build_status(paths, get=online_get, service=slow_service, ip_lookup=slow_ip)
+online_elapsed = time.perf_counter() - t0
+online_local_calls = local_calls
+
+# 2. Bridge unreachable: all 4 probes still run in parallel, local_capabilities is called once.
+def offline_get(base, path, tok):
+    time.sleep(delay)
+    raise m.BridgeUnavailable(f"offline {path} {tok}")
+
+local_calls = 0
+t0 = time.perf_counter()
+offline = m.build_status(paths, get=offline_get, service=slow_service, ip_lookup=slow_ip)
+offline_elapsed = time.perf_counter() - t0
+offline_local_calls = local_calls
+
+# 3. /api/me succeeds, /api/capabilities raises BridgeUnavailable -> local_capabilities called once.
+def cap_fail_get(base, path, tok):
+    if path == "/api/me":
+        return {"ok": True, "version": "0.3.2"}
+    if path == "/api/capabilities":
+        raise m.BridgeUnavailable("capabilities timeout")
+    raise AssertionError(f"unexpected path: {path}")
+
+local_calls = 0
+cap_fail = m.build_status(paths, get=cap_fail_get, service=lambda: {"manager": "systemd", "unit": "hermes-pilot.service", "state": "running"}, ip_lookup=lambda: "10.0.0.3")
+cap_fail_local_calls = local_calls
+
+# 4. /api/me succeeds, /api/capabilities returns empty mapping -> local_capabilities called once.
+def cap_empty_get(base, path, tok):
+    if path == "/api/me":
+        return {"ok": True, "version": "0.3.2"}
+    if path == "/api/capabilities":
+        return {}
+    raise AssertionError(f"unexpected path: {path}")
+
+local_calls = 0
+cap_empty = m.build_status(paths, get=cap_empty_get, service=lambda: {"manager": "systemd", "unit": "hermes-pilot.service", "state": "running"}, ip_lookup=lambda: "10.0.0.4")
+cap_empty_local_calls = local_calls
+
+# 5. /api/me succeeds, /api/capabilities returns non-mapping -> local_capabilities called once.
+def cap_nonmap_get(base, path, tok):
+    if path == "/api/me":
+        return {"ok": True, "version": "0.3.2"}
+    if path == "/api/capabilities":
+        return ["not-a-mapping"]
+    raise AssertionError(f"unexpected path: {path}")
+
+local_calls = 0
+cap_nonmap = m.build_status(paths, get=cap_nonmap_get, service=lambda: {"manager": "systemd", "unit": "hermes-pilot.service", "state": "running"}, ip_lookup=lambda: "10.0.0.5")
+cap_nonmap_local_calls = local_calls
+
+# 6. /api/me raises BridgeUnavailable even if /api/capabilities returns a mapping -> fallback used.
+def me_fail_get(base, path, tok):
+    if path == "/api/me":
+        raise m.BridgeUnavailable("me timeout")
+    if path == "/api/capabilities":
+        return {"os": "darwin", "serviceManager": "launchd"}
+    raise AssertionError(f"unexpected path: {path}")
+
+local_calls = 0
+me_fail = m.build_status(paths, get=me_fail_get, service=lambda: {"manager": "systemd", "unit": "hermes-pilot.service", "state": "stopped"}, ip_lookup=lambda: "10.0.0.6")
+me_fail_local_calls = local_calls
+
+blob = json.dumps([online, offline, cap_fail, cap_empty, cap_nonmap, me_fail])
+print(json.dumps({
+    "tokenInPayload": token in blob,
+    "onlineElapsed": online_elapsed,
+    "onlineLocalCalls": online_local_calls,
+    "onlineBridge": online["bridge"],
+    "onlineCapsOs": online["capabilities"].get("os"),
+    "onlineLanUrl": online["lanUrl"],
+    "onlineServiceState": online["service"]["state"],
+    "offlineElapsed": offline_elapsed,
+    "offlineLocalCalls": offline_local_calls,
+    "offlineBridge": offline["bridge"],
+    "offlineLanUrl": offline["lanUrl"],
+    "offlineServiceState": offline["service"]["state"],
+    "offlineHasCaps": isinstance(offline["capabilities"], dict) and "serviceManager" in offline["capabilities"],
+    "capFailLocalCalls": cap_fail_local_calls,
+    "capFailReachable": cap_fail["bridge"]["reachable"],
+    "capFailHasCaps": isinstance(cap_fail["capabilities"], dict) and "serviceManager" in cap_fail["capabilities"],
+    "capEmptyLocalCalls": cap_empty_local_calls,
+    "capNonmapLocalCalls": cap_nonmap_local_calls,
+    "meFailLocalCalls": me_fail_local_calls,
+    "meFailReachable": me_fail["bridge"]["reachable"],
+}))
+`
+  const out = runPython(script)
+  assert.equal(out.tokenInPayload, false, 'token must never appear in any status payload')
+  assert.ok(out.onlineElapsed < 0.3, `expected concurrent online probes < 0.30s (sum 0.48s), got ${out.onlineElapsed}s`)
+  assert.equal(out.onlineLocalCalls, 0, 'local_capabilities must not run when bridge returns valid capabilities')
+  assert.deepEqual(out.onlineBridge, { reachable: true, version: '0.3.2' })
+  assert.equal(out.onlineCapsOs, 'darwin')
+  assert.equal(out.onlineLanUrl, 'http://10.0.0.2:4097/')
+  assert.equal(out.onlineServiceState, 'running')
+
+  assert.ok(out.offlineElapsed < 0.3, `expected concurrent offline probes < 0.30s (sum 0.48s), got ${out.offlineElapsed}s`)
+  assert.equal(out.offlineLocalCalls, 1, 'local_capabilities must run once when bridge is unreachable')
+  assert.deepEqual(out.offlineBridge, { reachable: false, version: null })
+  assert.equal(out.offlineLanUrl, 'http://10.0.0.2:4097/')
+  assert.equal(out.offlineServiceState, 'running')
+  assert.equal(out.offlineHasCaps, true)
+
+  assert.equal(out.capFailLocalCalls, 1, 'local_capabilities must run once when /api/capabilities fails')
+  assert.equal(out.capFailReachable, true)
+  assert.equal(out.capFailHasCaps, true)
+  assert.equal(out.capEmptyLocalCalls, 1, 'local_capabilities must run once when /api/capabilities returns empty mapping')
+  assert.equal(out.capNonmapLocalCalls, 1, 'local_capabilities must run once when /api/capabilities returns non-mapping')
+  assert.equal(out.meFailLocalCalls, 1, 'local_capabilities must run once when /api/me fails')
+  assert.equal(out.meFailReachable, false)
+})
+
 
