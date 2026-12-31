@@ -366,6 +366,8 @@ m = importlib.util.module_from_spec(spec); sys.modules["pd_probe4"] = m; spec.lo
 tmp = Path(tempfile.mkdtemp())
 (tmp / "Projects" / "alpha" / ".git").mkdir(parents=True)
 (tmp / "Projects" / "beta" / ".git").mkdir(parents=True)
+if not (tmp / "projects").exists():
+    (tmp / "projects").symlink_to(tmp / "Projects")
 (tmp / "work").mkdir()
 (tmp / "logs").mkdir()
 token = "0123456789abcdef" * 4
@@ -402,6 +404,7 @@ def bridge(base, path, tok, **kw):
 
 cfg_before = m.build_config(paths)
 dedupe_check = m._dedupe_scan_dirs(["~/Projects", "~/projects"], tmp)
+dedupe_check_rev = m._dedupe_scan_dirs(["~/projects", "~/Projects"], tmp)
 default_repos_scan = m.default_repos_config(tmp)["scanDirs"]
 sync_file = m.sync_scan_dirs(paths, ["~/Projects", "~/work"], request=down)
 repos_path_body = json.loads((tmp / "repos.json").read_text())
@@ -436,6 +439,7 @@ print(json.dumps({
   "configSourceBefore": cfg_before["scanDirsSource"],
   "configSourceAfter": m.build_config(paths)["scanDirsSource"],
   "dedupeCheck": dedupe_check,
+  "dedupeCheckRev": dedupe_check_rev,
   "defaultReposScan": default_repos_scan,
   "syncFile": sync_file,
   "reposPathBody": repos_path_body,
@@ -468,6 +472,7 @@ print(json.dumps({
   assert.equal(out.configSourceBefore, 'config.json', 'repos.json が無いうちは config.json')
   assert.equal(out.configSourceAfter, 'repos.json')
   assert.deepEqual(out.dedupeCheck, ['~/Projects'])
+  assert.deepEqual(out.dedupeCheckRev, ['~/Projects'])
   assert.deepEqual(out.defaultReposScan, ['~/Projects'])
   assert.equal(out.syncFile.source, 'file', 'ブリッジ停止時はファイルへ直接書く')
   assert.deepEqual(out.syncFile.scanDirs, ['~/Projects', '~/work'])

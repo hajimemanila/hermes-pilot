@@ -884,11 +884,11 @@ def repo_id_from_path(value: str) -> str:
 
 def _real_basename(abs_path: str) -> str:
     """Actual directory name casing on disk (falls back to basename when absent)."""
-    p = Path(abs_path)
     try:
+        p = Path(os.path.realpath(abs_path))
         entries = os.listdir(str(p.parent))
     except OSError:
-        return p.name
+        return Path(abs_path).name
     if p.name in entries:
         return p.name
     lower = p.name.lower()
