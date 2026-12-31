@@ -21,7 +21,9 @@ const token = fs.readFileSync(tokenPath, 'utf8').trim()
 const health = await fetch(`${BASE}/healthz`).then((r) => r.json())
 console.log(`healthz=${JSON.stringify(health)}`)
 
-const ws = new WebSocket(`${BASE.replace(/^http/, 'ws')}/ws/chat?t=${encodeURIComponent(token)}`)
+const ws = new WebSocket(`${BASE.replace(/^http/, 'ws')}/ws/chat`, {
+  headers: { Authorization: `Bearer ${token}` },
+})
 const frames = []
 let nextId = 1
 const waiters = new Map()

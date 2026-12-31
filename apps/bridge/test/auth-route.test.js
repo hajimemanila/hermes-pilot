@@ -453,3 +453,28 @@ test('/healthz returns HMAC proof for nonce and API accepts Authorization: Beare
   }
 })
 
+test('query-string tokens are rejected on /api/capabilities?t= and POST /api/auth/login?token=', async () => {
+  const srv = await startBridge()
+  try {
+    // GET /api/capabilities?t=<token> without Authorization header or hm_session cookie -> 401
+    const capQueryRes = await fetch(`${srv.baseUrl}/api/capabilities?t=${encodeURIComponent(srv.token)}`)
+    assert.equal(capQueryRes.status, 401)
+
+    // POST /api/auth/login?token=<token> with empty JSON body -> 401 and no hm_session cookie
+    const loginQueryRes = await fetch(`${srv.baseUrl}/api/auth/login?token=${encodeURIComponent(srv.token)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    assert.equal(loginQueryRes.status, 401)
+    assert.equal(loginQueryRes.headers.get('set-cookie'), null)
+
+    const entries = readAudit(srv.auditPath)
+    assert.equal(entries.length, 1)
+    assert.equal(entries[0].kind, 'auth.login')
+    assert.equal(entries[0].ok, false)
+  } finally {
+    await srv.stop()
+  }
+})
+
