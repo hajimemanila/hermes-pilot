@@ -1357,7 +1357,12 @@
         .then(function (res) {
           if (res.status === 200 && res.body && res.body.ok) {
             setNote(action === "createBoard" ? t.boardReady : t.reposSaved);
-            load();
+            if (Array.isArray(res.body.repos) && res.body.config) {
+              setData(res.body);
+              setErr(null);
+            } else {
+              load();
+            }
             if (props.onChanged) props.onChanged();
           } else {
             setErr(reasonOf(res, t.failed));

@@ -1120,6 +1120,18 @@ def sync_scan_dirs(
     return {"scanDirs": list(config["scanDirs"]), "source": "bridge" if bridge["ok"] else "file", "bridge": bridge}
 
 
+def _repos_config_summary(config: Mapping[str, Any], home: Path) -> dict[str, Any]:
+    """Summarize ``repos.json`` fields needed by the dashboard Repositories card."""
+    return {
+        "hidden": [shorten_path(p, home) for p in config.get("hidden") or []],
+        "pinned": list(config.get("pinned") or []),
+        "custom": [
+            {"id": c["id"], "label": c["label"], "path": shorten_path(c["path"], home)}
+            for c in config.get("custom") or []
+        ],
+    }
+
+
 def build_repos(
     paths: Optional[Mapping[str, Path]] = None,
     *,
@@ -1128,6 +1140,7 @@ def build_repos(
     """``GET /repos`` — the bridge's merged list, or the file's own rows offline."""
     paths = paths or resolve_paths()
     request = request or bridge_request
+    home = Path(paths["home"])
     token = read_token(paths)
     base = bridge_base(paths)
     payload: dict[str, Any]
@@ -1142,7 +1155,6 @@ def build_repos(
             "scanDirs": raw.get("scanDirs") if isinstance(raw.get("scanDirs"), list) else [],
         }
     except BridgeUnavailable as exc:
-        home = Path(paths["home"])
         config = read_repos_config(paths) or default_repos_config(home)
         payload = {
             "ok": True,
@@ -1153,12 +1165,8 @@ def build_repos(
         }
     # The hidden list lives only in repos.json (the bridge filters it out of the
     # merged list), so the card needs it to offer "unhide".
-    config = read_repos_config(paths) or default_repos_config(Path(paths["home"]))
-    payload["config"] = {
-        "hidden": [shorten_path(p, Path(paths["home"])) for p in config.get("hidden") or []],
-        "pinned": list(config.get("pinned") or []),
-        "custom": [{"id": c["id"], "label": c["label"], "path": shorten_path(c["path"], Path(paths["home"]))} for c in config.get("custom") or []],
-    }
+    config = read_repos_config(paths) or default_repos_config(home)
+    payload["config"] = _repos_config_summary(config, home)
     return redact(payload, token)
 
 
@@ -1202,14 +1210,17 @@ def repos_action(
     repo_id = str(body.get("id") or "").strip()
     config = read_repos_config(paths) or default_repos_config(home)
     bridge_used = False
+    bridge_down = False
+    bridge_answer: Optional[Mapping[str, Any]] = None
     note: Optional[str] = None
 
-    def touch_bridge() -> None:
+    def touch_bridge() -> Optional[dict[str, Any]]:
         """Invalidate the bridge's 30 s scan cache after a file-only edit."""
         try:
-            request(base, "/api/repos/scan", token, method="POST")
+            answer = request(base, "/api/repos/scan", token, method="POST")
         except BridgeUnavailable:
-            pass
+            return None
+        return dict(answer) if isinstance(answer, Mapping) else {}
 
     if action == "add":
         raw = str(body.get("path") or "").strip()
@@ -1226,9 +1237,11 @@ def repos_action(
         try:
             answer = request(base, "/api/repos", token, method="POST", body={"path": absolute, "label": label})
             bridge_used = True
-            if not answer.get("ok", True):
-                return {"ok": False, "code": "bridge_rejected", "error": str(answer.get("error") or "the bridge rejected the path")}
+            bridge_answer = answer if isinstance(answer, Mapping) else {}
+            if not bridge_answer.get("ok", True):
+                return {"ok": False, "code": "bridge_rejected", "error": str(bridge_answer.get("error") or "the bridge rejected the path")}
         except BridgeUnavailable as exc:
+            bridge_down = True
             note = str(exc)
             key = normalize_path(absolute, home)
             config["custom"] = [c for c in config.get("custom") or [] if normalize_path(c.get("path", ""), home) != key]
@@ -1242,10 +1255,11 @@ def repos_action(
         try:
             answer = request(base, f"/api/repos/{urllib.parse.quote(repo_id)}/board", token, method="POST")
             bridge_used = True
+            bridge_answer = answer if isinstance(answer, Mapping) else {}
         except BridgeUnavailable:
             return {"ok": False, "code": "bridge_required", "error": "The bridge must be running to create a board"}
-        if not answer.get("ok", True):
-            return {"ok": False, "code": "board_failed", "error": str(answer.get("error") or "the board could not be created")}
+        if not bridge_answer.get("ok", True):
+            return {"ok": False, "code": "board_failed", "error": str(bridge_answer.get("error") or "the board could not be created")}
     else:  # hide / unhide / pin / unpin
         if not repo_id:
             return {"ok": False, "code": "id_required", "error": "A repository id is required"}
@@ -1257,10 +1271,12 @@ def repos_action(
         if action == "hide":
             try:
                 answer = request(base, f"/api/repos/{urllib.parse.quote(repo_id)}", token, method="DELETE")
-                bridge_used = bool(answer.get("ok", True))
+                bridge_answer = answer if isinstance(answer, Mapping) else {}
+                bridge_used = bool(bridge_answer.get("ok", True))
                 if not bridge_used:
-                    return {"ok": False, "code": "bridge_rejected", "error": str(answer.get("error") or "hide failed")}
+                    return {"ok": False, "code": "bridge_rejected", "error": str(bridge_answer.get("error") or "hide failed")}
             except BridgeUnavailable as exc:
+                bridge_down = True
                 note = str(exc)
                 is_custom = any(normalize_path(c.get("path", ""), home) == key for c in config.get("custom") or [])
                 if is_custom:
@@ -1275,16 +1291,51 @@ def repos_action(
             config["pinned"] = [p for p in pinned if p not in (repo_id, key) and normalize_path(p, home) != key]
         if not bridge_used:
             write_repos_config_atomic(paths, config)
-            touch_bridge()
+            if not bridge_down:
+                scanned = touch_bridge()
+                if scanned is not None:
+                    bridge_used = True
+                    bridge_answer = scanned
 
-    fresh = build_repos(paths, request=request)
-    out: dict[str, Any] = {
-        "ok": True,
-        "action": action,
-        "source": fresh.get("source"),
-        "repos": fresh.get("repos", []),
-        "scanDirs": fresh.get("scanDirs", []),
-    }
+    if bridge_used:
+        if isinstance(bridge_answer, Mapping) and isinstance(bridge_answer.get("repos"), list):
+            summary_config = (
+                read_repos_config(paths) or default_repos_config(home)
+                if action in ("add", "hide")
+                else config
+            )
+            scan_dirs = (
+                bridge_answer["scanDirs"]
+                if isinstance(bridge_answer.get("scanDirs"), list)
+                else list(summary_config.get("scanDirs") or [])
+            )
+            out: dict[str, Any] = {
+                "ok": True,
+                "action": action,
+                "source": "bridge",
+                "repos": bridge_answer["repos"],
+                "scanDirs": scan_dirs,
+                "config": _repos_config_summary(summary_config, home),
+            }
+        else:
+            fresh = build_repos(paths, request=request)
+            out = {
+                "ok": True,
+                "action": action,
+                "source": fresh.get("source"),
+                "repos": fresh.get("repos", []),
+                "scanDirs": fresh.get("scanDirs", []),
+                "config": fresh.get("config", _repos_config_summary(config, home)),
+            }
+    else:
+        out = {
+            "ok": True,
+            "action": action,
+            "source": "file",
+            "repos": local_repos(config, home),
+            "scanDirs": list(config.get("scanDirs") or []),
+            "config": _repos_config_summary(config, home),
+        }
     if note:
         out["notice"] = note
     return redact(out, token)

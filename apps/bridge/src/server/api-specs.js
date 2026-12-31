@@ -82,7 +82,9 @@ export function createSpecsApi(ctx = {}) {
       }
       const r = await repos.createBoard(b)
       auth.audit({ kind: 'repos.board.create', repo: b, board: r.board?.slug ?? null, ok: Boolean(r.ok) })
-      return r.ok ? sendJson(res, 201, r) : sendFailure(res, 400, r)
+      return r.ok
+        ? sendJson(res, 201, { ...r, repos: repos.list({ force: true }), scanDirs: repos.scanDirs() })
+        : sendFailure(res, 400, r)
     }
     if (b && req.method === 'DELETE') {
       if (!writeAllowed(cfg.rate.maxWrites, cfg.rate.windowMs)) {
@@ -91,7 +93,7 @@ export function createSpecsApi(ctx = {}) {
       const r = repos.remove(b)
       auth.audit({ kind: 'repos.remove', repo: b, hidden: r.hidden ?? null, ok: Boolean(r.ok) })
       if (!r.ok) return sendFailure(res, 400, r)
-      return sendJson(res, 200, { ...r, repos: repos.list({ force: true }) })
+      return sendJson(res, 200, { ...r, repos: repos.list({ force: true }), scanDirs: repos.scanDirs() })
     }
     return sendError(res, 404, 'UNKNOWN_ENDPOINT', { path: url.pathname })
   }
