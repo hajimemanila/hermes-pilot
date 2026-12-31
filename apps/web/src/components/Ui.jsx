@@ -636,27 +636,47 @@ export function ToggleChipGroup({ label, labelledBy, className = 'chips', childr
 }
 
 /**
- * チェックリスト行（`.memo-check-row`）の共通プリミティブ
+ * チェックリスト行（既定 `.memo-check-row`）の共通プリミティブ
  * （WCAG 2.2 SC 4.1.2 / SC 1.3.1 / G108 / G117）。
  * - 通常モード: `<button type="button" role="checkbox" aria-checked={...}>`
  * - `readOnly` モード: 2 列カードプレビュー等の表示専用 `<span>` に
  *   ローカライズ済み `.sr-only` 完了状態を添える。
+ * - `baseClassName` を指定すると `.memo-check-row` カード装飾を継承せず、
+ *   `.list-item` 等の別スタイル行でも同じチェックボックスセマンティクスを再利用できる。
  * @param {{
  *   checked?: boolean,
  *   readOnly?: boolean,
+ *   baseClassName?: string,
+ *   checkedClassName?: string,
+ *   glyphClassName?: string,
  *   className?: string,
  *   children?: React.ReactNode,
  * } & React.HTMLAttributes<HTMLElement>} props
  */
-export function CheckItem({ checked = false, readOnly = false, className = '', children, ...rest }) {
+export function CheckItem({
+  checked = false,
+  readOnly = false,
+  baseClassName = 'memo-check-row',
+  checkedClassName,
+  glyphClassName = '',
+  className = '',
+  children,
+  ...rest
+}) {
   const { t } = useI18n()
   const isChecked = Boolean(checked)
-  const cls = ['memo-check-row', isChecked ? 'done' : '', className].filter(Boolean).join(' ')
+  const activeClass = checkedClassName ?? (baseClassName === 'memo-check-row' ? 'done' : 'on')
+  const cls = [baseClassName, isChecked ? activeClass : '', className].filter(Boolean).join(' ')
+  const glyph = (
+    <span className={glyphClassName || undefined} aria-hidden="true">
+      {isChecked ? '☑' : '☐'}
+    </span>
+  )
 
   if (readOnly) {
     return (
       <span className={cls} {...rest}>
-        <span aria-hidden="true">{isChecked ? '☑' : '☐'}</span>
+        {glyph}
         <span>
           {children}{' '}
           <span className="sr-only">{isChecked ? t('common.checkDone') : t('common.checkTodo')}</span>
@@ -667,8 +687,8 @@ export function CheckItem({ checked = false, readOnly = false, className = '', c
 
   return (
     <button type="button" role="checkbox" aria-checked={isChecked} className={cls} {...rest}>
-      <span aria-hidden="true">{isChecked ? '☑' : '☐'}</span>
-      <span>{children}</span>
+      {glyph}
+      {baseClassName === 'memo-check-row' ? <span>{children}</span> : children}
     </button>
   )
 }
@@ -678,11 +698,14 @@ export function CheckItem({ checked = false, readOnly = false, className = '', c
  * （WCAG 2.2 SC 2.1.1 Keyboard / G202, SC 4.1.2 Name, Role, Value / G108, ARIA14, ARIA16）。
  * ネイティブ `<button type="button">` を使い、キーボード（Enter / Space）と
  * スクリーンリーダーの両方から一貫して操作・状態認識できるようにする。
+ * `caret` を渡すと装飾キャレット（`aria-hidden="true"`）を末尾に添える。
  * @param {{
  *   expanded?: boolean,
  *   controls?: string,
  *   'aria-controls'?: string,
  *   'aria-label'?: string,
+ *   caret?: boolean,
+ *   caretClassName?: string,
  *   className?: string,
  *   type?: 'button'|'submit'|'reset',
  *   children?: React.ReactNode,
@@ -693,6 +716,8 @@ export const DisclosureButton = React.forwardRef(function DisclosureButton(
     expanded = false,
     controls,
     'aria-controls': ariaControls,
+    caret = false,
+    caretClassName = 'acc-caret',
     className = '',
     type = 'button',
     children,
@@ -700,16 +725,111 @@ export const DisclosureButton = React.forwardRef(function DisclosureButton(
   },
   ref,
 ) {
+  const isExpanded = Boolean(expanded)
   return (
     <button
       ref={ref}
       type={type}
-      aria-expanded={Boolean(expanded)}
+      aria-expanded={isExpanded}
       aria-controls={controls || ariaControls || undefined}
       className={className || undefined}
       {...rest}
     >
       {children}
+      {caret ? (
+        <span className={caretClassName || undefined} aria-hidden="true">
+          {isExpanded ? '▾' : '▸'}
+        </span>
+      ) : null}
+    </button>
+  )
+})
+
+/**
+ * 主アクションボタンと任意の兄弟サブ操作を横並びにする共通行プリミティブ
+ * （WCAG 2.2 SC 2.1.1 Keyboard / G202, SC 4.1.2 Name, Role, Value / G108, ARIA14, F15, F42）。
+ * インタラクティブ要素を入れ子にせず、非インタラクティブな `<div>` コンテナ内に
+ * ネイティブ `<button type="button">` と兄弟コントロール（`secondary` / `trailing`）を配置する。
+ * @param {{
+ *   className?: string,
+ *   mainClassName?: string,
+ *   mainProps?: React.ButtonHTMLAttributes<HTMLButtonElement>,
+ *   onClick?: React.MouseEventHandler<HTMLButtonElement>,
+ *   onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement>,
+ *   'aria-pressed'?: boolean | 'true' | 'false' | 'mixed',
+ *   'aria-keyshortcuts'?: string,
+ *   secondary?: React.ReactNode,
+ *   trailing?: React.ReactNode,
+ *   children?: React.ReactNode,
+ * } & Omit<React.HTMLAttributes<HTMLDivElement>, 'onClick' | 'onKeyDown'>} props
+ */
+export function SplitActionRow({
+  className = 'list-item list-item-split',
+  mainClassName = 'list-item-main',
+  mainProps,
+  onClick,
+  onKeyDown,
+  'aria-pressed': ariaPressed,
+  'aria-keyshortcuts': ariaKeyShortcuts,
+  secondary = null,
+  trailing = null,
+  children,
+  ...rest
+}) {
+  const {
+    className: extraMainClass = '',
+    type: mainType = 'button',
+    onClick: extraMainClick,
+    onKeyDown: extraMainKeyDown,
+    ...restMainProps
+  } = mainProps || {}
+  const buttonClass = [mainClassName, extraMainClass].filter(Boolean).join(' ')
+  return (
+    <div className={className || undefined} {...rest}>
+      <button
+        type={mainType}
+        className={buttonClass || undefined}
+        aria-pressed={ariaPressed}
+        aria-keyshortcuts={ariaKeyShortcuts}
+        onClick={onClick ?? extraMainClick}
+        onKeyDown={onKeyDown ?? extraMainKeyDown}
+        {...restMainProps}
+      >
+        {children}
+      </button>
+      {secondary ?? trailing}
+    </div>
+  )
+}
+
+/**
+ * ドロワー内ピッカー（`.pick-item`）の選択可能行プリミティブ
+ * （WCAG 2.2 SC 4.1.2 Name, Role, Value / G108 / F15, SC 1.3.1 Info and Relationships / G115, G140）。
+ * 選択状態を `aria-pressed` と `.on` クラスで公開し、装飾チェックマークは `aria-hidden="true"` で隠す。
+ * @param {{
+ *   selected?: boolean,
+ *   className?: string,
+ *   type?: 'button'|'submit'|'reset',
+ *   meta?: React.ReactNode,
+ *   children?: React.ReactNode,
+ * } & React.ButtonHTMLAttributes<HTMLButtonElement>} props
+ */
+export const PickListItem = React.forwardRef(function PickListItem(
+  { selected = false, className = '', type = 'button', meta, children, ...rest },
+  ref,
+) {
+  const isSelected = Boolean(selected)
+  const cls = ['pick-item', isSelected ? 'on' : '', className].filter(Boolean).join(' ')
+  return (
+    <button ref={ref} type={type} className={cls} aria-pressed={isSelected} {...rest}>
+      {children}
+      {meta !== undefined ? (
+        meta
+      ) : (
+        <span className="pick-meta" aria-hidden="true">
+          {isSelected ? '✓' : ''}
+        </span>
+      )}
     </button>
   )
 })

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { DescribedButton, FormField, Sheet, Spinner, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
+import { DescribedButton, FormField, PickListItem, Sheet, Spinner, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { useI18n } from '../i18n/index.js'
 import { localizeError } from '../i18n/lang.js'
@@ -97,9 +97,9 @@ export function CaptureSheet({ board, boards, defaultBoard, onClose, onCreated, 
       {pickOpen ? (
         <div className="pick-list" style={{ marginBottom: 8 }}>
           {(boards ?? []).map((b) => (
-            <button
+            <PickListItem
               key={b.slug}
-              className={`pick-item${targetBoard === b.slug ? ' on' : ''}`}
+              selected={targetBoard === b.slug}
               onClick={() => {
                 setTargetBoard(b.slug)
                 setPickOpen(false)
@@ -109,8 +109,7 @@ export function CaptureSheet({ board, boards, defaultBoard, onClose, onCreated, 
               <span className="pick-main">
                 <span className="pick-title">{b.name}</span>
               </span>
-              <span className="pick-meta">{targetBoard === b.slug ? '✓' : ''}</span>
-            </button>
+            </PickListItem>
           ))}
         </div>
       ) : null}

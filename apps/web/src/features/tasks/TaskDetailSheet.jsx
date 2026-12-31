@@ -13,9 +13,9 @@
  * @param {() => void} [props.onClose] シートを閉じる（親は target を null にする）。
  * @param {(board: string) => void} [props.onChanged] 中断／クローズ後に一覧を取り直す。
  */
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import { api } from '../../api.js'
-import { HoldButton, Icon, Loader, Sheet, Spinner, relTime } from '../../components/Ui.jsx'
+import { DisclosureButton, HoldButton, Icon, Loader, Sheet, Spinner, relTime } from '../../components/Ui.jsx'
 import { CloseActions } from '../../components/CloseActions.jsx'
 import { localizeError } from '../../i18n/lang.js'
 import { useI18n } from '../../i18n/index.js'
@@ -57,6 +57,7 @@ export const STATUS_KEY = {
  */
 function DetailBody({ detail, board, diff, patch, aborting, onToggleDiff, onPickPatch, onAbort, onClosed, notify }) {
   const { t } = useI18n()
+  const diffPanelId = useId()
   const detailBoard = board
   return (
     <>
@@ -93,7 +94,13 @@ function DetailBody({ detail, board, diff, patch, aborting, onToggleDiff, onPick
             <span>{t('tasks.message')}</span>
             <b className="git-msg">{detail.git.subject || '—'}</b>
           </div>
-          <button className="accordion" onClick={() => onToggleDiff(detail.id)}>
+          <DisclosureButton
+            expanded={Boolean(diff)}
+            controls={diffPanelId}
+            caret
+            className="accordion"
+            onClick={() => onToggleDiff(detail.id)}
+          >
             <span className="acc-title">
               {t('tasks.changedFiles')}
               {diff?.ok ? (
@@ -102,59 +109,68 @@ function DetailBody({ detail, board, diff, patch, aborting, onToggleDiff, onPick
                 </span>
               ) : null}
             </span>
-            <span className="acc-caret">{diff ? '▾' : '▸'}</span>
-          </button>
-          {diff ? (
-            diff.loading ? (
-              <div className="row-sub hm-btn-inner" style={{ padding: '6px 4px' }}>
-                <Spinner size={12} />
-                <span>{t('common.loading')}</span>
-              </div>
-            ) : diff.ok ? (
-              <div className="diff-list">
-                {(diff.files ?? []).map((f) => (
-                  <div key={f.path}>
-                    <button
-                      className={`diff-row${patch?.path === f.path ? ' on' : ''}`}
-                      onClick={() => onPickPatch(detail.id, f.path)}
-                    >
-                      <span className="diff-path mono">{f.path}</span>
-                      <span className="diff-nums">
-                        {f.binary ? (
-                          <span className="git-dirty">binary</span>
-                        ) : (
-                          <>
-                            <span className="add">+{f.add}</span> <span className="del">−{f.del}</span>
-                          </>
-                        )}
-                      </span>
-                    </button>
-                    {patch?.path === f.path ? (
-                      patch.loading ? (
-                        <div className="row-sub hm-btn-inner" style={{ padding: '6px 10px' }}>
-                          <Spinner size={12} />
-                          <span>{t('common.loading')}</span>
+          </DisclosureButton>
+          <div id={diffPanelId} hidden={!diff}>
+            {diff ? (
+              diff.loading ? (
+                <div className="row-sub hm-btn-inner" style={{ padding: '6px 4px' }}>
+                  <Spinner size={12} />
+                  <span>{t('common.loading')}</span>
+                </div>
+              ) : diff.ok ? (
+                <div className="diff-list">
+                  {(diff.files ?? []).map((f, idx) => {
+                    const isPatchOpen = patch?.path === f.path
+                    const patchPanelId = `${diffPanelId}-patch-${idx}`
+                    return (
+                      <div key={f.path}>
+                        <DisclosureButton
+                          expanded={isPatchOpen}
+                          controls={patchPanelId}
+                          className={`diff-row${isPatchOpen ? ' on' : ''}`}
+                          onClick={() => onPickPatch(detail.id, f.path)}
+                        >
+                          <span className="diff-path mono">{f.path}</span>
+                          <span className="diff-nums">
+                            {f.binary ? (
+                              <span className="git-dirty">binary</span>
+                            ) : (
+                              <>
+                                <span className="add">+{f.add}</span> <span className="del">−{f.del}</span>
+                              </>
+                            )}
+                          </span>
+                        </DisclosureButton>
+                        <div id={patchPanelId} hidden={!isPatchOpen}>
+                          {isPatchOpen ? (
+                            patch.loading ? (
+                              <div className="row-sub hm-btn-inner" style={{ padding: '6px 10px' }}>
+                                <Spinner size={12} />
+                                <span>{t('common.loading')}</span>
+                              </div>
+                            ) : patch.ok ? (
+                              <pre className="patch">{patch.text}</pre>
+                            ) : (
+                              <div className="row-sub" style={{ padding: '6px 10px' }}>
+                                {localizeError(patch)}
+                              </div>
+                            )
+                          ) : null}
                         </div>
-                      ) : patch.ok ? (
-                        <pre className="patch">{patch.text}</pre>
-                      ) : (
-                        <div className="row-sub" style={{ padding: '6px 10px' }}>
-                          {localizeError(patch)}
-                        </div>
-                      )
-                    ) : null}
-                  </div>
-                ))}
-                {!(diff.files ?? []).length ? <div className="empty">{t('tasks.noDiff')}</div> : null}
-                {diff.truncated ? <div className="row-sub">{t('tasks.diffLimit')}</div> : null}
-                {diff.dirty ? <div className="row-sub">{t('tasks.dirtyNote')}</div> : null}
-              </div>
-            ) : (
-              <div className="row-sub" style={{ padding: '6px 4px' }}>
-                {localizeError(diff)}
-              </div>
-            )
-          ) : null}
+                      </div>
+                    )
+                  })}
+                  {!(diff.files ?? []).length ? <div className="empty">{t('tasks.noDiff')}</div> : null}
+                  {diff.truncated ? <div className="row-sub">{t('tasks.diffLimit')}</div> : null}
+                  {diff.dirty ? <div className="row-sub">{t('tasks.dirtyNote')}</div> : null}
+                </div>
+              ) : (
+                <div className="row-sub" style={{ padding: '6px 4px' }}>
+                  {localizeError(diff)}
+                </div>
+              )
+            ) : null}
+          </div>
         </>
       ) : null}
 

@@ -9,7 +9,7 @@
  * 行の key（`task.id` / `b.id`）・空状態の文言・スクロール位置は変えない。
  */
 import React, { useMemo } from 'react'
-import { DescribedButton, HoldButton, Icon, Loader, RefreshButton, relTime } from '../../components/Ui.jsx'
+import { DescribedButton, HoldButton, Icon, Loader, RefreshButton, SplitActionRow, relTime } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { ArchitectJobBar } from '../../components/ArchitectJobBar.jsx'
 import { CoherenceBanner } from '../../components/CoherenceBanner.jsx'
@@ -412,13 +412,14 @@ export function TaskListView({
         {shownTasks.map((task) => {
           const row = organizeRowView(task, organizeSel)
           const archived = isArchivedTask(task)
-          const cls = ['row', archived ? 'is-archived' : '', row.selected ? 'on' : '', organize && !row.archivable ? 'is-locked' : '']
+          const cls = ['row row-split', archived ? 'is-archived' : '', row.selected ? 'on' : '', organize && !row.archivable ? 'is-locked' : '']
             .filter(Boolean)
             .join(' ')
           return (
-          <button
+          <SplitActionRow
             key={task.id}
             className={cls}
+            mainClassName="row-split-main"
             aria-pressed={organize ? row.selected : undefined}
             onClick={() => {
               haptic('tap')
@@ -430,6 +431,20 @@ export function TaskListView({
               }
               openTask(task)
             }}
+            secondary={
+              task.git?.head && task.discord ? (
+                <a
+                  className="git-dc"
+                  href={task.discord.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={t('tasks.openInDiscord')}
+                  aria-label={`${t('tasks.openInDiscord')}: ${task.title}`}
+                >
+                  Discord
+                </a>
+              ) : null
+            }
           >
             {organize ? (
               <span className="spec-check organize-check" aria-hidden="true">
@@ -452,31 +467,11 @@ export function TaskListView({
                   <span className="git-sha">{task.git.head}</span>
                   <span className="git-subject">{task.git.subject || t('tasks.noMessage')}</span>
                   {task.git.dirty ? <span className="git-dirty">{t('tasks.uncommitted')}</span> : null}
-                  {task.discord ? (
-                    <span
-                      className="git-dc"
-                      role="link"
-                      tabIndex={0}
-                      title={t('tasks.openInDiscord')}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        window.open(task.discord.url, '_blank', 'noopener')
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.stopPropagation()
-                          window.open(task.discord.url, '_blank', 'noopener')
-                        }
-                      }}
-                    >
-                      Discord
-                    </span>
-                  ) : null}
                 </span>
               ) : null}
             </span>
             <Icon name="chevron" size={16} />
-          </button>
+          </SplitActionRow>
           )
         })}
       </div>

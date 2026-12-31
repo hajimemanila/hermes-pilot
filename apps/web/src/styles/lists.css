@@ -224,6 +224,40 @@
   background: var(--surface);
 }
 
+.row-split {
+  padding: 0;
+  gap: 6px;
+}
+
+.row-split:active {
+  background: transparent;
+}
+
+.row-split-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 11px 10px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.row-split-main:active {
+  background: var(--surface);
+}
+
+.row-split .git-dc {
+  margin-right: 10px;
+}
+
 .row.on {
   background: var(--rec-bg);
   box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--line-strong);
