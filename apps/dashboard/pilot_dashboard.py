@@ -7,10 +7,10 @@ be tested without FastAPI, a live bridge, or a real launchd/systemd.
 
 Design notes
 ------------
-* **Token never leaves this process.** The bridge accepts ``?t=<token>`` for GET
-  requests (``apps/bridge/src/auth.js`` → ``authorized``). We read the token from
-  ``<dataDir>/token`` (0600) only to call the bridge from Python, and every
-  payload that goes back to the browser is passed through :func:`redact`.
+* **Token never leaves this process.** The bridge authenticates via
+  ``Authorization: Bearer <token>`` (``apps/bridge/src/auth.js`` → ``authorized``).
+  We read the token from ``<dataDir>/token`` (0600) only to call the bridge from
+  Python, and every payload that goes back to the browser is passed through :func:`redact`.
 * **Stdlib only.** No ``requests``; ``urllib`` is enough for a few loopback GETs.
 * **Injected side effects.** Service probing, the bridge fetch, LAN detection and
   the CLI spawn are parameters with real defaults, so tests pass fakes.

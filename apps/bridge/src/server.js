@@ -718,7 +718,7 @@ const server = http.createServer(async (req, res) => {
       return
     }
 
-    // ワンタップ QR ペアリング: `?token=` を HttpOnly Cookie に交換する（SPEC §8.2）。
+    // ワンタップ QR ペアリング: JSON ボディ `{ token }` を HttpOnly Cookie に交換する（SPEC §8.2）。
     // 殻（/ と /assets）は公開なので、未ログインでもこの 1 本だけは叩ける。
     // 照合は auth.exchange（定数時間比較）に任せ、成功時だけ Cookie を返す。
     if (url.pathname === '/api/auth/login') {

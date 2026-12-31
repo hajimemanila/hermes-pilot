@@ -4,7 +4,7 @@ import path from 'node:path'
 import { writeJsonAtomic } from './lib/atomic.js'
 
 /**
- * ワンタイム・ペアリングコード（SPEC §8.2 の `?pair=<one-time token>`）。
+ * ワンタイム・ペアリングコード（SPEC §8.2、ペアリング URL は `?token=<code>`）。
  *
  * アプリトークン（256-bit hex = 64 文字）をそのまま URL に載せると
  * QR が高密度になり、端末（80x24）に出すと行が溢れてカメラが読めない。
