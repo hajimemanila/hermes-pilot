@@ -21,6 +21,13 @@ import {
   transportOwnerProblems, unusedErrorDetails, writeOwnerProblems,
 } from '../../../scripts/check-coherence.mjs'
 import { deadExportProblems } from '../../../scripts/lib/coherence-guards.mjs'
+import { analyzeCoherence } from '../src/coherence.js'
+import {
+  MAX_FORBIDDEN_PATTERNS,
+  MAX_PATTERN_LENGTH,
+  globToRegExp,
+  validateSafeRegex,
+} from '../src/coherence/pattern-safety.js'
 
 /** 一時ディレクトリを作る。 */
 function tempDir(prefix = 'hm-coherence-') {
@@ -791,4 +798,74 @@ test('stripComments: preserves exact character length and newline offsets across
   assert.equal(stripComments(samples[0]), samples[0])
   assert.ok(stripComments(samples[1]).includes('https://example.com/*') && !stripComments(samples[1]).includes('trailing'))
   assert.ok(stripComments(samples[2]).includes('line1 // keep') && !stripComments(samples[2]).includes('comment'))
+})
+
+test('forbiddenPatterns safety: rejects ReDoS, backreferences, oversized patterns, and excess lists as soft signals while keeping valid hardFails', async () => {
+  // Direct static validator checks
+  assert.equal(validateSafeRegex('(a+)+$').ok, false)
+  assert.equal(validateSafeRegex('([a-zA-Z]+)*$').ok, false)
+  assert.equal(validateSafeRegex('(a|aa)+$').ok, false)
+  assert.equal(validateSafeRegex('((a|b))+$').ok, false)
+  assert.equal(validateSafeRegex('(a+)\\1').ok, false)
+  assert.equal(validateSafeRegex('a+a+').ok, false)
+  assert.equal(validateSafeRegex('a'.repeat(MAX_PATTERN_LENGTH + 1)).ok, false)
+  assert.equal(validateSafeRegex("spawn(Sync)?\\(\\s*['\"`](agy|gemini|claude|codex)['\"`]").ok, true)
+  assert.equal(validateSafeRegex('~/\\.legacy/skills|\\.old/skills').ok, true)
+
+  const root = ruleFixture({
+    'src/canary.js': `${'a'.repeat(25)}!\nconst x = spawn('claude')\n`,
+    'src/long-line.js': `${'a'.repeat(50000)}!\n`,
+    '.hermes-coherence.json': JSON.stringify({
+      forbiddenPatterns: [
+        { pattern: '(a+)+$', message: 'canary redos' },
+        { pattern: '(a|aa)+$', message: 'alt redos' },
+        { pattern: '(a+)\\1', message: 'backref' },
+        { pattern: 'x'.repeat(MAX_PATTERN_LENGTH + 10), message: 'too long' },
+        { pattern: "spawn(Sync)?\\(\\s*['\"`](agy|gemini|claude|codex)['\"`]", message: 'no external cli' },
+        { pattern: 'a+_b+_c', message: 'bounded linear-ish check' },
+      ],
+    }),
+  })
+  const t0 = performance.now()
+  const report = await analyzeCoherence(root, { gitHotspots: async () => [] })
+  const elapsedMs = performance.now() - t0
+  assert.ok(elapsedMs < 500, `analyzeCoherence must not stall on ReDoS patterns (took ${elapsedMs}ms)`)
+  assert.equal(report.ok, false)
+  assert.equal(report.hardFails.length, 1)
+  assert.equal(report.hardFails[0].message, 'no external cli')
+  assert.equal(report.hardFails[0].files[0].file, 'src/canary.js')
+  const rejected = report.softSignals.filter((s) => s.rule === 'forbidden-pattern')
+  assert.equal(rejected.length, 4)
+  assert.ok(rejected.every((s) => s.severity === 'soft' && /unsafe pattern rejected/.test(s.message)))
+
+  // Excessive forbiddenPatterns list is capped and emits a soft signal
+  const manyPatterns = Array.from({ length: MAX_FORBIDDEN_PATTERNS + 5 }, (_, i) => ({ pattern: `PAT_${i}` }))
+  const excessRoot = ruleFixture({
+    'src/app.js': 'const a = PAT_0\nconst b = PAT_68\n',
+    '.hermes-coherence.json': JSON.stringify({ forbiddenPatterns: manyPatterns }),
+  })
+  const excessReport = await analyzeCoherence(excessRoot, { gitHotspots: async () => [] })
+  assert.ok(excessReport.hardFails.some((h) => h.pattern === 'PAT_0'))
+  assert.equal(excessReport.hardFails.some((h) => h.pattern === 'PAT_68'), false)
+  assert.ok(excessReport.softSignals.some((s) => s.rule === 'forbidden-pattern' && /exceeds limit/.test(s.message)))
+})
+
+test('globToRegExp hardening: collapses repeated ** wildcards and bounds glob length without backtracking', () => {
+  const repeated = globToRegExp('**/**/**/**/**/**/**/**/target.js')
+  const t0 = performance.now()
+  assert.equal(repeated.test('a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/other.ts'), false)
+  assert.ok(performance.now() - t0 < 50, 'collapsed glob must fail fast')
+  assert.equal(repeated.test('a/b/target.js'), true)
+  assert.equal(repeated.test('target.js'), true)
+
+  const deepGlob = globToRegExp('apps/bridge/test/**/*.js')
+  assert.equal(deepGlob.test('apps/bridge/test/a/b/c.js'), true)
+  assert.equal(deepGlob.test('apps/bridge/test/c.js'), true)
+  assert.equal(deepGlob.test('apps/bridge/src/c.js'), false)
+
+  const oversized = globToRegExp(`${'a/'.repeat(150)}x.js`)
+  assert.equal(oversized.test(`${'a/'.repeat(150)}x.js`), false)
+
+  const tooManyWildcards = globToRegExp('*a*a*a*a*a*a*a*a*a*b')
+  assert.equal(tooManyWildcards.test('aaaaaaaaaaaaaaaaaaaaaaaaac'), false)
 })

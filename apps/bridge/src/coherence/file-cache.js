@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { MAX_PATTERN_LINE_LENGTH, MAX_PRECHECK_TEXT_LENGTH } from './pattern-safety.js'
 
 /** 負債マーカー（Layer 1 の `debt-spike`）。 */
 const DEBT_RE = /\b(TODO|FIXME|HACK|XXX)\b/g
@@ -50,10 +51,12 @@ function matchCompiledPatterns(text, rel, compiledPatterns) {
     const rule = compiledPatterns[ruleIdx]
     if (rule.globs && !rule.globs.some((g) => g.test(rel))) continue
     if (rule.except && rule.except.some((g) => g.test(rel))) continue
-    if (rule.canPrecheck && !rule.re.test(text)) continue
+    if (rule.canPrecheck && text.length <= MAX_PRECHECK_TEXT_LENGTH && !rule.re.test(text)) continue
     if (splitLines === null) splitLines = text.split('\n')
     for (let i = 0; i < splitLines.length; i += 1) {
-      if (rule.re.test(splitLines[i])) {
+      const rawLine = splitLines[i]
+      const line = rawLine.length > MAX_PATTERN_LINE_LENGTH ? rawLine.slice(0, MAX_PATTERN_LINE_LENGTH) : rawLine
+      if (rule.re.test(line)) {
         hits.push({ ruleIdx, line: i + 1 })
         break
       }
