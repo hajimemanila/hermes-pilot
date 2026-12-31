@@ -75,6 +75,7 @@ export const ERROR_MESSAGES = {
 
   // --- review / sheet / approval（review.js） ---
   NO_SHEET: 'This task has no sheet',
+  INVALID_SHEET: 'The sheet path is invalid',
   SHEET_MISSING: 'Sheet not found',
   DATA_MISSING: 'sheet.json is missing',
   REVIEW_ALREADY_ANSWERED: 'The same answer is already saved',

@@ -2002,4 +2002,180 @@ test('injectReviewBridge escapes </script>, &, U+2028, and U+2029 in taskId', ()
   assert.equal(vm.runInNewContext(taskLine[1]), evilId)
 })
 
+const TINY_PNG_B64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0dcAAAAASUVORK5CYII='
+const TINY_PNG_DATA_URL = `data:image/png;base64,${TINY_PNG_B64}`
+
+test('answer と remix は symlink された sheets/ や出力ファイル経由の許可ルート外書き込みを拒否する', async () => {
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-sheet-outside-'))
+  const outsideAns = path.join(outsideDir, 'existing.answer.json')
+  const outsideTxt = path.join(outsideDir, 'existing.answer.txt')
+  const outsideRemix = path.join(outsideDir, 'existing.remix.json')
+  fs.writeFileSync(outsideAns, JSON.stringify({ sentinel: 'answer' }))
+  fs.writeFileSync(outsideTxt, 'sentinel-text')
+  fs.writeFileSync(outsideRemix, JSON.stringify({ sentinel: 'remix' }))
+
+  const { root, workdir } = annoBoard([
+    { id: 't_symdir', body: '[review] label=symdir sheet=sheets/escape-dir/canary.json', status: 'blocked' },
+    { id: 't_symans', body: '[review] label=symans sheet=sheets/safe/ans-link.json', status: 'blocked' },
+    { id: 't_symtxt', body: '[review] label=symtxt sheet=sheets/safe/txt-link.json', status: 'blocked' },
+    { id: 't_symremix', body: '[review] label=symremix sheet=sheets/safe/remix-link.json', status: 'blocked' },
+    { id: 't_fresh_ok', body: '[review] label=fresh-ok sheet=sheets/fresh/new-sub/ok.json', status: 'blocked' },
+  ])
+
+  fs.mkdirSync(path.join(workdir, 'sheets', 'safe'), { recursive: true })
+  fs.symlinkSync(outsideDir, path.join(workdir, 'sheets', 'escape-dir'))
+  fs.symlinkSync(outsideAns, path.join(workdir, 'sheets', 'safe', 'ans-link.answer.json'))
+  fs.symlinkSync(outsideTxt, path.join(workdir, 'sheets', 'safe', 'txt-link.answer.txt'))
+  fs.symlinkSync(outsideRemix, path.join(workdir, 'sheets', 'safe', 'remix-link.remix.json'))
+
+  const calls = []
+  const api = createReview(
+    { kanbanRoot: path.join(root, 'kanban') },
+    {
+      runKanban: async (args) => {
+        calls.push(args)
+        return { code: 0, out: 'ok' }
+      },
+    },
+  )
+
+  const ansPayload = { answers: [{ id: 'q1', choice: 'A', note: 'canary' }], global: 'canary' }
+  const remixPayload = { questionId: 'q1', reason: 'alternative', hint: 'canary' }
+
+  const rAnsDir = await api.answer('t_symdir', ansPayload)
+  assert.equal(rAnsDir.ok, false)
+  assert.equal(rAnsDir.code, 'INVALID_SHEET')
+  assert.equal(fs.existsSync(path.join(outsideDir, 'canary.answer.json')), false)
+  assert.equal(fs.existsSync(path.join(outsideDir, 'canary.answer.txt')), false)
+
+  const rAnsFile = await api.answer('t_symans', ansPayload)
+  assert.equal(rAnsFile.ok, false)
+  assert.equal(rAnsFile.code, 'INVALID_SHEET')
+  assert.deepEqual(JSON.parse(fs.readFileSync(outsideAns, 'utf8')), { sentinel: 'answer' })
+
+  const rTxtFile = await api.answer('t_symtxt', ansPayload)
+  assert.equal(rTxtFile.ok, false)
+  assert.equal(rTxtFile.code, 'INVALID_SHEET')
+  assert.equal(fs.readFileSync(outsideTxt, 'utf8'), 'sentinel-text')
+
+  const rRemixDir = await api.remix('t_symdir', remixPayload)
+  assert.equal(rRemixDir.ok, false)
+  assert.equal(rRemixDir.code, 'INVALID_SHEET')
+  assert.equal(fs.existsSync(path.join(outsideDir, 'canary.remix.json')), false)
+
+  const rRemixFile = await api.remix('t_symremix', remixPayload)
+  assert.equal(rRemixFile.ok, false)
+  assert.equal(rRemixFile.code, 'INVALID_SHEET')
+  assert.deepEqual(JSON.parse(fs.readFileSync(outsideRemix, 'utf8')), { sentinel: 'remix' })
+
+  assert.equal(calls.length, 0, '拒否された answer/remix で kanban CLI を呼ばない')
+
+  // 未作成のサブディレクトリ配下でも許可ルート内なら正常に保存できる
+  const rAnsOk = await api.answer('t_fresh_ok', ansPayload)
+  assert.equal(rAnsOk.ok, true)
+  assert.equal(fs.existsSync(path.join(workdir, 'sheets', 'fresh', 'new-sub', 'ok.answer.json')), true)
+  assert.equal(fs.existsSync(path.join(workdir, 'sheets', 'fresh', 'new-sub', 'ok.answer.txt')), true)
+
+  const rRemixOk = await api.remix('t_fresh_ok', remixPayload)
+  assert.equal(rRemixOk.ok, true)
+  assert.equal(fs.existsSync(path.join(workdir, 'sheets', 'fresh', 'new-sub', 'ok.remix.json')), true)
+})
+
+test('createFromImage は symlink された shots/ 経由の許可ルート外書き込みを拒否し、通常の shots/ は許可する', async () => {
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-fromimg-outside-'))
+  const { root, workdir } = annoBoard([])
+  const dummyRepo = path.join(root, 'repo')
+  fs.mkdirSync(path.join(dummyRepo, '.git'), { recursive: true })
+
+  // annoBoard が作った shots/ を削除して外部ディレクトリへの symlink に置き換える
+  fs.rmSync(path.join(workdir, 'shots'), { recursive: true, force: true })
+  fs.symlinkSync(outsideDir, path.join(workdir, 'shots'))
+
+  const calls = []
+  const api = createReview(
+    { kanbanRoot: path.join(root, 'kanban') },
+    {
+      targets: () => [{ id: 'repo', label: 'Repo', path: dummyRepo }],
+      runKanban: async (args) => {
+        calls.push(args)
+        return { code: 0, stdout: 'created t_1234abcd\n', out: 'created t_1234abcd\n' }
+      },
+    },
+  )
+
+  const rSym = await api.createFromImage({
+    source: 'upload',
+    image: TINY_PNG_DATA_URL,
+    title: 'canary-shot',
+    target: dummyRepo,
+  })
+  assert.equal(rSym.ok, false)
+  assert.equal(rSym.code, 'BAD_PATH')
+  assert.deepEqual(fs.readdirSync(outsideDir), [], '外部ディレクトリにファイルが書かれない')
+  assert.equal(calls.length, 0, '拒否された createFromImage で kanban CLI を呼ばない')
+
+  // symlink を外して未作成ディレクトリにすると通常通り書き出せる
+  fs.unlinkSync(path.join(workdir, 'shots'))
+  const rOk = await api.createFromImage({
+    source: 'upload',
+    image: TINY_PNG_DATA_URL,
+    title: 'fresh-shot',
+    target: dummyRepo,
+  })
+  assert.equal(rOk.ok, true)
+  assert.equal(fs.existsSync(path.join(workdir, rOk.image)), true)
+})
+
+test('saveAnnotation は symlink された出力先への許可ルート外書き込みを拒否し、通常パスは許可する', async () => {
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-saveanno-outside-'))
+  const outsidePng = path.join(outsideDir, 'existing.annotated.png')
+  const outsideJson = path.join(outsideDir, 'existing.annotation.json')
+  fs.writeFileSync(outsidePng, Buffer.from('sentinel-png'))
+  fs.writeFileSync(outsideJson, JSON.stringify({ sentinel: 'annotation' }))
+
+  const { root, workdir } = annoBoard([
+    { id: 't_ann_sym', body: '[review] label=ann-sym image=shots/base-ann.png', status: 'blocked' },
+    { id: 't_json_sym', body: '[review] label=json-sym image=shots/base-json.png', status: 'blocked' },
+    { id: 't_ok', body: '[review] label=ok image=shots/base-ok.png', status: 'blocked' },
+  ])
+
+  const pngBuf = Buffer.from(TINY_PNG_B64, 'base64')
+  fs.writeFileSync(path.join(workdir, 'shots', 'base-ann.png'), pngBuf)
+  fs.writeFileSync(path.join(workdir, 'shots', 'base-json.png'), pngBuf)
+  fs.writeFileSync(path.join(workdir, 'shots', 'base-ok.png'), pngBuf)
+
+  fs.symlinkSync(outsidePng, path.join(workdir, 'shots', 'base-ann.annotated.png'))
+  fs.symlinkSync(outsideJson, path.join(workdir, 'shots', 'base-json.annotation.json'))
+
+  const calls = []
+  const api = createReview(
+    { kanbanRoot: path.join(root, 'kanban') },
+    {
+      runKanban: async (args) => {
+        calls.push(args)
+        return { code: 0, out: 'ok' }
+      },
+    },
+  )
+
+  const rAnnSym = await api.saveAnnotation('t_ann_sym', { annotated_image: TINY_PNG_DATA_URL, note: 'canary' })
+  assert.equal(rAnnSym.ok, false)
+  assert.equal(rAnnSym.code, 'INVALID_IMAGE')
+  assert.equal(fs.readFileSync(outsidePng, 'utf8'), 'sentinel-png')
+
+  const rJsonSym = await api.saveAnnotation('t_json_sym', { annotated_image: TINY_PNG_DATA_URL, note: 'canary' })
+  assert.equal(rJsonSym.ok, false)
+  assert.equal(rJsonSym.code, 'INVALID_IMAGE')
+  assert.deepEqual(JSON.parse(fs.readFileSync(outsideJson, 'utf8')), { sentinel: 'annotation' })
+
+  assert.equal(calls.length, 0, '拒否された saveAnnotation で kanban CLI を呼ばない')
+
+  const rOk = await api.saveAnnotation('t_ok', { annotated_image: TINY_PNG_DATA_URL, note: 'looks good' })
+  assert.equal(rOk.ok, true)
+  assert.equal(fs.existsSync(path.join(workdir, 'shots', 'base-ok.annotated.png')), true)
+  assert.equal(fs.existsSync(path.join(workdir, 'shots', 'base-ok.annotation.json')), true)
+})
+
+
 

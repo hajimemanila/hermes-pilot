@@ -13,6 +13,7 @@ import { outputOf } from '../lib/cli.js'
 import { isSafeVisualMockRel, parseReviewLine } from './parse.js'
 import { opsText } from './text.js'
 import { writeFileAtomic, writeJsonAtomic } from '../lib/atomic.js'
+import { resolveContainedWritePath as defaultResolveContainedWritePath } from './boards.js'
 
 export function createReviewMedia(ctx = {}) {
   const {
@@ -23,6 +24,7 @@ export function createReviewMedia(ctx = {}) {
     reviewRoot,
     workdir,
     resolveInside,
+    resolveContainedWritePath = defaultResolveContainedWritePath,
     writeRootFor,
     readJsonIfExists,
     bodyOf,
@@ -158,8 +160,6 @@ export function createReviewMedia(ctx = {}) {
     if (!transitions.canApply('annotation.fresh', b.status)) {
       return { ok: false, code: 'NOT_WAITING', status: b.status, params: { status: b.status } }
     }
-    if (payload?.chat) rememberTaskChat(id, payload.chat)
-
     const raw = String(payload?.annotated_image || '')
     const m = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(raw)
     if (!m) return { ok: false, code: 'BAD_IMAGE' }
@@ -175,9 +175,13 @@ export function createReviewMedia(ctx = {}) {
     const ext = m[1] === 'image/png' ? '.png' : '.jpg'
     const relAnnotated = ak.image.replace(/\.(png|jpe?g)$/i, `.annotated${ext}`)
     const relJson = ak.image.replace(/\.(png|jpe?g)$/i, '.annotation.json')
-    const targetRoot = writeRootFor(ak.image, b)
-    const annotatedAbs = path.resolve(targetRoot, relAnnotated)
-    const jsonAbs = path.resolve(targetRoot, relJson)
+    const targetRoot = path.resolve(writeRootFor(ak.image, b))
+    const resolvedAnnotated = resolveContainedWritePath(targetRoot, relAnnotated)
+    const resolvedJson = resolveContainedWritePath(targetRoot, relJson)
+    if (!resolvedAnnotated || !resolvedJson) return { ok: false, code: 'INVALID_IMAGE' }
+    const annotatedAbs = resolvedAnnotated.abs
+    const jsonAbs = resolvedJson.abs
+    if (payload?.chat) rememberTaskChat(id, payload.chat)
 
     const existing = readJsonIfExists(jsonAbs)
     if (existing && existing.image_sha256 === sha) {

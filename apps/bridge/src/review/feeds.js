@@ -13,6 +13,7 @@ import { opsText } from './text.js'
 import { writeFileAtomic } from '../lib/atomic.js'
 import { safeList } from '../lib/safe.js'
 import { isSafeBoardSlug, resolveBoardDir } from '../lib/board-slug.js'
+import { resolveContainedWritePath as defaultResolveContainedWritePath } from './boards.js'
 
 export function createReviewFeeds(ctx = {}) {
   const {
@@ -23,6 +24,7 @@ export function createReviewFeeds(ctx = {}) {
     reviewRoot,
     workdir,
     resolveInside,
+    resolveContainedWritePath = defaultResolveContainedWritePath,
     bodyOf,
     readTaskChats,
     rememberTaskChat,
@@ -242,8 +244,9 @@ export function createReviewFeeds(ctx = {}) {
       .slice(0, 12)
     const label = `${slugOf(payload?.slug || title)}-${stamp}`
     const relShot = `shots/${label}-1${ext}`
-    const shotAbs = path.resolve(writeRoot, relShot)
-    writeFileAtomic(shotAbs, buf)
+    const resolvedShot = resolveContainedWritePath(writeRoot, relShot)
+    if (!resolvedShot) return { ok: false, code: 'BAD_PATH' }
+    writeFileAtomic(resolvedShot.abs, buf)
 
     // 起票した会話へ完了報告を返す宛先（レビュー chat-badge-01 q1=A の「紐づけ」）。
     // 注釈タスクは bridge が本文を組み立てるので、端末が渡さないと `chat=` が付かず
