@@ -159,3 +159,53 @@ test('boardWorkdir は SQLite を開かずに board.json の default_workdir だ
   assert.equal(kanban.boardWorkdir('missing-board'), null)
   assert.equal(kanban.boardWorkdir(''), null)
 })
+
+test('boardMeta は SQLite を開かずに単一ボードのメタデータだけを返し、存在しない板・不正スラッグは null', () => {
+  const dir = tmp('hm-board-meta-')
+  const root = path.join(dir, 'kanban')
+  const alphaDir = path.join(root, 'boards', 'alpha')
+  fs.mkdirSync(alphaDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(alphaDir, 'board.json'),
+    JSON.stringify({ slug: 'alpha', name: 'Alpha', icon: '🚀', archived: false, default_workdir: '/tmp/work/alpha' }),
+  )
+  // SQLite が壊れていても boardMeta は SQLite を開かないため正常に読める
+  fs.writeFileSync(path.join(alphaDir, 'kanban.db'), 'corrupt-sqlite-bytes')
+
+  const noWdDir = path.join(root, 'boards', 'nowd')
+  fs.mkdirSync(noWdDir, { recursive: true })
+  fs.writeFileSync(path.join(noWdDir, 'board.json'), JSON.stringify({ slug: 'nowd', name: 'NoWD' }))
+
+  const noJsonDir = path.join(root, 'boards', 'bare')
+  fs.mkdirSync(noJsonDir, { recursive: true })
+
+  // boardsRoot 直下の通常ファイルはボード扱いしない
+  fs.writeFileSync(path.join(root, 'boards', 'not-a-dir'), 'file')
+
+  const kanban = createKanban(cfgFor(dir))
+  assert.deepEqual(kanban.boardMeta('alpha'), {
+    slug: 'alpha',
+    name: 'Alpha',
+    icon: '🚀',
+    archived: false,
+    workdir: '/tmp/work/alpha',
+  })
+  assert.deepEqual(kanban.boardMeta('nowd'), {
+    slug: 'nowd',
+    name: 'NoWD',
+    icon: '📋',
+    archived: false,
+    workdir: null,
+  })
+  assert.deepEqual(kanban.boardMeta('bare'), {
+    slug: 'bare',
+    name: 'bare',
+    icon: '📋',
+    archived: false,
+    workdir: null,
+  })
+  assert.equal(kanban.boardMeta('not-a-dir'), null)
+  assert.equal(kanban.boardMeta('missing-board'), null)
+  assert.equal(kanban.boardMeta('../escaped'), null)
+  assert.equal(kanban.boardMeta(''), null)
+})

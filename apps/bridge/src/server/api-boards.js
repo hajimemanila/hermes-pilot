@@ -5,7 +5,7 @@
  * 依存（cfg・各クライアント・送信ヘルパ）は `ctx` で受け取る。
  */
 import { injectReviewBridge, reviewMockHeaders, reviewSheetHeaders, reviewViewHeaders, reviewViewHtml } from '../review.js'
-import { detectProjectPreview, readPreviewFile } from '../preview.js'
+import { detectProjectPreview, readPreviewFileAsync } from '../preview.js'
 import { DEFAULT_CONCURRENCY, mapWithConcurrency } from '../lib/async-pool.js'
 import { isSafeBoardSlug } from '../lib/board-slug.js'
 
@@ -34,6 +34,20 @@ export function createBoardsApi(ctx = {}) {
     nudgeWatchers,
   } = ctx
 
+  function resolvePreviewBoard(slug) {
+    if (typeof kanban?.boardMeta === 'function') {
+      return kanban.boardMeta(slug) ?? null
+    }
+    if (typeof kanban?.boardWorkdir === 'function') {
+      const workdir = kanban.boardWorkdir(slug)
+      return workdir ? { slug, workdir } : null
+    }
+    if (typeof kanban?.boards === 'function') {
+      return kanban.boards().find((x) => x && x.slug === slug) ?? null
+    }
+    return null
+  }
+
   async function handleBoards(req, res, url, seg) {
     const [, a, b, c, d, e] = seg
     // /api/boards                                        … ボード一覧
@@ -44,12 +58,12 @@ export function createBoardsApi(ctx = {}) {
     if (!b) return sendJson(res, 200, { boards: kanban.boards() })
     if (!isSafeBoardSlug(b)) return sendError(res, 400, 'BOARD_NAME_INVALID')
     if (b && c === 'preview' && !d && req.method === 'GET') {
-      const boardObj = typeof kanban.boards === 'function' ? kanban.boards().find((x) => x && x.slug === b) : null
+      const boardObj = resolvePreviewBoard(b)
       if (!boardObj) return sendError(res, 404, 'BOARD_NOT_FOUND', { board: b })
       return sendJson(res, 200, detectProjectPreview(boardObj.workdir, b))
     }
     if (b && c === 'preview-files' && req.method === 'GET') {
-      const boardObj = typeof kanban.boards === 'function' ? kanban.boards().find((x) => x && x.slug === b) : null
+      const boardObj = resolvePreviewBoard(b)
       if (!boardObj) return sendError(res, 404, 'BOARD_NOT_FOUND', { board: b })
       if (!d && !url.pathname.endsWith('/')) {
         res.writeHead(302, { location: `/api/boards/${encodeURIComponent(b)}/preview-files/` })
@@ -64,7 +78,7 @@ export function createBoardsApi(ctx = {}) {
       } catch {
         return sendError(res, 400, 'BAD_REQUEST')
       }
-      const r = readPreviewFile(boardObj.workdir, b, rel)
+      const r = await readPreviewFileAsync(boardObj.workdir, b, rel)
       if (!r.ok) return sendFailure(res, r.code === 'BAD_REQUEST' ? 400 : 404, r)
       res.writeHead(200, r.headers)
       return res.end(r.data)
