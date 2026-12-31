@@ -104,19 +104,42 @@ export function createKanban(cfg, deps = {}) {
   }
 
   /**
+   * 単一ボードのメタデータだけを `board.json` から読む（SQLite は開かない）。
+   * ボードディレクトリが存在しなければ null を返す。
+   * @param {string} slug ボード
+   * @returns {{slug: string, name: string, icon: string, archived: boolean, workdir: string|null}|null} メタデータ
+   */
+  function boardMeta(slug) {
+    if (!isSafeBoardSlug(slug)) return null
+    let dir
+    try {
+      dir = resolveBoardDir(boardsRoot, slug)
+      if (!fs.statSync(dir).isDirectory()) return null
+    } catch {
+      return null
+    }
+    let meta = {}
+    try {
+      meta = JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8'))
+    } catch {
+      meta = { slug, name: slug }
+    }
+    return {
+      slug,
+      name: meta?.name ?? slug,
+      icon: meta?.icon ?? '📋',
+      archived: Boolean(meta?.archived),
+      workdir: meta?.default_workdir ?? null,
+    }
+  }
+
+  /**
    * 単一ボードの既定作業ディレクトリだけを `board.json` から読む（SQLite は開かない）。
    * @param {string} slug ボード
    * @returns {string|null} default_workdir（無ければ null）
    */
   function boardWorkdir(slug) {
-    if (!isSafeBoardSlug(slug)) return null
-    try {
-      const dir = resolveBoardDir(boardsRoot, slug)
-      const meta = JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8'))
-      return meta?.default_workdir ?? null
-    } catch {
-      return null
-    }
+    return boardMeta(slug)?.workdir ?? null
   }
 
   /**
@@ -536,5 +559,5 @@ export function createKanban(cfg, deps = {}) {
     }
   }
 
-  return { boards, boardWorkdir, tasks, task, taskSession, abort, runningTasks, statusCounts }
+  return { boards, boardMeta, boardWorkdir, tasks, task, taskSession, abort, runningTasks, statusCounts }
 }

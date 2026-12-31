@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createBoardsApi } from '../src/server/api-boards.js'
+import { createKanban } from '../src/kanban.js'
 import { createReview } from '../src/review.js'
 import { normalizeCapture } from '../src/capture.js'
 import { errorBody } from '../src/api-errors.js'
@@ -606,6 +607,232 @@ test('GET /api/boards/:slug/tasks/:id/worker は kanban.task を呼ばず taskSe
   assert.equal(res3.status, 404)
   assert.equal(res3.json().code, 'NO_SESSION')
   assert.equal(taskCalls, 0)
+})
+
+test('GET /api/boards/:slug/preview と preview-files/* は boardMeta を使い kanban.boards() を呼ばない', async () => {
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'api-prev-meta-'))
+  const distDir = path.join(repoDir, 'dist')
+  const assetsDir = path.join(distDir, 'assets')
+  fs.mkdirSync(assetsDir, { recursive: true })
+  fs.writeFileSync(path.join(distDir, 'index.html'), '<html><head></head><body><script src="/assets/app.js"></script></body></html>')
+  fs.writeFileSync(path.join(assetsDir, 'app.js'), 'window.__ok = true')
+
+  let boardsCalls = 0
+  let metaCalls = 0
+  const api = createBoardsApi({
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: () => {} },
+    kanban: {
+      boards: () => {
+        boardsCalls += 1
+        throw new Error('kanban.boards() must not be called when boardMeta exists')
+      },
+      boardMeta: (slug) => {
+        metaCalls += 1
+        if (slug === 'demo') return { slug: 'demo', name: 'Demo', workdir: repoDir }
+        if (slug === 'nowd') return { slug: 'nowd', name: 'NoWD', workdir: null }
+        return null
+      },
+    },
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async () => ({}),
+    langOf,
+    writeAllowed: () => true,
+    nudgeWatchers: () => {},
+  })
+
+  const run = async (pathname) => {
+    const url = new URL(`http://127.0.0.1${pathname}`)
+    const seg = url.pathname.split('/').filter(Boolean)
+    const res = mockRes()
+    await api.handleBoards({ method: 'GET', headers: {} }, res, url, seg)
+    return res
+  }
+
+  const prevRes = await run('/api/boards/demo/preview')
+  assert.equal(prevRes.status, 200)
+  assert.equal(prevRes.json().kind, 'static')
+
+  const redirRes = await run('/api/boards/demo/preview-files')
+  assert.equal(redirRes.status, 302)
+  assert.equal(redirRes.headers.location, '/api/boards/demo/preview-files/')
+
+  const htmlRes = await run('/api/boards/demo/preview-files/')
+  assert.equal(htmlRes.status, 200)
+  assert.match(htmlRes.body, /preview-files\/assets\/app\.js/)
+  assert.equal(htmlRes.headers['content-security-policy'], "sandbox allow-scripts allow-forms; frame-ancestors 'self'")
+
+  const jsRes = await run('/api/boards/demo/preview-files/assets/app.js')
+  assert.equal(jsRes.status, 200)
+  assert.equal(jsRes.body, 'window.__ok = true')
+
+  const badUriRes = await run('/api/boards/demo/preview-files/%E0%A4%A')
+  assert.equal(badUriRes.status, 400)
+  assert.equal(badUriRes.json().code, 'BAD_REQUEST')
+
+  const missingPrevRes = await run('/api/boards/missing/preview')
+  assert.equal(missingPrevRes.status, 404)
+  assert.equal(missingPrevRes.json().code, 'BOARD_NOT_FOUND')
+
+  const missingFilesRes = await run('/api/boards/missing/preview-files/')
+  assert.equal(missingFilesRes.status, 404)
+  assert.equal(missingFilesRes.json().code, 'BOARD_NOT_FOUND')
+
+  const noWdPrevRes = await run('/api/boards/nowd/preview')
+  assert.equal(noWdPrevRes.status, 200)
+  assert.equal(noWdPrevRes.json().kind, 'none')
+
+  const noWdFilesRes = await run('/api/boards/nowd/preview-files/')
+  assert.equal(noWdFilesRes.status, 404)
+  assert.equal(noWdFilesRes.json().code, 'NOT_FOUND')
+
+  assert.equal(boardsCalls, 0)
+  assert.equal(metaCalls, 9)
+})
+
+test('GET /api/boards/:slug/preview と preview-files/* は boardMeta が無いモックで boardWorkdir / boards へフォールバックする', async () => {
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'api-prev-fb-'))
+  fs.mkdirSync(path.join(repoDir, 'dist'), { recursive: true })
+  fs.writeFileSync(path.join(repoDir, 'dist', 'index.html'), '<html><body>fallback</body></html>')
+
+  // 1. boardWorkdir のみ持つモックでは boards() を呼ばない
+  let boardsCalls = 0
+  const apiWorkdir = createBoardsApi({
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: () => {} },
+    kanban: {
+      boardWorkdir: (slug) => (slug === 'demo' ? repoDir : null),
+      boards: () => {
+        boardsCalls += 1
+        throw new Error('boards() must not be called when boardWorkdir exists')
+      },
+    },
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async () => ({}),
+    langOf,
+    writeAllowed: () => true,
+    nudgeWatchers: () => {},
+  })
+  const resWd = mockRes()
+  await apiWorkdir.handleBoards(
+    { method: 'GET', headers: {} },
+    resWd,
+    new URL('http://127.0.0.1/api/boards/demo/preview-files/'),
+    ['api', 'boards', 'demo', 'preview-files'],
+  )
+  assert.equal(resWd.status, 200)
+  assert.equal(boardsCalls, 0)
+
+  // 2. boards() のみ持つモックへフォールバックする
+  const apiBoards = createBoardsApi({
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: () => {} },
+    kanban: {
+      boards: () => [{ slug: 'demo', workdir: repoDir }],
+    },
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async () => ({}),
+    langOf,
+    writeAllowed: () => true,
+    nudgeWatchers: () => {},
+  })
+  const resBoardsPrev = mockRes()
+  await apiBoards.handleBoards(
+    { method: 'GET', headers: {} },
+    resBoardsPrev,
+    new URL('http://127.0.0.1/api/boards/demo/preview'),
+    ['api', 'boards', 'demo', 'preview'],
+  )
+  assert.equal(resBoardsPrev.status, 200)
+  assert.equal(resBoardsPrev.json().kind, 'static')
+
+  const resBoardsFile = mockRes()
+  await apiBoards.handleBoards(
+    { method: 'GET', headers: {} },
+    resBoardsFile,
+    new URL('http://127.0.0.1/api/boards/demo/preview-files/'),
+    ['api', 'boards', 'demo', 'preview-files'],
+  )
+  assert.equal(resBoardsFile.status, 200)
+  assert.match(resBoardsFile.body, /fallback/)
+})
+
+test('GET /api/boards/:slug/preview-files/* は実 kanban で SQLite DB を開かず package.json も読まない', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'api-prev-nosql-'))
+  const kanbanRoot = path.join(tmp, 'kanban')
+  const repoDir = path.join(tmp, 'repo')
+  fs.mkdirSync(path.join(repoDir, 'dist', 'assets'), { recursive: true })
+  fs.writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }))
+  fs.writeFileSync(path.join(repoDir, 'dist', 'index.html'), '<html><body>hi</body></html>')
+  fs.writeFileSync(path.join(repoDir, 'dist', 'assets', 'app.js'), 'console.log(1)')
+
+  for (const slug of ['target', 'other-1', 'other-2']) {
+    const bDir = path.join(kanbanRoot, 'boards', slug)
+    fs.mkdirSync(bDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(bDir, 'board.json'),
+      JSON.stringify({ slug, name: slug, default_workdir: slug === 'target' ? repoDir : path.join(tmp, slug) }),
+    )
+    const db = new DatabaseSync(path.join(bDir, 'kanban.db'))
+    db.exec('CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, created_at INTEGER, started_at INTEGER, completed_at INTEGER)')
+    db.close()
+  }
+
+  const realKanban = createKanban({ kanbanRoot, kanbanDb: path.join(kanbanRoot, 'kanban.db') })
+  const boardsSpy = t.mock.method(realKanban, 'boards')
+  const existsSpy = t.mock.method(fs, 'existsSync')
+  const readdirSpy = t.mock.method(fs, 'readdirSync')
+  const readSyncSpy = t.mock.method(fs, 'readFileSync')
+  const readAsyncSpy = t.mock.method(fs.promises, 'readFile')
+
+  const api = createBoardsApi({
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: () => {} },
+    kanban: realKanban,
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async () => ({}),
+    langOf,
+    writeAllowed: () => true,
+    nudgeWatchers: () => {},
+  })
+
+  for (const pathname of ['/api/boards/target/preview-files/', '/api/boards/target/preview-files/assets/app.js']) {
+    const url = new URL(`http://127.0.0.1${pathname}`)
+    const seg = url.pathname.split('/').filter(Boolean)
+    const res = mockRes()
+    await api.handleBoards({ method: 'GET', headers: {} }, res, url, seg)
+    assert.equal(res.status, 200)
+  }
+
+  assert.equal(boardsSpy.mock.callCount(), 0, 'kanban.boards() must not be called')
+  assert.equal(
+    existsSpy.mock.calls.filter((c) => String(c.arguments[0]).endsWith('kanban.db')).length,
+    0,
+    'no board SQLite database should be probed or opened',
+  )
+  assert.equal(
+    readdirSpy.mock.calls.filter((c) => String(c.arguments[0]) === path.join(kanbanRoot, 'boards')).length,
+    0,
+    'boards directory must not be scanned',
+  )
+  assert.equal(
+    readSyncSpy.mock.calls.filter((c) => String(c.arguments[0]).endsWith('package.json')).length,
+    0,
+    'package.json must not be read synchronously during preview-files',
+  )
+  assert.equal(
+    readAsyncSpy.mock.calls.filter((c) => String(c.arguments[0]).endsWith('package.json')).length,
+    0,
+    'package.json must not be read asynchronously during preview-files',
+  )
 })
 
 
