@@ -906,9 +906,112 @@ print(json.dumps({
 
 test('pilot_dashboard.py & plugin_api.py: rejects non-bridge listeners, blocks redirects, enforces unprivileged ports, and uses Bearer auth', () => {
   const script = `
-import asyncio, hashlib, hmac, http.server, importlib.util, json, os, socket, sys, tempfile, threading, urllib.parse
+import asyncio, hashlib, hmac, http.server, importlib.util, inspect, json, os, socket, sys, tempfile, threading, types, urllib.parse
 from pathlib import Path
-from fastapi import FastAPI
+
+try:
+    from fastapi import FastAPI
+except ModuleNotFoundError:
+    class _BodyParam:
+        def __init__(self, default=None):
+            self.default = default
+
+    class JSONResponse:
+        def __init__(self, content=None, status_code=200, headers=None):
+            self.content = content
+            self.status_code = status_code
+            self.headers = headers or {}
+
+    def Body(default=None, *args, **kwargs):
+        return _BodyParam(default)
+
+    def Query(default=None, *args, **kwargs):
+        return default
+
+    class APIRouter:
+        def __init__(self):
+            self.routes = []
+
+        def _register(self, method, path):
+            def decorator(fn):
+                self.routes.append((method, path, fn))
+                return fn
+            return decorator
+
+        def get(self, path, *args, **kwargs):
+            return self._register("GET", path)
+
+        def post(self, path, *args, **kwargs):
+            return self._register("POST", path)
+
+        def put(self, path, *args, **kwargs):
+            return self._register("PUT", path)
+
+        def delete(self, path, *args, **kwargs):
+            return self._register("DELETE", path)
+
+        def patch(self, path, *args, **kwargs):
+            return self._register("PATCH", path)
+
+    class FastAPI:
+        def __init__(self):
+            self._routes = {}
+
+        def include_router(self, router, prefix=""):
+            base = prefix.rstrip("/")
+            for method, route_path, handler in router.routes:
+                self._routes[(method.upper(), base + route_path)] = handler
+
+        async def __call__(self, scope, receive, send):
+            handler = self._routes.get((scope["method"].upper(), scope["path"]))
+            if handler is None:
+                status = 404
+                payload_bytes = json.dumps({"detail": "Not Found"}).encode("utf-8")
+            else:
+                body_chunks = []
+                more_body = True
+                while more_body:
+                    msg = await receive()
+                    if msg.get("type") != "http.request":
+                        break
+                    body_chunks.append(msg.get("body", b""))
+                    more_body = bool(msg.get("more_body", False))
+                raw_body = b"".join(body_chunks)
+                parsed_body = json.loads(raw_body.decode("utf-8")) if raw_body else None
+                kwargs = {}
+                for name, param in inspect.signature(handler).parameters.items():
+                    if isinstance(param.default, _BodyParam):
+                        kwargs[name] = parsed_body if raw_body else param.default.default
+                res = handler(**kwargs)
+                if inspect.isawaitable(res):
+                    res = await res
+                if isinstance(res, JSONResponse):
+                    status = res.status_code
+                    payload_bytes = json.dumps(res.content).encode("utf-8")
+                else:
+                    status = 200
+                    payload_bytes = json.dumps(res).encode("utf-8")
+            await send({
+                "type": "http.response.start",
+                "status": status,
+                "headers": [(b"content-type", b"application/json")],
+            })
+            await send({
+                "type": "http.response.body",
+                "body": payload_bytes,
+                "more_body": False,
+            })
+
+    _fastapi_mod = types.ModuleType("fastapi")
+    _fastapi_responses_mod = types.ModuleType("fastapi.responses")
+    _fastapi_mod.APIRouter = APIRouter
+    _fastapi_mod.Body = Body
+    _fastapi_mod.Query = Query
+    _fastapi_mod.FastAPI = FastAPI
+    _fastapi_mod.responses = _fastapi_responses_mod
+    _fastapi_responses_mod.JSONResponse = JSONResponse
+    sys.modules["fastapi"] = _fastapi_mod
+    sys.modules["fastapi.responses"] = _fastapi_responses_mod
 
 tmp = Path(tempfile.mkdtemp())
 scan_dir = tmp / "Projects"
