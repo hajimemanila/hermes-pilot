@@ -366,6 +366,9 @@ test('dedupeScanDirs / defaultReposConfig: 同一 inode（macOS 大小文字違�
   const fakeHome = tempDir('hm-dedupe-')
   fs.mkdirSync(path.join(fakeHome, 'projects'))
   fs.mkdirSync(path.join(fakeHome, 'work'))
+  if (!fs.existsSync(path.join(fakeHome, 'Projects'))) {
+    fs.symlinkSync(path.join(fakeHome, 'projects'), path.join(fakeHome, 'Projects'))
+  }
 
   assert.deepEqual(defaultReposConfig(fakeHome).scanDirs, ['~/projects'])
   assert.deepEqual(dedupeScanDirs(['~/Projects', '~/projects'], fakeHome), ['~/projects'])
