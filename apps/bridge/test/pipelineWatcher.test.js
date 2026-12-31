@@ -921,3 +921,248 @@ test('readPipelineReports は末尾ウィンドウ逆走査・疎ボード拡張
   assert.deepEqual(readPipelineReports(env.reviewDir, { board: 'nonexistent', limit: 5 }), [])
 })
 
+test('collectGit は forTasks を 1 回だけバッチ呼び出しし、done タスクのみ・board/boardWorkdir ヒント付きで処理する', async () => {
+  const env = tempEnv()
+  const spec = 'docs/SPEC-BATCH.md'
+  addTask(env.dbPath, { id: 't_d1', title: '[B-1] 完了1', body: specBody(spec, 'ses_b'), status: 'ready' })
+  addTask(env.dbPath, { id: 't_d2', title: '[B-2] 完了2', body: specBody(spec), status: 'ready' })
+  addTask(env.dbPath, { id: 't_blk', title: '[B-3] 停止', body: specBody(spec), status: 'ready' })
+  addTask(env.dbPath, { id: 't_fail', title: '[B-4] 失敗', body: specBody(spec), status: 'ready' })
+
+  const forTasksCalls = []
+  let forTaskCount = 0
+  const diffCalls = []
+  const gitinfo = {
+    forTasks: async (tasks, opts) => {
+      forTasksCalls.push({ ids: tasks.map((t) => String(t.id)), opts })
+      const map = new Map()
+      for (const t of tasks) {
+        map.set(String(t.id), {
+          git: { repo: env.repoPath, head: `sha_${t.id}`, subject: `feat: ${t.id}`, dirty: false },
+          anchor: null,
+        })
+      }
+      return map
+    },
+    forTask: async () => {
+      forTaskCount += 1
+      throw new Error('forTask should not be called when forTasks is available')
+    },
+    diffSummary: async (id, opts) => {
+      diffCalls.push({ id, board: opts?.board, boardWorkdir: opts?.boardWorkdir, taskId: opts?.task?.id })
+      return {
+        ok: true,
+        head: `sha_${id}`,
+        total: { add: 10, del: 2 },
+        files: [{ path: `${id}.js`, add: 10, del: 2 }],
+      }
+    },
+  }
+
+  const { w, clock } = makeWatcher(env, { gitinfo })
+  assert.equal((await w.tick()).baseline, true)
+
+  setStatus(env.dbPath, 't_d1', 'done', { completedAt: Math.floor(CLOCK / 1000), result: 'done 1' })
+  setStatus(env.dbPath, 't_d2', 'done', { completedAt: Math.floor(CLOCK / 1000) + 1, result: 'done 2' })
+  setStatus(env.dbPath, 't_blk', 'blocked', { result: 'waiting' })
+  setStatus(env.dbPath, 't_fail', 'failed', { result: 'boom' })
+  clock.ms = CLOCK + 10_000
+
+  const r = await w.tick()
+  assert.equal(r.reported.length, 1)
+  assert.equal(r.reported[0].status, 'halted')
+  assert.equal(forTaskCount, 0, 'forTasks があるときは forTask を呼ばない')
+  assert.equal(forTasksCalls.length, 1, 'forTasks は 1 回だけ呼ぶ')
+  assert.deepEqual([...forTasksCalls[0].ids].sort(), ['t_d1', 't_d2'], 'done タスクだけを forTasks に渡す')
+  assert.deepEqual(forTasksCalls[0].opts, { board: BOARD, boardWorkdir: env.repoPath })
+  assert.deepEqual(
+    diffCalls.map((c) => c.id),
+    forTasksCalls[0].ids,
+    'done タスクだけを同じ入力順で diffSummary に渡す',
+  )
+  for (const c of diffCalls) {
+    assert.equal(c.board, BOARD)
+    assert.equal(c.boardWorkdir, env.repoPath)
+    assert.equal(c.taskId, c.id)
+  }
+
+  const row = readJsonl(path.join(env.reviewDir, 'chat-reports.jsonl'))[0]
+  assert.match(row.markdown, /\[B-1\] 完了1.*`sha_t_d`, \+10\/-2, 1 file/)
+  assert.match(row.markdown, /\[B-2\] 完了2.*`sha_t_d`, \+10\/-2, 1 file/)
+})
+
+test('collectGit は diffSummary を上限付き並列で実行し、直列実行より高速に完了する', async () => {
+  const env = tempEnv()
+  const spec = 'docs/SPEC-CONC.md'
+  const taskIds = Array.from({ length: 8 }, (_, i) => `t_p${i}`)
+  for (const id of taskIds) {
+    addTask(env.dbPath, { id, title: `[P] ${id}`, body: specBody(spec, 'ses_p'), status: 'ready' })
+  }
+
+  const DELAY_MS = 40
+  let active = 0
+  let peak = 0
+  const gitinfo = {
+    forTasks: async (tasks) => {
+      const map = new Map()
+      for (const t of tasks) {
+        map.set(String(t.id), {
+          git: { repo: env.repoPath, head: `h${t.id}0000`, subject: 'ok', dirty: false },
+          anchor: null,
+        })
+      }
+      return map
+    },
+    diffSummary: async (id) => {
+      active += 1
+      peak = Math.max(peak, active)
+      await new Promise((resolve) => setTimeout(resolve, DELAY_MS))
+      active -= 1
+      return {
+        ok: true,
+        head: `h${id}0000`,
+        total: { add: 5, del: 1 },
+        files: [{ path: `${id}.js`, add: 5, del: 1 }],
+      }
+    },
+  }
+
+  const { w, clock } = makeWatcher(env, { gitinfo })
+  assert.equal((await w.tick()).baseline, true)
+  for (const id of taskIds) {
+    setStatus(env.dbPath, id, 'done', { completedAt: Math.floor(CLOCK / 1000), result: `ok ${id}` })
+  }
+  clock.ms = CLOCK + 5_000
+
+  const start = Date.now()
+  const r = await w.tick()
+  const elapsedMs = Date.now() - start
+
+  assert.equal(r.reported.length, 1)
+  assert.equal(peak > 1, true, `並列実行されること (peak=${peak})`)
+  assert.equal(peak <= 4, true, `DEFAULT_CONCURRENCY(4) を超えないこと (peak=${peak})`)
+  // 8 件 × 40ms の直列なら >= 320ms。並列(4)なら 2 ウェーブ (~80ms) で終わる
+  assert.equal(elapsedMs < taskIds.length * DELAY_MS * 0.8, true, `直列(${taskIds.length * DELAY_MS}ms)より十分速いこと (${elapsedMs}ms)`)
+})
+
+test('collectGit は forTasks が無いモックでも上限付き forTask へフォールバックする', async () => {
+  const env = tempEnv()
+  const spec = 'docs/SPEC-FALLBACK.md'
+  const taskIds = ['t_f1', 't_f2', 't_f3', 't_f4', 't_f5']
+  for (const id of taskIds) {
+    addTask(env.dbPath, { id, title: `[F] ${id}`, body: specBody(spec, 'ses_f'), status: 'ready' })
+  }
+  addTask(env.dbPath, { id: 't_f_blk', title: '[F] blocked', body: specBody(spec), status: 'ready' })
+
+  let active = 0
+  let peak = 0
+  const seenOpts = []
+  const gitinfo = {
+    forTask: async (id, opts) => {
+      active += 1
+      peak = Math.max(peak, active)
+      seenOpts.push({ id, board: opts?.board, boardWorkdir: opts?.boardWorkdir, taskId: opts?.task?.id })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      active -= 1
+      return { repo: env.repoPath, head: `fb_${id}00`, subject: `sub ${id}`, dirty: false }
+    },
+    diffSummary: async (id) => ({
+      ok: true,
+      head: `fb_${id}00`,
+      total: { add: 3, del: 1 },
+      files: [{ path: `${id}.js`, add: 3, del: 1 }],
+    }),
+  }
+
+  const { w, clock } = makeWatcher(env, { gitinfo })
+  assert.equal((await w.tick()).baseline, true)
+  for (const id of taskIds) {
+    setStatus(env.dbPath, id, 'done', { completedAt: Math.floor(CLOCK / 1000), result: 'ok' })
+  }
+  setStatus(env.dbPath, 't_f_blk', 'blocked', { result: 'nope' })
+  clock.ms = CLOCK + 5_000
+
+  const r = await w.tick()
+  assert.equal(r.reported.length, 1)
+  assert.deepEqual(
+    seenOpts.map((x) => x.id),
+    taskIds,
+    'done タスクだけを forTask で解決する',
+  )
+  assert.equal(peak > 1 && peak <= 4, true, `forTask フォールバックも上限付き並列 (peak=${peak})`)
+  for (const x of seenOpts) {
+    assert.equal(x.board, BOARD)
+    assert.equal(x.boardWorkdir, env.repoPath)
+    assert.equal(x.taskId, x.id)
+  }
+
+  const row = readJsonl(path.join(env.reviewDir, 'chat-reports.jsonl'))[0]
+  assert.match(row.markdown, /\[F\] t_f1.*`fb_t_f1`, \+3\/-1, 1 file/)
+  assert.match(row.markdown, /\[F\] t_f5.*`fb_t_f5`, \+3\/-1, 1 file/)
+})
+
+test('collectGit は forTasks 例外や個別 diffSummary 失敗を隔離し、兄弟タスクとレポート生成を止めない', async () => {
+  // (a) 個別 diffSummary の reject / ok:false を隔離
+  const envA = tempEnv()
+  const specA = 'docs/SPEC-ISO-A.md'
+  addTask(envA.dbPath, { id: 't_ok1', title: '[I-1] 正常1', body: specBody(specA, 'ses_i'), status: 'ready' })
+  addTask(envA.dbPath, { id: 't_rej', title: '[I-2] diff例外', body: specBody(specA), status: 'ready' })
+  addTask(envA.dbPath, { id: 't_ng', title: '[I-3] diff失敗', body: specBody(specA), status: 'ready' })
+  addTask(envA.dbPath, { id: 't_ok2', title: '[I-4] 正常2', body: specBody(specA), status: 'ready' })
+
+  const gitinfoA = {
+    forTasks: async (tasks) =>
+      new Map(
+        tasks.map((t) => [
+          String(t.id),
+          { git: { repo: envA.repoPath, head: `iso_${t.id}`, subject: 'ok', dirty: false }, anchor: null },
+        ]),
+      ),
+    diffSummary: async (id) => {
+      if (id === 't_rej') throw new Error('git show crashed')
+      if (id === 't_ng') return { ok: false, code: 'GIT_SHOW_FAILED' }
+      return {
+        ok: true,
+        head: `iso_${id}`,
+        total: { add: 12, del: 4 },
+        files: [{ path: `${id}.js`, add: 12, del: 4 }],
+      }
+    },
+  }
+
+  const a = makeWatcher(envA, { gitinfo: gitinfoA })
+  await a.w.tick()
+  for (const id of ['t_ok1', 't_rej', 't_ng', 't_ok2']) {
+    setStatus(envA.dbPath, id, 'done', { completedAt: Math.floor(CLOCK / 1000), result: 'done' })
+  }
+  const rA = await a.w.tick()
+  assert.equal(rA.reported.length, 1)
+  const rowA = readJsonl(path.join(envA.reviewDir, 'chat-reports.jsonl'))[0]
+  assert.match(rowA.markdown, /\[I-1\] 正常1.*`iso_t_o`, \+12\/-4, 1 file/)
+  assert.match(rowA.markdown, /\[I-2\] diff例外.*`iso_t_r`/)
+  assert.match(rowA.markdown, /\[I-3\] diff失敗.*`iso_t_n`/)
+  assert.match(rowA.markdown, /\[I-4\] 正常2.*`iso_t_o`, \+12\/-4, 1 file/)
+
+  // (b) forTasks が例外を投げてもレポート自体は生成される
+  const envB = tempEnv()
+  const specB = 'docs/SPEC-ISO-B.md'
+  addTask(envB.dbPath, { id: 't_boom', title: '[I-5] 完走', body: specBody(specB, 'ses_b2'), status: 'ready' })
+  const b = makeWatcher(envB, {
+    gitinfo: {
+      forTasks: async () => {
+        throw new Error('git unavailable')
+      },
+      diffSummary: async () => {
+        throw new Error('should not be called')
+      },
+    },
+  })
+  await b.w.tick()
+  setStatus(envB.dbPath, 't_boom', 'done', { completedAt: Math.floor(CLOCK / 1000), result: 'ok' })
+  const rB = await b.w.tick()
+  assert.equal(rB.reported.length, 1)
+  const rowB = readJsonl(path.join(envB.reviewDir, 'chat-reports.jsonl'))[0]
+  assert.match(rowB.markdown, /\[I-5\] 完走/)
+})
+
+

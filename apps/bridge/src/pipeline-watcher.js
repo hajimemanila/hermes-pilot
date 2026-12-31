@@ -6,6 +6,7 @@ import { summarizeTasks } from './telemetry.js'
 import { analyzeCoherence, coherenceAlertFrom } from './coherence.js'
 import { VERIFY_CONTRACT, VERIFY_CONTRACT_JA } from './contracts/verify.js'
 import { writeJsonAtomic } from './lib/atomic.js'
+import { DEFAULT_CONCURRENCY, mapWithConcurrency } from './lib/async-pool.js'
 import { safeList } from './lib/safe.js'
 import { latestSessionForCwd } from './lib/session-db.js'
 import { LEGACY_REVIEW_TAG } from './review/legacy-tags.js'
@@ -42,7 +43,7 @@ import { readTailText } from './tail.js'
  *   logger?: object,
  *   stateDbs?: string[],
  *   boardWorkdir?: (board: string) => string|null,
- *   gitinfo?: {forTask: Function, diffSummary: Function},
+ *   gitinfo?: {forTask?: Function, forTasks?: Function, diffSummary?: Function},
  *   runsPath?: string,
  *   readRuns?: (file: string) => Array<object>,
  *   writeRuns?: (file: string, runs: Array<object>) => void,
@@ -931,28 +932,71 @@ export function createPipelineWatcher(cfg = {}, opts = {}) {
   }
 
   /** Git 情報を集める（gitinfo が無ければ空。失敗は握り潰す）。 */
-  async function collectGit(tasks) {
+  async function collectGit(tasks, { board = null, boardWorkdir: workdir = null } = {}) {
     const out = {}
     const gitinfo = opts.gitinfo
-    if (!gitinfo || typeof gitinfo.forTask !== 'function') return out
-    for (const t of tasks) {
+    if (!gitinfo || (typeof gitinfo.forTasks !== 'function' && typeof gitinfo.forTask !== 'function')) return out
+    const doneTasks = Array.isArray(tasks) ? tasks.filter((t) => String(t?.status ?? '') === 'done') : []
+    if (doneTasks.length === 0) return out
+
+    /** @type {Map<string, object>} */
+    const infoById = new Map()
+    if (typeof gitinfo.forTasks === 'function') {
       try {
-        const info = await gitinfo.forTask(String(t.id))
-        if (!info) continue
-        let diff = null
-        if (typeof gitinfo.diffSummary === 'function') {
-          diff = await gitinfo.diffSummary(String(t.id))
-          if (diff && diff.ok === false) diff = null
-        }
-        out[String(t.id)] = {
-          head: info.head ?? diff?.head ?? '',
-          repo: info.repo ?? '',
-          total: diff?.total ?? { add: 0, del: 0 },
-          files: diff?.files ?? [],
-          subject: diff?.subject ?? info.subject ?? '',
+        const resolved = await gitinfo.forTasks(doneTasks, { board, boardWorkdir: workdir })
+        if (resolved && typeof resolved.get === 'function') {
+          for (const t of doneTasks) {
+            const id = String(t.id)
+            const info = resolved.get(id)?.git ?? null
+            if (info) infoById.set(id, info)
+          }
         }
       } catch {
-        /* git が無い環境でもレポートは出す */
+        return out
+      }
+    } else if (typeof gitinfo.forTask === 'function') {
+      const settled = await mapWithConcurrency(
+        doneTasks,
+        (t) => gitinfo.forTask(String(t.id), { board, task: t, boardWorkdir: workdir }),
+        { concurrency: DEFAULT_CONCURRENCY },
+      )
+      for (let i = 0; i < doneTasks.length; i += 1) {
+        const r = settled[i]
+        if (r?.status === 'fulfilled' && r.value) {
+          infoById.set(String(doneTasks[i].id), r.value)
+        }
+      }
+    }
+
+    const resolvedTasks = doneTasks.filter((t) => infoById.has(String(t.id)))
+    if (resolvedTasks.length === 0) return out
+
+    /** @type {Map<string, object>} */
+    const diffById = new Map()
+    if (typeof gitinfo.diffSummary === 'function') {
+      const settled = await mapWithConcurrency(
+        resolvedTasks,
+        (t) => gitinfo.diffSummary(String(t.id), { board, task: t, boardWorkdir: workdir }),
+        { concurrency: DEFAULT_CONCURRENCY },
+      )
+      for (let i = 0; i < resolvedTasks.length; i += 1) {
+        const r = settled[i]
+        if (r?.status === 'fulfilled' && r.value && r.value.ok !== false) {
+          diffById.set(String(resolvedTasks[i].id), r.value)
+        }
+      }
+    }
+
+    for (const t of resolvedTasks) {
+      const id = String(t.id)
+      const info = infoById.get(id)
+      const diff = diffById.get(id) ?? null
+      out[id] = {
+        head: info.head ?? diff?.head ?? '',
+        repo: info.repo ?? '',
+        total: diff?.total ?? { add: 0, del: 0 },
+        files: diff?.files ?? [],
+        subject: diff?.subject ?? info.subject ?? '',
       }
     }
     return out
@@ -1104,7 +1148,10 @@ export function createPipelineWatcher(cfg = {}, opts = {}) {
       const label = g.spec
         ? String(g.run?.title ?? specTitleFromFile(g) ?? g.spec)
         : boardLabel(g.board)
-      const gitMap = await collectGit(g.tasks)
+      const gitMap = await collectGit(g.tasks, {
+        board: g.board,
+        boardWorkdir: boardWorkdir(g.board) ?? g.run?.repoPath ?? null,
+      })
       const usageScope = scopedUsage(g, nowMs)
       // 収束して統合レポートを出す瞬間だけ予兆検知を走らせる（定期ポーリングでは走らせない）
       const coherence = await coherenceFor(g)
