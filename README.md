@@ -96,22 +96,26 @@ One line of intent becomes a spec a worker can finish, without a chat backlog of
 
 ```bash
 # 1) seed (returns 202 with a jobId; the Architect runs in the background)
-curl -s -X POST -H "x-client: mobile" -H "content-type: application/json" \
+curl -s -X POST -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+     -H "x-client: mobile" -H "content-type: application/json" \
      -d '{"board":"<board>","seedText":"Add a dark-mode receipt export","autoStart":false}' \
-     "http://127.0.0.1:4097/api/architect/seed?t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+     "http://127.0.0.1:4097/api/architect/seed"
 
 # 2) job status / completed specs / un-filed specs
-curl -s -H "x-client: mobile" \
-     "http://127.0.0.1:4097/api/architect/jobs?board=<board>&t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+     -H "x-client: mobile" \
+     "http://127.0.0.1:4097/api/architect/jobs?board=<board>"
 
 # 3) file the batches (idempotent; same-board open tasks are skipped)
-curl -s -X POST -H "x-client: mobile" -H "content-type: application/json" \
+curl -s -X POST -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+     -H "x-client: mobile" -H "content-type: application/json" \
      -d '{"board":"<board>","specRelPath":"docs/SPEC-DARK-RECEIPT.md","batchIds":["B1","B2"]}' \
-     "http://127.0.0.1:4097/api/specs/launch?t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+     "http://127.0.0.1:4097/api/specs/launch"
 
 # 4) done — completion summary + receipt data (read-only aggregation)
-curl -s -H "x-client: mobile" \
-     "http://127.0.0.1:4097/api/telemetry/receipt?board=<board>&hours=24&t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+     -H "x-client: mobile" \
+     "http://127.0.0.1:4097/api/telemetry/receipt?board=<board>&hours=24"
 ```
 
 ## Abstract roles and native delegation
@@ -155,10 +159,12 @@ Every one of them is reachable from the phone and from the standard dashboard.
   still open is skipped, so double-taps and reloads never pile up duplicates.
 
   ```bash
-  curl -s -H "x-client: mobile" "http://127.0.0.1:4097/api/specs?board=<board>&t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
-  curl -s -X POST -H "x-client: mobile" -H "content-type: application/json" \
+  curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+       -H "x-client: mobile" "http://127.0.0.1:4097/api/specs?board=<board>"
+  curl -s -X POST -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" \
+       -H "x-client: mobile" -H "content-type: application/json" \
        -d '{"board":"<board>","specRelPath":"docs/SPEC-PILOT-V2.md","batchIds":["P5"]}' \
-       "http://127.0.0.1:4097/api/specs/launch?t=$(cat ~/.hermes/plugin-data/hermes-pilot/token)"
+       "http://127.0.0.1:4097/api/specs/launch"
   ```
 
 - **1-Tap Fast-Track** — when a review sheet's questions carry recommended options, the pane shows
@@ -182,8 +188,8 @@ Every one of them is reachable from the phone and from the standard dashboard.
   *Reset to defaults*.
 
   ```bash
-  curl -s -H "x-client: mobile" "http://127.0.0.1:4097/api/snippets?lang=en"      # chat
-  curl -s -H "x-client: mobile" "http://127.0.0.1:4097/api/snippets/term?lang=ja" # terminal
+  curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" -H "x-client: mobile" "http://127.0.0.1:4097/api/snippets?lang=en"      # chat
+  curl -s -H "Authorization: Bearer $(cat ~/.hermes/plugin-data/hermes-pilot/token)" -H "x-client: mobile" "http://127.0.0.1:4097/api/snippets/term?lang=ja" # terminal
   ```
 
 ## Comfort and one-tap setup
