@@ -14,6 +14,11 @@ import {
   pruneCoherenceCache,
   scanSourceFileAsync,
 } from './coherence/file-cache.js'
+import {
+  MAX_FORBIDDEN_PATTERNS,
+  compileGlobList,
+  validateSafeRegex,
+} from './coherence/pattern-safety.js'
 import { isPathInside, isSymlinkSync, realpathSafe, realpathSafeAsync, resolveCanonicalPath } from './lib/path-containment.js'
 
 export { approveChecker, clearCoherenceCache, defaultAllowlistPath, isCheckerApproved, revokeChecker }
@@ -71,18 +76,6 @@ const ARCHIVED_RE = /^\s*[-*]?\s*\*\*\s*(?:Status|状態)\s*\*\*\s*[:：]\s*(?:a
 
 /** バッチ見出し（`### Batch <ID>: <title>` / `### <ID>: <title>` / `### <ID> — <title>`。`specs.js` と同じ規則）。 */
 export const BATCH_HEADING_RE = /^###\s+(?:Batch\s+)?([A-Za-z][A-Za-z0-9._-]{0,15})(?:\s*[:：]\s*|\s+[—–-]\s+)(.+?)\s*$/
-
-/** glob（`*` / `**` / `?`）をリポジトリ相対パスの正規表現へ変換する。 */
-function globToRegExp(glob) {
-  const src = String(glob ?? '')
-    .replace(/\\/g, '/')
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*\*\//g, '(?:.*/)?')
-    .replace(/\*\*/g, '.*')
-    .replace(/\*/g, '[^/]*')
-    .replace(/\?/g, '[^/]')
-  return new RegExp(`^${src}$`)
-}
 
 /** 非同期ファイル I/O の同時実行上限（EMFILE・メモリ膨張の抑止）。 */
 const IO_CONCURRENCY = 24
@@ -147,7 +140,7 @@ function collectDirEntries(dir, root, ignores, entries, out, onDir) {
 
 export function listSourceFiles(repoRoot, opts = {}) {
   const root = path.resolve(String(repoRoot ?? ''))
-  const ignores = (opts.ignoreGlobs ?? []).map(globToRegExp)
+  const ignores = compileGlobList(opts.ignoreGlobs)
   const maxDepth = Number.isFinite(opts.maxDepth) ? opts.maxDepth : UNIVERSAL_DEFAULTS.maxDepth
   const out = []
   const walk = (dir, depth) => {
@@ -167,7 +160,7 @@ export function listSourceFiles(repoRoot, opts = {}) {
 /** リポジトリ内のソースファイルを非同期で列挙する（上限付き並列・パス昇順）。 */
 async function listSourceFilesAsync(repoRoot, opts = {}) {
   const root = path.resolve(String(repoRoot ?? ''))
-  const ignores = (opts.ignoreGlobs ?? []).map(globToRegExp)
+  const ignores = compileGlobList(opts.ignoreGlobs)
   const maxDepth = Number.isFinite(opts.maxDepth) ? opts.maxDepth : UNIVERSAL_DEFAULTS.maxDepth
   const out = []
   let level = [root]
@@ -499,19 +492,37 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
   const debtSpikeLimit = Number(opts.debtSpikeLimit ?? UNIVERSAL_DEFAULTS.debtSpikeLimit)
   const baseline = await readBaselineAsync(root, cfg?.baselineFile)
   const ignoreGlobs = cfg?.ignoreGlobs ?? []
-  const ignoreRes = ignoreGlobs.map(globToRegExp)
+  const ignoreRes = compileGlobList(ignoreGlobs)
 
   /** @type {Array<object>} */
   const hardFails = []
   /** @type {Array<object>} */
   const softSignals = []
 
-  /* --- Layer 2: forbiddenPatterns の事前コンパイル --- */
+  /* --- Layer 2: forbiddenPatterns の事前検証・コンパイル --- */
   const compiledPatterns = []
   const invalidPatternSignals = []
-  for (const entry of cfg?.forbiddenPatterns ?? []) {
+  const rawPatterns = cfg?.forbiddenPatterns ?? []
+  if (rawPatterns.length > MAX_FORBIDDEN_PATTERNS) {
+    invalidPatternSignals.push({
+      rule: 'forbidden-pattern',
+      severity: 'soft',
+      message: `forbiddenPatterns exceeds limit (${MAX_FORBIDDEN_PATTERNS}); ignoring ${rawPatterns.length - MAX_FORBIDDEN_PATTERNS} extra entry(ies)`,
+    })
+  }
+  for (const entry of rawPatterns.slice(0, MAX_FORBIDDEN_PATTERNS)) {
     const pattern = String(entry.pattern ?? '')
     if (!pattern) continue
+    const safety = validateSafeRegex(pattern)
+    if (!safety.ok) {
+      const preview = pattern.length > 80 ? `${pattern.slice(0, 80)}...` : pattern
+      invalidPatternSignals.push({
+        rule: 'forbidden-pattern',
+        severity: 'soft',
+        message: `unsafe pattern rejected (${safety.reason}): ${preview}`,
+      })
+      continue
+    }
     let re
     try {
       re = new RegExp(pattern)
@@ -523,9 +534,9 @@ export async function analyzeCoherence(repoRoot, opts = {}) {
       entry,
       pattern,
       re,
-      canPrecheck: !/[\^$]/.test(pattern),
-      globs: Array.isArray(entry.files) && entry.files.length ? entry.files.map(globToRegExp) : null,
-      except: Array.isArray(entry.ignore) && entry.ignore.length ? entry.ignore.map(globToRegExp) : null,
+      canPrecheck: !/[\^$]/.test(pattern) && !safety.hasQuantifier,
+      globs: Array.isArray(entry.files) && entry.files.length ? compileGlobList(entry.files) : null,
+      except: Array.isArray(entry.ignore) && entry.ignore.length ? compileGlobList(entry.ignore) : null,
       hits: [],
     })
   }
