@@ -501,6 +501,7 @@
   "err.SPEC_FILE_INVALID": "退避できるのは SPEC*.md だけです: {path}",
   "err.SPEC_ARCHIVE_FAILED": "仕様書のアーカイブ行を書き込めませんでした: {path}",
   "err.NO_SHEET": "このタスクにはシートがありません",
+  "err.INVALID_SHEET": "シートのパスが不正です",
   "err.SHEET_MISSING": "シートが見つかりません",
   "err.DATA_MISSING": "sheet.json がありません",
   "err.REVIEW_ALREADY_ANSWERED": "同じ回答が既に保存されています",

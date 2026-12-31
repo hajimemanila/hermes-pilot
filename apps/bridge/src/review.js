@@ -452,9 +452,13 @@ export function createReview(cfg, opts = {}) {
     const annotations = Array.isArray(payload?.annotations) ? payload.annotations : []
     const hash = answerHash({ answers, global, annotations })
 
-    const targetRoot = writeRootFor(dataAbs ? dataRel : ak.sheet, b)
-    const answerFile = path.resolve(targetRoot, answerRel)
-    const textFile = answerFile.replace(/\.answer\.json$/, '.answer.txt')
+    const targetRoot = path.resolve(writeRootFor(dataAbs ? dataRel : ak.sheet, b))
+    const textRel = answerRel.replace(/\.answer\.json$/, '.answer.txt')
+    const resolvedAnswer = resolveContainedWritePath(targetRoot, answerRel)
+    const resolvedText = resolveContainedWritePath(targetRoot, textRel)
+    if (!resolvedAnswer || !resolvedText) return { ok: false, code: 'INVALID_SHEET' }
+    const answerFile = resolvedAnswer.abs
+    const textFile = resolvedText.abs
 
     if (payload?.chat) rememberTaskChat(id, payload.chat)
     const existing = readJsonIfExists(answerFile)
@@ -726,6 +730,7 @@ export function createReview(cfg, opts = {}) {
     runKanban,
     runKanbanOn,
     resolveCreateBoard,
+    resolveContainedWritePath,
     shotWriteRoot,
     readBoardMeta,
     queryReviewBodies,

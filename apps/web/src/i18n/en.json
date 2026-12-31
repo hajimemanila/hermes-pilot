@@ -501,6 +501,7 @@
   "err.SPEC_FILE_INVALID": "Only SPEC*.md files can be archived: {path}",
   "err.SPEC_ARCHIVE_FAILED": "Could not write the archive header: {path}",
   "err.NO_SHEET": "This task has no sheet",
+  "err.INVALID_SHEET": "The sheet path is invalid",
   "err.SHEET_MISSING": "Sheet not found",
   "err.DATA_MISSING": "sheet.json is missing",
   "err.REVIEW_ALREADY_ANSWERED": "The same answer is already saved",

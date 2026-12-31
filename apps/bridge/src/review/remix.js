@@ -7,6 +7,7 @@ import { writeJsonAtomic } from '../lib/atomic.js'
 import { getStylePreset } from './autopilot-contract.js'
 import { parseReviewLine, sheetPaths } from './parse.js'
 import { opsText } from './text.js'
+import { resolveContainedWritePath as defaultResolveContainedWritePath } from './boards.js'
 
 /**
  * `remix` ハンドラを生成する。
@@ -18,6 +19,7 @@ export function createReviewRemix(ctx) {
     transitions,
     rememberTaskChat,
     resolveInside,
+    resolveContainedWritePath = defaultResolveContainedWritePath,
     writeRootFor,
     runKanban,
     reviewAssignee,
@@ -42,6 +44,14 @@ export function createReviewRemix(ctx) {
         params: { status: b.status },
       }
     }
+    const { dataRel } = sheetPaths(ak.sheet)
+    const extras = b.workdir ? [b.workdir] : []
+    const dataAbs = resolveInside(dataRel, extras)
+    const remixRel = dataRel.replace(/\.json$/i, '.remix.json')
+    const targetRoot = path.resolve(writeRootFor(dataAbs ? dataRel : ak.sheet, b))
+    const resolvedRemix = resolveContainedWritePath(targetRoot, remixRel)
+    if (!resolvedRemix) return { ok: false, code: 'INVALID_SHEET' }
+    const remixFile = resolvedRemix.abs
     if (payload?.chat) rememberTaskChat(id, payload.chat)
 
     const questionId = String(payload?.questionId ?? '').trim().slice(0, 64)
@@ -49,13 +59,6 @@ export function createReviewRemix(ctx) {
     const hint = String(payload?.hint ?? '').trim().slice(0, 400)
     const stylePreset = getStylePreset(payload?.stylePreset)?.id ?? null
     const by = String(payload?.by ?? 'mobile').slice(0, 40)
-
-    const { dataRel } = sheetPaths(ak.sheet)
-    const extras = b.workdir ? [b.workdir] : []
-    const dataAbs = resolveInside(dataRel, extras)
-    const remixRel = dataRel.replace(/\.json$/i, '.remix.json')
-    const targetRoot = writeRootFor(dataAbs ? dataRel : ak.sheet, b)
-    const remixFile = path.resolve(targetRoot, remixRel)
 
     const record = {
       label: ak.label ?? null,
