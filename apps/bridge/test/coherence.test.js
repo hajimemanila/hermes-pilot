@@ -19,6 +19,7 @@ import {
   CONFIG_MAX_BYTES,
   analyzeCoherence,
   approveChecker,
+  clearCoherenceCache,
   coherenceAlertFrom,
   duplicateBatchIds,
   gitHotspots,
@@ -590,6 +591,174 @@ test('coherence helpers はリポジトリ外への symlink と dangling symlink
   fs.symlinkSync(root, repoAlias)
   assert.equal(resolveInsideRepo(repoAlias, 'baseline-inside.json'), path.join(repoAlias, 'baseline-inside.json'))
   assert.equal(resolveInsideRepo(repoAlias, 'baseline-outside.json'), null)
+})
+
+test('per-file metadata cache: warm runs skip fs.promises.readFile for unchanged files and invalidate on content, rule, deletion, and clearCoherenceCache', async () => {
+  clearCoherenceCache()
+  const root = tempDir()
+  const deepRel = `${Array.from({ length: 14 }, (_, i) => `d${i}`).join('/')}/deep.js`
+  const aAbs = write(root, 'src/a.js', 'const ok = 1\n// TODO: one\nBAD_ONE()\n')
+  const bAbs = write(root, 'src/b.js', 'const ok = 2\n// FIXME: two\n')
+  write(root, 'src/c.js', lines(30))
+  write(root, deepRel, '// HACK: deep\nexport const deep = 1\n')
+  write(
+    root,
+    '.hermes-coherence.json',
+    JSON.stringify({
+      maxLines: 25,
+      hotspotTouches: 5,
+      forbiddenPatterns: [{ pattern: 'BAD_ONE', message: 'no bad one' }],
+    }),
+  )
+
+  const git = async () => [
+    { file: 'src/a.js', touches: 8 },
+    { file: deepRel, touches: 6 },
+  ]
+  const stripTime = (r) => {
+    const { generatedAt: _ignored, ...rest } = r
+    return rest
+  }
+  const runMeasured = async (extraOpts = {}) => {
+    const readCounts = new Map()
+    const syncCalls = { readdirSync: 0, statSync: 0, readFileSync: 0, existsSync: 0 }
+    const origReaddirSync = fs.readdirSync
+    const origStatSync = fs.statSync
+    const origReadFileSync = fs.readFileSync
+    const origExistsSync = fs.existsSync
+    const origReadFileAsync = fs.promises.readFile
+    fs.readdirSync = function (...args) {
+      syncCalls.readdirSync += 1
+      return origReaddirSync.apply(this, args)
+    }
+    fs.statSync = function (...args) {
+      syncCalls.statSync += 1
+      return origStatSync.apply(this, args)
+    }
+    fs.readFileSync = function (...args) {
+      syncCalls.readFileSync += 1
+      return origReadFileSync.apply(this, args)
+    }
+    fs.existsSync = function (...args) {
+      syncCalls.existsSync += 1
+      return origExistsSync.apply(this, args)
+    }
+    fs.promises.readFile = function (target, ...args) {
+      const key = path.relative(root, path.resolve(String(target))).split(path.sep).join('/')
+      readCounts.set(key, (readCounts.get(key) ?? 0) + 1)
+      return origReadFileAsync.call(this, target, ...args)
+    }
+    try {
+      const report = await analyzeCoherence(root, { debtSpikeLimit: 3, gitHotspots: git, ...extraOpts })
+      return { report, readCounts, syncCalls }
+    } finally {
+      fs.readdirSync = origReaddirSync
+      fs.statSync = origStatSync
+      fs.readFileSync = origReadFileSync
+      fs.existsSync = origExistsSync
+      fs.promises.readFile = origReadFileAsync
+    }
+  }
+
+  try {
+    // 1) Cold run reads every source file (including deep hotspot fallback) once
+    const cold = await runMeasured()
+    assert.deepEqual(cold.syncCalls, { readdirSync: 0, statSync: 0, readFileSync: 0, existsSync: 0 })
+    for (const rel of ['src/a.js', 'src/b.js', 'src/c.js', deepRel]) {
+      assert.equal(cold.readCounts.get(rel), 1, `cold run should read ${rel} once`)
+    }
+
+    // 2) Warm run skips fs.promises.readFile for all unchanged source files and returns deep-equal report
+    const warm = await runMeasured()
+    assert.deepEqual(warm.syncCalls, { readdirSync: 0, statSync: 0, readFileSync: 0, existsSync: 0 })
+    for (const rel of ['src/a.js', 'src/b.js', 'src/c.js', deepRel]) {
+      assert.equal(warm.readCounts.get(rel) ?? 0, 0, `warm run must skip readFile for unchanged ${rel}`)
+    }
+    assert.deepEqual(stripTime(warm.report), stripTime(cold.report))
+
+    // 3) Modifying a single source file re-reads only that file and matches a cold scan
+    write(root, 'src/a.js', 'const ok = 1\n// TODO: one\n// TODO: two\n// TODO: three\n')
+    const afterEdit = await runMeasured()
+    assert.equal(afterEdit.readCounts.get('src/a.js'), 1, 'edited file must be re-read')
+    for (const rel of ['src/b.js', 'src/c.js', deepRel]) {
+      assert.equal(afterEdit.readCounts.get(rel) ?? 0, 0, `untouched ${rel} must stay cached`)
+    }
+    clearCoherenceCache()
+    const coldAfterEdit = await runMeasured()
+    assert.deepEqual(stripTime(afterEdit.report), stripTime(coldAfterEdit.report))
+
+    // 4) Modifying forbiddenPatterns in .hermes-coherence.json invalidates pattern cache and matches cold scan
+    write(
+      root,
+      '.hermes-coherence.json',
+      JSON.stringify({
+        maxLines: 25,
+        hotspotTouches: 5,
+        forbiddenPatterns: [{ pattern: 'const ok = 2', message: 'no ok 2' }],
+      }),
+    )
+    const afterRuleEdit = await runMeasured()
+    assert.equal(afterRuleEdit.report.ok, false)
+    assert.equal(afterRuleEdit.report.hardFails[0].files[0].file, 'src/b.js')
+    clearCoherenceCache()
+    const coldAfterRuleEdit = await runMeasured()
+    assert.deepEqual(stripTime(afterRuleEdit.report), stripTime(coldAfterRuleEdit.report))
+
+    // 5) Passing withRepoConfig: false invalidates pattern signature and matches cold scan
+    const noCfgWarm = await runMeasured({ withRepoConfig: false })
+    clearCoherenceCache()
+    const noCfgCold = await runMeasured({ withRepoConfig: false })
+    assert.deepEqual(stripTime(noCfgWarm.report), stripTime(noCfgCold.report))
+
+    // 6) clearCoherenceCache(absPath) invalidates only the specified file
+    await runMeasured() // re-warm with default config
+    clearCoherenceCache(bAbs)
+    const afterSingleClear = await runMeasured()
+    assert.equal(afterSingleClear.readCounts.get('src/b.js'), 1, 'cleared path must be re-read')
+    assert.equal(afterSingleClear.readCounts.get('src/a.js') ?? 0, 0, 'other paths must stay cached')
+    assert.equal(afterSingleClear.readCounts.get('src/c.js') ?? 0, 0, 'other paths must stay cached')
+
+    // 7) Deleting a file prunes its cache entry and matches cold scan
+    fs.unlinkSync(aAbs)
+    const afterDelete = await runMeasured()
+    clearCoherenceCache()
+    const coldAfterDelete = await runMeasured()
+    assert.deepEqual(stripTime(afterDelete.report), stripTime(coldAfterDelete.report))
+    assert.equal(afterDelete.report.hotspots.some((h) => h.file === 'src/a.js'), false)
+
+    // 8) Oversized file (> 2 MiB) is skipped without reading and matches cold scan
+    write(root, 'src/huge.js', 'x'.repeat(2 * 1024 * 1024 + 10))
+    const withHuge = await runMeasured()
+    assert.equal(withHuge.readCounts.get('src/huge.js') ?? 0, 0, 'oversized file must not be read')
+    clearCoherenceCache()
+    const coldWithHuge = await runMeasured()
+    assert.deepEqual(stripTime(withHuge.report), stripTime(coldWithHuge.report))
+
+    // 9) Transient readFile error is not cached so the next scan retries cleanly
+    clearCoherenceCache()
+    const origRead = fs.promises.readFile
+    let failOnce = true
+    fs.promises.readFile = function (target, ...args) {
+      if (failOnce && path.resolve(String(target)) === bAbs) {
+        failOnce = false
+        return Promise.reject(Object.assign(new Error('transient EIO'), { code: 'EIO' }))
+      }
+      return origRead.call(this, target, ...args)
+    }
+    let failedRun
+    try {
+      failedRun = await analyzeCoherence(root, { debtSpikeLimit: 3, gitHotspots: git })
+    } finally {
+      fs.promises.readFile = origRead
+    }
+    assert.equal(failedRun.hardFails.length, 0, 'transient read failure skips unreadable file')
+    const recoveredRun = await runMeasured()
+    assert.equal(recoveredRun.readCounts.get('src/b.js'), 1, 'next scan must retry after transient read failure')
+    assert.equal(recoveredRun.report.ok, false)
+    assert.equal(recoveredRun.report.hardFails[0].files[0].file, 'src/b.js')
+  } finally {
+    clearCoherenceCache()
+  }
 })
 
 
