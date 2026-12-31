@@ -97,3 +97,13 @@ test('loginPage styles meet WCAG 2.2 contrast, focus-visible, text resize, and r
   assert.match(css, /font-size:0\.8125rem/)
   assert.match(css, /font-size:0\.75rem/)
 })
+
+test('loginPage falls back to English HTML when req.url is missing or malformed', () => {
+  const missingUrlHtml = loginPage({ headers: {} })
+  assert.match(missingUrlHtml, /^<!doctype html><html lang="en">/i)
+  assert.match(missingUrlHtml, /<title>Hermes Pilot — Sign in<\/title>/)
+
+  const malformedUrlHtml = loginPage({ url: 'http://[::1', headers: {} })
+  assert.match(malformedUrlHtml, /^<!doctype html><html lang="en">/i)
+  assert.match(malformedUrlHtml, /<title>Hermes Pilot — Sign in<\/title>/)
+})
