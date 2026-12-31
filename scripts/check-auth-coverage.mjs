@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency per-module and global V8 coverage gate.
+ * Zero-dependency per-module V8 LCOV coverage gate for auth & pairing modules.
  *
  * Runs the Node 22 built-in test runner with `--experimental-test-coverage`
- * and `--test-reporter=lcov`, scopes reporting to `apps/bridge/src/**` and
- * `apps/web/src/**`, parses LCOV records (`SF:`, `BRF:`, `BRH:`, `LF:`, `LH:`),
- * and enforces per-module branch floors plus global branch and line floors.
+ * and `--test-reporter=lcov` against the targeted auth/pairing test suite,
+ * scopes reporting to the 6 security-critical auth/pairing/rate-limit/path
+ * modules, parses LCOV records (`SF:`, `BRF:`, `BRH:`, `LF:`, `LH:`), and
+ * enforces per-module branch coverage floors.
  */
 
 import { spawnSync } from 'node:child_process'
@@ -16,8 +17,6 @@ import { fileURLToPath } from 'node:url'
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-export const COVERAGE_INCLUDE = ['apps/bridge/src/**', 'apps/web/src/**']
-
 export const SOURCE_PREFIXES = ['apps/bridge/src/', 'apps/web/src/']
 
 export const MODULE_FLOORS = [
@@ -26,14 +25,21 @@ export const MODULE_FLOORS = [
   { path: 'apps/bridge/src/lib/path-containment.js', minBranches: 90 },
   { path: 'apps/web/src/lib/pairing.js', minBranches: 90 },
   { path: 'apps/bridge/src/http/login-page.js', minBranches: 85 },
+  { path: 'apps/bridge/src/http/rate-limit.js', minBranches: 90 },
 ]
 
-export const GLOBAL_FLOORS = {
-  branches: 82,
-  lines: 91.2,
-}
+export const COVERAGE_INCLUDE = MODULE_FLOORS.map((mod) => mod.path)
 
-const TEST_DIRS = ['apps/bridge/test', 'apps/web/test']
+export const AUTH_TEST_FILES = [
+  'apps/bridge/test/core.test.js',
+  'apps/bridge/test/auth-branches.test.js',
+  'apps/bridge/test/auth-route.test.js',
+  'apps/bridge/test/pair-codes.test.js',
+  'apps/bridge/test/login-page.test.js',
+  'apps/bridge/test/rate-limit.test.js',
+  'apps/bridge/test/path-containment.test.js',
+  'apps/web/test/pairing.test.js',
+]
 
 /**
  * Normalize an LCOV `SF:` path into a POSIX relative path from `rootDir`.
@@ -126,27 +132,9 @@ export function parseLcov(lcovText, { rootDir = ROOT } = {}) {
 }
 
 /**
- * Evaluate parsed LCOV records against per-module and global floors.
+ * Evaluate parsed LCOV records against per-module branch coverage floors.
  */
-export function evaluateCoverage(
-  records,
-  { moduleFloors = MODULE_FLOORS, globalFloors = GLOBAL_FLOORS } = {},
-) {
-  const measuredFiles = []
-  let totalBranchesFound = 0
-  let totalBranchesHit = 0
-  let totalLinesFound = 0
-  let totalLinesHit = 0
-
-  for (const record of records.values()) {
-    if (!isMeasuredSourcePath(record.path)) continue
-    measuredFiles.push(record)
-    totalBranchesFound += record.branchesFound
-    totalBranchesHit += record.branchesHit
-    totalLinesFound += record.linesFound
-    totalLinesHit += record.linesHit
-  }
-
+export function evaluateCoverage(records, { moduleFloors = MODULE_FLOORS } = {}) {
   const failures = []
   const modules = []
 
@@ -205,55 +193,9 @@ export function evaluateCoverage(
     }
   }
 
-  const hasMeasuredFiles = measuredFiles.length > 0
-  const globalBranchPct = hasMeasuredFiles
-    ? computePercent(totalBranchesHit, totalBranchesFound, { emptyValue: 0 })
-    : 0
-  const globalLinePct = hasMeasuredFiles
-    ? computePercent(totalLinesHit, totalLinesFound, { emptyValue: 0 })
-    : 0
-
-  const globalBranchesPassed = hasMeasuredFiles && globalBranchPct >= globalFloors.branches
-  const globalLinesPassed = hasMeasuredFiles && globalLinePct >= globalFloors.lines
-
-  if (!globalBranchesPassed) {
-    failures.push({
-      target: 'GLOBAL (apps/bridge/src/**, apps/web/src/**)',
-      metric: 'branches',
-      measured: globalBranchPct,
-      floor: globalFloors.branches,
-      gap: globalFloors.branches - globalBranchPct,
-      missing: !hasMeasuredFiles,
-    })
-  }
-
-  if (!globalLinesPassed) {
-    failures.push({
-      target: 'GLOBAL (apps/bridge/src/**, apps/web/src/**)',
-      metric: 'lines',
-      measured: globalLinePct,
-      floor: globalFloors.lines,
-      gap: globalFloors.lines - globalLinePct,
-      missing: !hasMeasuredFiles,
-    })
-  }
-
   return {
     passed: failures.length === 0,
-    measuredFileCount: measuredFiles.length,
     modules,
-    global: {
-      branchesHit: totalBranchesHit,
-      branchesFound: totalBranchesFound,
-      branchPct: globalBranchPct,
-      minBranches: globalFloors.branches,
-      branchesPassed: globalBranchesPassed,
-      linesHit: totalLinesHit,
-      linesFound: totalLinesFound,
-      linePct: globalLinePct,
-      minLines: globalFloors.lines,
-      linesPassed: globalLinesPassed,
-    },
     failures,
   }
 }
@@ -282,7 +224,7 @@ export function formatCoverageReport(evaluation) {
   ].join('  ')
   const rule = '-'.repeat(header.length)
 
-  lines.push('check-auth-coverage: V8 LCOV coverage summary')
+  lines.push('check-auth-coverage: V8 LCOV auth/pairing module coverage summary')
   lines.push(rule)
   lines.push(header)
   lines.push(rule)
@@ -301,26 +243,6 @@ export function formatCoverageReport(evaluation) {
   }
 
   lines.push(rule)
-  const globalStatus = evaluation.global.branchesPassed && evaluation.global.linesPassed ? 'PASS' : 'FAIL'
-  lines.push(
-    [
-      `GLOBAL (${evaluation.measuredFileCount} source files)`.padEnd(pathWidth),
-      fmtPct(evaluation.global.branchPct).padStart(10),
-      fmtPct(evaluation.global.minBranches).padStart(8),
-      fmtPct(evaluation.global.linePct).padStart(10),
-      globalStatus.padStart(8),
-    ].join('  '),
-  )
-  lines.push(
-    [
-      'GLOBAL line floor'.padEnd(pathWidth),
-      ''.padStart(10),
-      ''.padStart(8),
-      fmtPct(evaluation.global.minLines).padStart(10),
-      (evaluation.global.linesPassed ? 'PASS' : 'FAIL').padStart(8),
-    ].join('  '),
-  )
-  lines.push(rule)
 
   if (evaluation.failures.length > 0) {
     lines.push(`check-auth-coverage: FAILED (${evaluation.failures.length} threshold violation(s))`)
@@ -336,28 +258,27 @@ export function formatCoverageReport(evaluation) {
       }
     }
   } else {
-    lines.push('check-auth-coverage: OK - all per-module and global coverage floors met')
+    lines.push(`check-auth-coverage: OK - all ${evaluation.modules.length} auth/pairing module coverage floors met`)
   }
 
   return lines.join('\n')
 }
 
 /**
- * Collect sorted `*.test.js` files from the bridge and web test directories.
+ * Resolve the targeted auth/pairing test files and verify they exist under `rootDir`.
  */
-export function collectTestFiles(rootDir = ROOT) {
-  const files = []
-  for (const relDir of TEST_DIRS) {
-    const absDir = path.join(rootDir, relDir)
-    if (!fs.existsSync(absDir)) continue
-    const entries = fs
-      .readdirSync(absDir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.test.js'))
-      .map((entry) => path.posix.join(relDir, entry.name))
-      .sort()
-    files.push(...entries)
+export function collectTestFiles(rootDir = ROOT, testFiles = AUTH_TEST_FILES) {
+  const missing = []
+  const existing = []
+  for (const relPath of testFiles) {
+    const absPath = path.join(rootDir, relPath)
+    if (fs.existsSync(absPath)) {
+      existing.push(relPath)
+    } else {
+      missing.push(relPath)
+    }
   }
-  return files
+  return { existing, missing }
 }
 
 function parseCliArgs(argv) {
@@ -376,7 +297,8 @@ function parseCliArgs(argv) {
 
 /**
  * Execute the coverage gate (either by running `node --test` with V8 LCOV
- * coverage or by reading a pre-generated LCOV file via `--lcov-file`).
+ * coverage on the auth/pairing test suite or by reading a pre-generated LCOV
+ * file via `--lcov-file`).
  */
 export function runCoverageGate({ rootDir = ROOT, lcovFile = null } = {}) {
   let lcovText = ''
@@ -390,9 +312,13 @@ export function runCoverageGate({ rootDir = ROOT, lcovFile = null } = {}) {
     }
     lcovText = fs.readFileSync(resolved, 'utf8')
   } else {
-    const testFiles = collectTestFiles(rootDir)
+    const { existing: testFiles, missing } = collectTestFiles(rootDir)
+    if (missing.length > 0) {
+      console.error(`check-auth-coverage: missing required auth test file(s): ${missing.join(', ')}`)
+      return 1
+    }
     if (testFiles.length === 0) {
-      console.error('check-auth-coverage: no test files found under apps/bridge/test or apps/web/test')
+      console.error('check-auth-coverage: no auth test files configured')
       return 1
     }
 

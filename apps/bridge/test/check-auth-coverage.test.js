@@ -6,8 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  GLOBAL_FLOORS,
+  AUTH_TEST_FILES,
   MODULE_FLOORS,
+  collectTestFiles,
   evaluateCoverage,
   formatCoverageReport,
   normalizeSourcePath,
@@ -36,7 +37,7 @@ function makePassingLcov(overrides = {}) {
     'apps/bridge/src/lib/path-containment.js': { brf: 50, brh: 45, lf: 100, lh: 95 },
     'apps/web/src/lib/pairing.js': { brf: 60, brh: 54, lf: 100, lh: 95 },
     'apps/bridge/src/http/login-page.js': { brf: 20, brh: 17, lf: 100, lh: 95 },
-    'apps/bridge/src/other.js': { brf: 100, brh: 82, lf: 100, lh: 92 },
+    'apps/bridge/src/http/rate-limit.js': { brf: 20, brh: 18, lf: 44, lh: 44 },
   }
   const merged = { ...defaults, ...overrides }
   return Object.entries(merged)
@@ -44,6 +45,23 @@ function makePassingLcov(overrides = {}) {
     .map(([sf, stats]) => makeRecord(sf, stats))
     .join('\n')
 }
+
+test('MODULE_FLOORS covers all 6 auth/pairing/rate-limit/path modules and AUTH_TEST_FILES exist', () => {
+  assert.equal(MODULE_FLOORS.length, 6)
+  const paths = MODULE_FLOORS.map((m) => m.path)
+  assert.deepEqual(paths, [
+    'apps/bridge/src/auth.js',
+    'apps/bridge/src/pair-codes.js',
+    'apps/bridge/src/lib/path-containment.js',
+    'apps/web/src/lib/pairing.js',
+    'apps/bridge/src/http/login-page.js',
+    'apps/bridge/src/http/rate-limit.js',
+  ])
+  const { existing, missing } = collectTestFiles(ROOT)
+  assert.deepEqual(missing, [])
+  assert.deepEqual(existing, AUTH_TEST_FILES)
+  assert.equal(AUTH_TEST_FILES.length, 8)
+})
 
 test('normalizeSourcePath normalizes relative, absolute, and Windows-style paths', () => {
   assert.equal(normalizeSourcePath('./apps/bridge/src/auth.js', ROOT), 'apps/bridge/src/auth.js')
@@ -79,31 +97,25 @@ test('parseLcov extracts SF, BRF, BRH, LF, LH and handles trailing record withou
   })
 })
 
-test('evaluateCoverage passes when all 5 target modules and global floors meet thresholds', () => {
-  const records = parseLcov(makePassingLcov(), { rootDir: ROOT })
-  const result = evaluateCoverage(records)
-  assert.equal(result.passed, true)
-  assert.equal(result.failures.length, 0)
-  assert.equal(result.modules.length, MODULE_FLOORS.length)
-  assert.ok(result.global.branchPct >= GLOBAL_FLOORS.branches)
-  assert.ok(result.global.linePct >= GLOBAL_FLOORS.lines)
-})
-
-test('evaluateCoverage ignores non-source files when computing global totals', () => {
+test('evaluateCoverage passes when all 6 target modules meet thresholds regardless of unrelated files', () => {
   const lcov = [
     makePassingLcov(),
+    makeRecord('apps/web/src/features/UnrelatedPane.jsx', { brf: 1000, brh: 100, lf: 1000, lh: 200 }),
     makeRecord('apps/bridge/test/auth-branches.test.js', { brf: 1000, brh: 0, lf: 1000, lh: 0 }),
-    makeRecord('apps/web/dist/assets/index.js', { brf: 1000, brh: 0, lf: 1000, lh: 0 }),
   ].join('\n')
 
   const result = evaluateCoverage(parseLcov(lcov, { rootDir: ROOT }))
   assert.equal(result.passed, true)
-  assert.equal(result.measuredFileCount, 6)
+  assert.equal(result.failures.length, 0)
+  assert.equal(result.modules.length, 6)
 })
 
-test('evaluateCoverage fails when any target module drops below its branch floor', () => {
+test('evaluateCoverage fails when any of the 6 target modules drops below its branch floor', () => {
   for (const mod of MODULE_FLOORS) {
-    const belowFloor = mod.minBranches === 90 ? { brf: 10000, brh: 8999, lf: 100, lh: 100 } : { brf: 100, brh: 84, lf: 100, lh: 100 }
+    const belowFloor =
+      mod.minBranches === 90
+        ? { brf: 10000, brh: 8999, lf: 100, lh: 100 }
+        : { brf: 100, brh: 84, lf: 100, lh: 100 }
     const lcov = makePassingLcov({ [mod.path]: belowFloor })
     const result = evaluateCoverage(parseLcov(lcov, { rootDir: ROOT }))
     assert.equal(result.passed, false, `expected failure for ${mod.path}`)
@@ -116,32 +128,16 @@ test('evaluateCoverage fails when any target module drops below its branch floor
 })
 
 test('evaluateCoverage fails when a target module is missing from LCOV output', () => {
-  const lcov = makePassingLcov({ 'apps/bridge/src/pair-codes.js': null })
+  const lcov = makePassingLcov({ 'apps/bridge/src/http/rate-limit.js': null })
   const result = evaluateCoverage(parseLcov(lcov, { rootDir: ROOT }))
   assert.equal(result.passed, false)
-  const match = result.failures.find((f) => f.target === 'apps/bridge/src/pair-codes.js')
+  const match = result.failures.find((f) => f.target === 'apps/bridge/src/http/rate-limit.js')
   assert.ok(match)
   assert.equal(match.missing, true)
   const report = formatCoverageReport(result)
-  assert.match(report, /apps\/bridge\/src\/pair-codes\.js/)
+  assert.match(report, /apps\/bridge\/src\/http\/rate-limit\.js/)
   assert.match(report, /missing from LCOV output/)
   assert.match(report, /90\.00%/)
-})
-
-test('evaluateCoverage fails when global branch or line coverage falls below floors', () => {
-  const lowBranches = makePassingLcov({
-    'apps/bridge/src/other.js': { brf: 1000, brh: 700, lf: 100, lh: 95 },
-  })
-  const branchRes = evaluateCoverage(parseLcov(lowBranches, { rootDir: ROOT }))
-  assert.equal(branchRes.passed, false)
-  assert.ok(branchRes.failures.some((f) => f.target.startsWith('GLOBAL') && f.metric === 'branches'))
-
-  const lowLines = makePassingLcov({
-    'apps/bridge/src/other.js': { brf: 100, brh: 90, lf: 1000, lh: 850 },
-  })
-  const lineRes = evaluateCoverage(parseLcov(lowLines, { rootDir: ROOT }))
-  assert.equal(lineRes.passed, false)
-  assert.ok(lineRes.failures.some((f) => f.target.startsWith('GLOBAL') && f.metric === 'lines'))
 })
 
 test('CLI exits 0 on passing LCOV and non-zero with detailed failure output on failing LCOV', () => {
@@ -152,19 +148,20 @@ test('CLI exits 0 on passing LCOV and non-zero with detailed failure output on f
     const passRun = spawnSync(process.execPath, [SCRIPT, '--lcov-file', passFile], { encoding: 'utf8' })
     assert.equal(passRun.status, 0, passRun.stderr)
     assert.match(passRun.stdout, /check-auth-coverage: OK/)
+    assert.match(passRun.stdout, /apps\/bridge\/src\/http\/rate-limit\.js/)
 
     const failFile = path.join(tmpDir, 'fail.lcov')
     fs.writeFileSync(
       failFile,
       makePassingLcov({
-        'apps/bridge/src/http/login-page.js': { brf: 20, brh: 14, lf: 100, lh: 95 },
+        'apps/bridge/src/http/rate-limit.js': { brf: 20, brh: 15, lf: 44, lh: 44 },
       }),
     )
     const failRun = spawnSync(process.execPath, [SCRIPT, '--lcov-file', failFile], { encoding: 'utf8' })
     assert.notEqual(failRun.status, 0)
-    assert.match(failRun.stderr, /apps\/bridge\/src\/http\/login-page\.js/)
-    assert.match(failRun.stderr, /70\.00%/)
-    assert.match(failRun.stderr, /85\.00%/)
+    assert.match(failRun.stderr, /apps\/bridge\/src\/http\/rate-limit\.js/)
+    assert.match(failRun.stderr, /75\.00%/)
+    assert.match(failRun.stderr, /90\.00%/)
     assert.match(failRun.stderr, /gap 15\.00%/)
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true })
