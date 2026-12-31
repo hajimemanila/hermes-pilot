@@ -203,6 +203,7 @@
   "chat.toolProgress": "Tools {n}",
   "chat.lastTool": "Latest: {name}",
   "chat.thinking": "Thinking / running tools",
+  "chat.thinkingTraceAria": "Thinking trace",
   "chat.reviewLabel": "🖊 Waiting for review: {title}",
   "chat.linkedWaiting": "This needs your answer. Answering resumes the autonomous worker.",
   "chat.workerRunning": "Working… autonomous worker active",

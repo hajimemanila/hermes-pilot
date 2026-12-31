@@ -14,7 +14,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Icon, Loader, Sheet, fmtBytes, fmtDateTime, relTime } from '../../components/Ui.jsx'
+import { DisclosureButton, Icon, Loader, Sheet, fmtBytes, fmtDateTime, relTime } from '../../components/Ui.jsx'
 import { MarkdownBody, PipelineReportCard, ToolRows } from './ChatParts.jsx'
 import { recentSessions } from '../../lib/chatResume.js'
 import { LATEST_REPORT_ID, isPipelineReport, reportSummaryLine, toEpochMs } from '../../lib/chatReports.js'
@@ -469,6 +469,7 @@ const WorkingStatusCard = React.memo(function WorkingStatusCard({
       : []
   const rowsToShow = progress.length ? progress : liveFallbackRows
   const thinkingLines = thinking ? thinking.trim().split('\n') : []
+  const thinkingHasMore = thinkingLines.length > 3
   const thinkingShown = thinkingExpanded ? thinking.trim() : thinkingLines.slice(-3).join('\n')
 
   return (
@@ -493,12 +494,18 @@ const WorkingStatusCard = React.memo(function WorkingStatusCard({
         />
       ) : null}
       {thinkingShown ? (
-        <div
-          className={`thinking-text${thinkingExpanded ? ' expanded' : ''}`}
-          onClick={() => setThinkingExpanded((v) => !v)}
-        >
-          {thinkingShown}
-        </div>
+        thinkingHasMore ? (
+          <DisclosureButton
+            expanded={thinkingExpanded}
+            className={`thinking-text${thinkingExpanded ? ' expanded' : ''}`}
+            aria-label={t('chat.thinkingTraceAria')}
+            onClick={() => setThinkingExpanded((v) => !v)}
+          >
+            {thinkingShown}
+          </DisclosureButton>
+        ) : (
+          <div className="thinking-text">{thinkingShown}</div>
+        )
       ) : null}
     </div>
   )

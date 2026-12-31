@@ -198,11 +198,17 @@
 }
 
 .memo-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
   cursor: pointer;
   min-width: 0;
+}
+
+.memo-card:focus-within:has(.card-primary-action:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 .memo-card.color-teal {
@@ -235,6 +241,8 @@
 }
 
 .memo-pin-btn {
+  position: relative;
+  z-index: 1;
   flex: none;
   border: none;
   background: none;
@@ -283,6 +291,8 @@
 /* 一列・リストでは行そのものが押せる（付け外し）ので当たり判定を 44px にする。
    二列は 220px に 3 件を詰めるため行は span（表示専用）で、ここには当たらない。 */
 button.memo-check-row {
+  position: relative;
+  z-index: 1;
   align-items: center;
   min-height: 44px;
   padding: 0;
@@ -325,6 +335,8 @@ button.memo-check-row {
 }
 
 .memo-card-actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
@@ -499,6 +511,7 @@ button.memo-check-row {
 
 .view-list .memo-card-title {
   min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -523,6 +536,8 @@ button.memo-check-row {
 
 /* カードの `⋯`（リスト表示だけ・44px タップ領域・本文の有無に関わらず右端固定） */
 .memo-more-btn {
+  position: relative;
+  z-index: 1;
   flex: none;
   display: inline-flex;
   align-items: center;

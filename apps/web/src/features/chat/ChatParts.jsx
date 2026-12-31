@@ -14,7 +14,7 @@ import { api } from '../../api.js'
 import { composerHeight } from '../../lib/composerSize.js'
 import { reportBodyFor, reportSummaryLine } from '../../lib/chatReports.js'
 import { unreadRepliesLabel } from '../../lib/sessionUnread.js'
-import { Icon, RefreshButton, Sheet, fmtDateTime, relTime } from '../../components/Ui.jsx'
+import { DisclosureButton, Icon, RefreshButton, Sheet, fmtDateTime, relTime } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { t } from '../../i18n/lang.js'
 import { sep } from '../../lib/format.js'
@@ -132,19 +132,8 @@ export function ToolRows({ rows, prefix, expandedMap, onToggle }) {
         const expanded = Boolean(expandedMap[key])
         const text = expanded ? r.full || r.detail : r.detail || r.full
         const hasMore = Boolean(r.full && r.full !== r.detail)
-        return (
-          <li
-            key={key}
-            className={`${r.done ? 'done' : 'run'}${expanded ? ' expanded' : ''}${hasMore ? ' tappable' : ''}`}
-            onClick={
-              hasMore
-                ? (e) => {
-                    e.stopPropagation()
-                    onToggle(key)
-                  }
-                : undefined
-            }
-          >
+        const content = (
+          <>
             <span className="tool-state" aria-hidden="true">
               {r.done ? '✓' : <span className="tool-spin" />}
             </span>
@@ -154,6 +143,27 @@ export function ToolRows({ rows, prefix, expandedMap, onToggle }) {
               <span className="tool-ms">{r.ms ? `${(r.ms / 1000).toFixed(1)}s` : ''}</span>
             ) : (
               <span className="tool-ms">…</span>
+            )}
+          </>
+        )
+        return (
+          <li
+            key={key}
+            className={`${r.done ? 'done' : 'run'}${expanded ? ' expanded' : ''}${hasMore ? ' tappable' : ''}`}
+          >
+            {hasMore ? (
+              <DisclosureButton
+                expanded={expanded}
+                className="tool-row-btn"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onToggle(key)
+                }}
+              >
+                {content}
+              </DisclosureButton>
+            ) : (
+              content
             )}
           </li>
         )
