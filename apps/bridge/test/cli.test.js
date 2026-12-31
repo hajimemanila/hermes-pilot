@@ -373,3 +373,48 @@ test('init を 2 回実行すると同梱スキルを already installed とし�
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('--help: documents live flags, env vars, token subcommand, and --png=<path>', () => {
+  const home = tempHome()
+  try {
+    const r = runCli(['--help'], home)
+    assert.equal(r.status, 0, r.out)
+    assert.ok(r.out.includes('--png=<path>'), 'help should document --png=<path>')
+    assert.equal(r.out.includes('--png <path>'), false, 'help must not document space-separated --png <path>')
+    assert.match(r.out, /hermes-pilot init[^\n]*--port[^\n]*--tls-port/)
+    assert.match(r.out, /hermes-pilot start[^\n]*--no-qr/)
+    assert.match(r.out, /hermes-pilot qr[^\n]*--svg[^\n]*--png=<path>/)
+    assert.match(r.out, /hermes-pilot service install\|uninstall\|restart\|status[^\n]*--port[^\n]*--host/)
+    assert.ok(r.out.includes('hermes-pilot token set|show|clear'), 'help should document token set|show|clear')
+    assert.ok(r.out.includes('HM_DATA'), 'help should document HM_DATA')
+    assert.ok(r.out.includes('HERMES_PLUGINS_DIR'), 'help should document HERMES_PLUGINS_DIR')
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('CLI docs parity: header, OPERATIONS.md, README.md, and README.ja.md match live CLI', () => {
+  const cliHeader = fs.readFileSync(CLI, 'utf8').split('\n').slice(0, 20).join('\n')
+  assert.ok(cliHeader.includes('hermes-pilot token set|show|clear'), 'bin/hermes-pilot.mjs header must list token')
+
+  const ops = fs.readFileSync(path.join(ROOT, 'docs', 'OPERATIONS.md'), 'utf8')
+  assert.match(ops, /node bin\/hermes-pilot\.mjs token set\s*\\\|\s*show\s*\\\|\s*clear/)
+  assert.equal(
+    ops.includes('bin/hermes-pilot.mjs migrate [--dry-run]'),
+    false,
+    'docs/OPERATIONS.md must not document bin/hermes-pilot.mjs migrate [--dry-run]',
+  )
+  assert.ok(
+    ops.includes('node scripts/migrate-to-hermes-pilot.mjs --dry-run'),
+    'docs/OPERATIONS.md should document standalone migrate script --dry-run',
+  )
+
+  for (const readmeName of ['README.md', 'README.ja.md']) {
+    const content = fs.readFileSync(path.join(ROOT, readmeName), 'utf8')
+    assert.match(
+      content,
+      /bin\/hermes-pilot\.mjs\s+CLI:[^\n]*\btoken\b/,
+      `${readmeName} layout summary must include token subcommand`,
+    )
+  }
+})
