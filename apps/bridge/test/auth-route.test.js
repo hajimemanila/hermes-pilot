@@ -189,6 +189,7 @@ test('POST /auth exchanges valid token, rejects empty/oversized bodies cleanly, 
     assert.equal(okRes.headers.get('cache-control'), 'no-store')
     const setCookie = okRes.headers.get('set-cookie')
     assert.ok(setCookie && setCookie.includes('HttpOnly'), 'sets HttpOnly session cookie')
+    assert.ok(setCookie.includes('SameSite=Strict'), 'sets SameSite=Strict on POST /auth cookie')
 
     // Cookie authorizes /api/capabilities
     const cookiePair = setCookie.split(';')[0]
@@ -362,6 +363,7 @@ test('POST /auth and POST /api/auth/login emit Secure cookie under loopback X-Fo
     assert.equal(plainApi.status, 200)
     const plainApiCookie = plainApi.headers.get('set-cookie')
     assert.ok(plainApiCookie && plainApiCookie.includes('HttpOnly'))
+    assert.ok(plainApiCookie.includes('SameSite=Strict'), 'POST /api/auth/login emits SameSite=Strict')
     assert.equal(plainApiCookie.includes('; Secure'), false)
 
     const plainForm = await fetch(`${srv.baseUrl}/auth`, {
@@ -373,6 +375,7 @@ test('POST /auth and POST /api/auth/login emit Secure cookie under loopback X-Fo
     assert.equal(plainForm.status, 302)
     const plainFormCookie = plainForm.headers.get('set-cookie')
     assert.ok(plainFormCookie && plainFormCookie.includes('HttpOnly'))
+    assert.ok(plainFormCookie.includes('SameSite=Strict'), 'POST /auth emits SameSite=Strict')
     assert.equal(plainFormCookie.includes('; Secure'), false)
 
     // Loopback X-Forwarded-Proto: https -> includes Secure on both routes
@@ -383,7 +386,9 @@ test('POST /auth and POST /api/auth/login emit Secure cookie under loopback X-Fo
     })
     assert.equal(httpsApi.status, 200)
     const httpsApiCookie = httpsApi.headers.get('set-cookie')
-    assert.ok(httpsApiCookie && httpsApiCookie.includes('; Secure'), 'POST /api/auth/login emits ; Secure')
+    assert.ok(httpsApiCookie && httpsApiCookie.includes('HttpOnly'), 'POST /api/auth/login emits HttpOnly')
+    assert.ok(httpsApiCookie.includes('SameSite=Strict'), 'POST /api/auth/login emits SameSite=Strict')
+    assert.ok(httpsApiCookie.includes('; Secure'), 'POST /api/auth/login emits ; Secure')
 
     const httpsForm = await fetch(`${srv.baseUrl}/auth`, {
       method: 'POST',
@@ -393,7 +398,9 @@ test('POST /auth and POST /api/auth/login emit Secure cookie under loopback X-Fo
     })
     assert.equal(httpsForm.status, 302)
     const httpsFormCookie = httpsForm.headers.get('set-cookie')
-    assert.ok(httpsFormCookie && httpsFormCookie.includes('; Secure'), 'POST /auth emits ; Secure')
+    assert.ok(httpsFormCookie && httpsFormCookie.includes('HttpOnly'), 'POST /auth emits HttpOnly')
+    assert.ok(httpsFormCookie.includes('SameSite=Strict'), 'POST /auth emits SameSite=Strict')
+    assert.ok(httpsFormCookie.includes('; Secure'), 'POST /auth emits ; Secure')
   } finally {
     await srv.stop()
   }
@@ -468,6 +475,128 @@ test('query-string tokens are rejected on /api/capabilities?t= and POST /api/aut
     })
     assert.equal(loginQueryRes.status, 401)
     assert.equal(loginQueryRes.headers.get('set-cookie'), null)
+
+    const entries = readAudit(srv.auditPath)
+    assert.equal(entries.length, 1)
+    assert.equal(entries[0].kind, 'auth.login')
+    assert.equal(entries[0].ok, false)
+  } finally {
+    await srv.stop()
+  }
+})
+
+test('GET /api/auth/pairing mints a one-time code that exchanges once and rejects replay with 401', async () => {
+  const srv = await startBridge()
+  try {
+    const pairRes = await fetch(`${srv.baseUrl}/api/auth/pairing`, {
+      headers: { authorization: `Bearer ${srv.token}` },
+    })
+    assert.equal(pairRes.status, 200)
+    const pairBody = await pairRes.json()
+    assert.equal(pairBody.ok, true)
+    assert.ok(Array.isArray(pairBody.targets) && pairBody.targets.length > 0)
+
+    const pairingUrl = new URL(pairBody.targets[0].url)
+    const oneTimeCode = pairingUrl.searchParams.get('token')
+    assert.ok(oneTimeCode && oneTimeCode.length >= 6, 'pairing URL contains one-time code')
+    assert.notEqual(oneTimeCode, srv.token, 'pairing code must not expose permanent app token')
+
+    // First exchange succeeds and sets HttpOnly + SameSite=Strict cookie
+    const firstExchange = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: oneTimeCode }),
+    })
+    assert.equal(firstExchange.status, 200)
+    assert.equal(firstExchange.headers.get('cache-control'), 'no-store')
+    const setCookie = firstExchange.headers.get('set-cookie')
+    assert.ok(setCookie && setCookie.includes('HttpOnly'), 'pairing exchange sets HttpOnly cookie')
+    assert.ok(setCookie.includes('SameSite=Strict'), 'pairing exchange sets SameSite=Strict cookie')
+
+    // Issued cookie authorizes authenticated API requests
+    const meRes = await fetch(`${srv.baseUrl}/api/me`, {
+      headers: { cookie: setCookie.split(';')[0] },
+    })
+    assert.equal(meRes.status, 200)
+
+    // Replaying the same one-time code fails with 401 and no Set-Cookie
+    const replayExchange = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: oneTimeCode }),
+    })
+    assert.equal(replayExchange.status, 401)
+    assert.equal(replayExchange.headers.get('set-cookie'), null)
+
+    const entries = readAudit(srv.auditPath)
+    assert.equal(entries.length, 3)
+    assert.equal(entries[0].kind, 'auth.pairing')
+    assert.equal(entries[1].kind, 'auth.login')
+    assert.equal(entries[1].ok, true)
+    assert.equal(entries[2].kind, 'auth.login')
+    assert.equal(entries[2].ok, false)
+  } finally {
+    await srv.stop()
+  }
+})
+
+test('WebSocket upgrade rejects mismatched or null Origin with 403 and unknown /ws/* path with 404', async () => {
+  const srv = await startBridge()
+  try {
+    // Mismatched Origin -> 403 Forbidden (even with valid Bearer auth)
+    const mismatchedOriginRes = await sendRawTcp(
+      srv.port,
+      `GET /ws/chat HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nOrigin: https://evil.example\r\nAuthorization: Bearer ${srv.token}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+    )
+    assert.match(mismatchedOriginRes, /^HTTP\/1\.1 403 Forbidden/)
+
+    // Origin: null -> 403 Forbidden (even with valid Bearer auth)
+    const nullOriginRes = await sendRawTcp(
+      srv.port,
+      `GET /ws/chat HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nOrigin: null\r\nAuthorization: Bearer ${srv.token}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+    )
+    assert.match(nullOriginRes, /^HTTP\/1\.1 403 Forbidden/)
+
+    // Authorized upgrade with matching Origin to unknown /ws/* path -> 404 Not Found
+    const unknownWsPathRes = await sendRawTcp(
+      srv.port,
+      `GET /ws/unknown HTTP/1.1\r\nHost: 127.0.0.1:${srv.port}\r\nOrigin: http://127.0.0.1:${srv.port}\r\nAuthorization: Bearer ${srv.token}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+    )
+    assert.match(unknownWsPathRes, /^HTTP\/1\.1 404 Not Found/)
+  } finally {
+    await srv.stop()
+  }
+})
+
+test('auth routes reject disallowed HTTP methods with 405 and malformed login JSON with 401 + audit', async () => {
+  const srv = await startBridge()
+  try {
+    // Disallowed HTTP methods on /auth -> 405
+    const putAuth = await fetch(`${srv.baseUrl}/auth`, { method: 'PUT', redirect: 'manual' })
+    assert.equal(putAuth.status, 405)
+
+    const deleteAuth = await fetch(`${srv.baseUrl}/auth`, { method: 'DELETE', redirect: 'manual' })
+    assert.equal(deleteAuth.status, 405)
+
+    // Disallowed HTTP methods on /api/auth/login -> 405
+    const getLogin = await fetch(`${srv.baseUrl}/api/auth/login`, { method: 'GET' })
+    assert.equal(getLogin.status, 405)
+
+    const putLogin = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: srv.token }),
+    })
+    assert.equal(putLogin.status, 405)
+
+    // Malformed JSON body on POST /api/auth/login -> 401, no Set-Cookie, failed auth.login audit entry
+    const malformedRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{not-valid-json',
+    })
+    assert.equal(malformedRes.status, 401)
+    assert.equal(malformedRes.headers.get('set-cookie'), null)
 
     const entries = readAudit(srv.auditPath)
     assert.equal(entries.length, 1)
