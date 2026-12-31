@@ -21,6 +21,13 @@ import {
   resolveCanvasKeyDown,
   resolvePointerUp,
 } from '../src/lib/annotationStamps.js'
+import {
+  cancelCoalescedFrame,
+  computeCanvasMetrics,
+  readPointerPoint,
+  scheduleCoalescedFrame,
+  syncCanvasBuffer,
+} from '../src/lib/annotationCanvas.js'
 
 const here = import.meta.dirname
 const css = readStyles()
@@ -234,4 +241,236 @@ test('keyboard reticle moves with Arrow/Shift+Arrow, places rect and arrow with 
     strokeCount: 2,
   })
   assert.equal(undoRes.action, 'undo')
+})
+
+/** Mock canvas that tracks writes to width, height, style.width, style.height, and getBoundingClientRect calls. */
+function createTrackedCanvas(rect = { left: 20, top: 40 }) {
+  const counts = {
+    widthSet: 0,
+    heightSet: 0,
+    styleWidthSet: 0,
+    styleHeightSet: 0,
+    getRectCalls: 0,
+  }
+  let _width = 0
+  let _height = 0
+  let _styleWidth = ''
+  let _styleHeight = ''
+
+  const style = {
+    get width() {
+      return _styleWidth
+    },
+    set width(v) {
+      counts.styleWidthSet += 1
+      _styleWidth = v
+    },
+    get height() {
+      return _styleHeight
+    },
+    set height(v) {
+      counts.styleHeightSet += 1
+      _styleHeight = v
+    },
+  }
+
+  const canvas = {
+    style,
+    get width() {
+      return _width
+    },
+    set width(v) {
+      counts.widthSet += 1
+      _width = v
+    },
+    get height() {
+      return _height
+    },
+    set height(v) {
+      counts.heightSet += 1
+      _height = v
+    },
+    getBoundingClientRect() {
+      counts.getRectCalls += 1
+      return rect
+    },
+  }
+
+  return { canvas, counts }
+}
+
+test('syncCanvasBuffer allocates once on initial layout and avoids reassigning canvas dimensions across repeated redraws', () => {
+  const { canvas, counts } = createTrackedCanvas()
+  const img = { naturalWidth: 800, naturalHeight: 600 }
+  const parent = { clientWidth: 400, clientHeight: 400 }
+
+  const metrics = computeCanvasMetrics(img, parent, 2)
+  assert.deepEqual(metrics, { w: 400, h: 300, ratio: 0.5, dpr: 2 })
+
+  // Initial sync writes CSS and pixel dimensions once
+  const first = syncCanvasBuffer(canvas, metrics, 2)
+  assert.equal(first.resized, true)
+  assert.equal(canvas.style.width, '400px')
+  assert.equal(canvas.style.height, '300px')
+  assert.equal(canvas.width, 800)
+  assert.equal(canvas.height, 600)
+  assert.deepEqual(
+    { w: counts.widthSet, h: counts.heightSet, sw: counts.styleWidthSet, sh: counts.styleHeightSet },
+    { w: 1, h: 1, sw: 1, sh: 1 },
+  )
+
+  // Subsequent redraws during pointermove with unchanged metrics and DPR do not reassign dimensions
+  for (let i = 0; i < 25; i += 1) {
+    const res = syncCanvasBuffer(canvas, metrics, 2)
+    assert.equal(res.resized, false)
+  }
+  assert.deepEqual(
+    { w: counts.widthSet, h: counts.heightSet, sw: counts.styleWidthSet, sh: counts.styleHeightSet },
+    { w: 1, h: 1, sw: 1, sh: 1 },
+    'repeated redraws must not reassign canvas.width/height or style dimensions',
+  )
+
+  // Moving browser across displays (DPR 2 -> 3) reallocates backing pixel buffer without rewriting unchanged CSS size
+  const dprChange = syncCanvasBuffer(canvas, metrics, 3)
+  assert.equal(dprChange.resized, true)
+  assert.equal(canvas.width, 1200)
+  assert.equal(canvas.height, 900)
+  assert.equal(counts.widthSet, 2)
+  assert.equal(counts.heightSet, 2)
+  assert.equal(counts.styleWidthSet, 1)
+  assert.equal(counts.styleHeightSet, 1)
+
+  // Container resize updates both CSS and backing pixel dimensions
+  const resizedMetrics = computeCanvasMetrics(img, { clientWidth: 600, clientHeight: 400 }, 3)
+  assert.deepEqual(resizedMetrics, { w: 533, h: 400, ratio: 400 / 600, dpr: 3 })
+  const afterResize = syncCanvasBuffer(canvas, resizedMetrics, 3)
+  assert.equal(afterResize.resized, true)
+  assert.equal(canvas.style.width, '533px')
+  assert.equal(canvas.style.height, '400px')
+  assert.equal(canvas.width, 1599)
+  assert.equal(canvas.height, 1200)
+  assert.equal(counts.widthSet, 3)
+  assert.equal(counts.heightSet, 3)
+  assert.equal(counts.styleWidthSet, 2)
+  assert.equal(counts.styleHeightSet, 2)
+})
+
+test('computeCanvasMetrics returns null when image or parent container is not ready', () => {
+  assert.equal(computeCanvasMetrics(null, { clientWidth: 400, clientHeight: 300 }, 1), null)
+  assert.equal(computeCanvasMetrics({ naturalWidth: 0, naturalHeight: 600 }, { clientWidth: 400, clientHeight: 300 }, 1), null)
+  assert.equal(computeCanvasMetrics({ naturalWidth: 800, naturalHeight: 600 }, { clientWidth: 0, clientHeight: 300 }, 1), null)
+  assert.equal(computeCanvasMetrics({ naturalWidth: 800, naturalHeight: 600 }, null, 1), null)
+})
+
+test('pointerdown caches getBoundingClientRect once across repeated pointermoves and falls back when cleared', () => {
+  const { canvas, counts } = createTrackedCanvas({ left: 25, top: 60 })
+
+  // Simulate pointerdown capturing rectRef.current once
+  let cachedRect = canvas.getBoundingClientRect()
+  const downPt = readPointerPoint({ clientX: 45, clientY: 90 }, canvas, cachedRect)
+  assert.deepEqual(downPt, [20, 30])
+  assert.equal(counts.getRectCalls, 1)
+
+  // 20 pointermove events reuse cachedRect without calling getBoundingClientRect()
+  const movePts = []
+  for (let i = 1; i <= 20; i += 1) {
+    movePts.push(readPointerPoint({ clientX: 45 + i * 3, clientY: 90 + i * 2 }, canvas, cachedRect))
+  }
+  assert.equal(counts.getRectCalls, 1, 'pointermove must reuse cached bounding rect')
+  assert.deepEqual(movePts[0], [23, 32])
+  assert.deepEqual(movePts[19], [80, 70])
+
+  // Clearing rectRef (e.g. on resize or image load) falls back to canvas.getBoundingClientRect()
+  cachedRect = null
+  const fallbackPt = readPointerPoint({ clientX: 125, clientY: 160 }, canvas, cachedRect)
+  assert.deepEqual(fallbackPt, [100, 100])
+  assert.equal(counts.getRectCalls, 2)
+})
+
+test('pointermove redraws coalesce to one animation frame and cancel pending frames on pointer end and unmount', () => {
+  const frames = []
+  const cancelled = []
+  let nextId = 1
+  const requestFrame = (cb) => {
+    const id = nextId++
+    frames.push({ id, cb })
+    return id
+  }
+  const cancelFrame = (id) => {
+    cancelled.push(id)
+  }
+
+  const rafIdRef = { current: null }
+  const { canvas, counts } = createTrackedCanvas({ left: 10, top: 20 })
+  const metrics = computeCanvasMetrics({ naturalWidth: 800, naturalHeight: 600 }, { clientWidth: 400, clientHeight: 300 }, 2)
+  let redrawCount = 0
+  const redraw = () => {
+    syncCanvasBuffer(canvas, metrics, 2)
+    redrawCount += 1
+  }
+
+  // Initial pointerdown: caches rect, runs synchronous redraw
+  let rectRef = canvas.getBoundingClientRect()
+  const strokePoints = [readPointerPoint({ clientX: 20, clientY: 30 }, canvas, rectRef)]
+  cancelCoalescedFrame(rafIdRef, cancelFrame)
+  redraw()
+  assert.equal(redrawCount, 1)
+  assert.equal(counts.widthSet, 1)
+  assert.equal(counts.heightSet, 1)
+  assert.equal(counts.getRectCalls, 1)
+
+  // Burst of 10 pointermove events within a single frame: all coordinates recorded, only 1 rAF scheduled
+  for (let i = 1; i <= 10; i += 1) {
+    strokePoints.push(readPointerPoint({ clientX: 20 + i * 5, clientY: 30 + i * 4 }, canvas, rectRef))
+    scheduleCoalescedFrame(rafIdRef, redraw, requestFrame)
+  }
+  assert.equal(strokePoints.length, 11, 'all pointermove coordinates are preserved')
+  assert.equal(frames.length, 1, 'multiple pointermove events coalesce to one rAF')
+  assert.equal(redrawCount, 1, 'no synchronous redraw during pointermove')
+  assert.equal(counts.getRectCalls, 1, 'getBoundingClientRect not called again during pointermove')
+
+  // Fire the animation frame: exactly one redraw executes, no canvas reallocation
+  frames[0].cb()
+  assert.equal(redrawCount, 2)
+  assert.equal(rafIdRef.current, null)
+  assert.equal(counts.widthSet, 1)
+  assert.equal(counts.heightSet, 1)
+
+  // Schedule another pointermove, then end pointer before the frame fires -> pending frame is cancelled
+  strokePoints.push(readPointerPoint({ clientX: 90, clientY: 90 }, canvas, rectRef))
+  assert.equal(scheduleCoalescedFrame(rafIdRef, redraw, requestFrame), true)
+  assert.equal(frames.length, 2)
+  assert.equal(rafIdRef.current, 2)
+
+  // Simulate pointerup / pointercancel cancelling pending rAF and doing synchronous commit redraw
+  assert.equal(cancelCoalescedFrame(rafIdRef, cancelFrame), true)
+  rectRef = null
+  redraw()
+  assert.deepEqual(cancelled, [2], 'pending animation frame is cancelled on pointer end')
+  assert.equal(rafIdRef.current, null)
+  assert.equal(redrawCount, 3)
+
+  // Simulate another pending frame cancelled on unmount
+  assert.equal(scheduleCoalescedFrame(rafIdRef, redraw, requestFrame), true)
+  assert.equal(rafIdRef.current, 3)
+  assert.equal(cancelCoalescedFrame(rafIdRef, cancelFrame), true)
+  assert.deepEqual(cancelled, [2, 3], 'pending animation frame is cancelled on unmount')
+  assert.equal(cancelCoalescedFrame(rafIdRef, cancelFrame), false, 'cancelling when idle is a no-op')
+})
+
+test('AnnotationEditor caches canvas metrics and rect and coalesces pointermove redraws via rAF', () => {
+  assert.match(editor, /const metricsRef = useRef\(null\)/, 'metricsRef が無い')
+  assert.match(editor, /const rectRef = useRef\(null\)/, 'rectRef が無い')
+  assert.match(editor, /const rafIdRef = useRef\(null\)/, 'rafIdRef が無い')
+  assert.match(editor, /syncCanvasBuffer\(canvas, metrics, dpr\)/, 'redraw でバッファ再確保ガードが無い')
+  assert.match(editor, /rectRef\.current = canvasRef\.current\?\.getBoundingClientRect\?\.\(\) \?\? null/, 'onPointerDown で rectRef をキャッシュしていない')
+  const moveFn = editor.match(/function onPointerMove\(ev\)\s*\{[^}]*\}/)?.[0] || ''
+  assert.ok(moveFn, 'onPointerMove 関数が無い')
+  assert.match(moveFn, /scheduleCoalescedFrame\(rafIdRef, redraw\)/, 'onPointerMove が rAF で間引かれていない')
+  assert.doesNotMatch(moveFn, /\bredraw\(\)/, 'onPointerMove が同期 redraw() を直接呼んでいる')
+  assert.match(editor, /function onPointerUp\(ev\)[\s\S]*?cancelCoalescedFrame\(rafIdRef\)/, 'onPointerUp で rAF をキャンセルしていない')
+  assert.match(editor, /function onPointerCancel\(ev\)[\s\S]*?cancelCoalescedFrame\(rafIdRef\)/, 'onPointerCancel で rAF をキャンセルしていない')
+  assert.match(editor, /function undo\(\)[\s\S]*?cancelCoalescedFrame\(rafIdRef\)/, 'undo で rAF をキャンセルしていない')
+  assert.match(editor, /function applyStamp\(id\)[\s\S]*?cancelCoalescedFrame\(rafIdRef\)/, 'applyStamp で rAF をキャンセルしていない')
+  assert.match(editor, /async function submit\(\)[\s\S]*?cancelCoalescedFrame\(rafIdRef\)[\s\S]*?redraw\(\)/, 'submit で rAF をキャンセルして同期再描画していない')
 })
