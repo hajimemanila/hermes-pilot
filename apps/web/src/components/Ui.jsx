@@ -674,6 +674,70 @@ export function CheckItem({ checked = false, readOnly = false, className = '', c
 }
 
 /**
+ * 展開・折りたたみ状態を `aria-expanded` で公開する共通ディスクロージャーボタン
+ * （WCAG 2.2 SC 2.1.1 Keyboard / G202, SC 4.1.2 Name, Role, Value / G108, ARIA14, ARIA16）。
+ * ネイティブ `<button type="button">` を使い、キーボード（Enter / Space）と
+ * スクリーンリーダーの両方から一貫して操作・状態認識できるようにする。
+ * @param {{
+ *   expanded?: boolean,
+ *   controls?: string,
+ *   'aria-controls'?: string,
+ *   'aria-label'?: string,
+ *   className?: string,
+ *   type?: 'button'|'submit'|'reset',
+ *   children?: React.ReactNode,
+ * } & React.ButtonHTMLAttributes<HTMLButtonElement>} props
+ */
+export const DisclosureButton = React.forwardRef(function DisclosureButton(
+  {
+    expanded = false,
+    controls,
+    'aria-controls': ariaControls,
+    className = '',
+    type = 'button',
+    children,
+    ...rest
+  },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type={type}
+      aria-expanded={Boolean(expanded)}
+      aria-controls={controls || ariaControls || undefined}
+      className={className || undefined}
+      {...rest}
+    >
+      {children}
+    </button>
+  )
+})
+
+/**
+ * `<article>` 等のカードコンテナ内における主アクション用のネイティブ `<button type="button">`
+ * プリミティブ（WCAG 2.2 SC 2.1.1 Keyboard / G202, SC 4.1.2 Name, Role, Value / G108, ARIA14, ARIA16）。
+ * インタラクティブ要素を入れ子にせず、CSS の `::after` ストレッチヒット領域でカード全体の
+ * ポインタークリックを受け止めつつ、兄弟ボタン（`position: relative; z-index: 1`）を独立して操作できる。
+ * @param {{
+ *   className?: string,
+ *   type?: 'button'|'submit'|'reset',
+ *   children?: React.ReactNode,
+ * } & React.ButtonHTMLAttributes<HTMLButtonElement>} props
+ */
+export const CardPrimaryAction = React.forwardRef(function CardPrimaryAction(
+  { className = '', type = 'button', children, ...rest },
+  ref,
+) {
+  const cls = ['card-primary-action', className].filter(Boolean).join(' ')
+  return (
+    <button ref={ref} type={type} className={cls} {...rest}>
+      {children}
+    </button>
+  )
+})
+
+/**
  * キーボード利用者がヘッダーや計器盤を 1 回の Tab + Enter で飛び越えて
  * メイン領域へ移動するためのスキップリンク（WCAG 2.2 SC 2.4.1 / G1）。
  * @param {{href?: string, label?: string, className?: string}} props

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { api } from '../api.js'
-import { CheckItem, FormField, Icon, Loader, RefreshButton, Sheet, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
+import { CardPrimaryAction, CheckItem, FormField, Icon, Loader, RefreshButton, Sheet, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { haptic } from '../lib/haptic.js'
 import { draftSnapshot, hasDraftContent, isDraftDirty } from '../lib/memoDraft.js'
@@ -528,10 +528,15 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
               className={`card memo-card color-${m.color || 'default'}${m.pinned ? ' is-pinned' : ''}${
                 m.body ? ' has-body' : ''
               }`}
-              onClick={() => openEditor(m)}
             >
               <div className="memo-card-head">
-                <div className="memo-card-title">{m.title || (m.kind === 'report' ? '📬 Report' : '💡')}</div>
+                <CardPrimaryAction
+                  className="memo-card-title"
+                  aria-label={!m.title && m.kind !== 'report' ? t('notes.editTitle') : undefined}
+                  onClick={() => openEditor(m)}
+                >
+                  {m.title || (m.kind === 'report' ? '📬 Report' : '💡')}
+                </CardPrimaryAction>
                 {showsCardButtons(view) ? (
                   <button
                     type="button"

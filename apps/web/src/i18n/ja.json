@@ -203,6 +203,7 @@
   "chat.toolProgress": "ツール {n} 件",
   "chat.lastTool": "直近: {name}",
   "chat.thinking": "思考・ツール実行中",
+  "chat.thinkingTraceAria": "思考ログ",
   "chat.reviewLabel": "🖊 レビュー判断待ち: {title}",
   "chat.linkedWaiting": "あなたの回答待ちです。回答すると自律ワーカーが作業を再開します。",
   "chat.workerRunning": "Working… 自律ワーカー稼働中",
