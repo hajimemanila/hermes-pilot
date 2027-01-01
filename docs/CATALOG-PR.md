@@ -1,4 +1,4 @@
-# カタログ SHA bump PR の手順（`v0.2.0` ピン → `0.2.4` → `0.2.5` → `0.3.1`）
+# カタログ SHA bump PR の手順（`v0.2.0` ピン → `0.2.4` → `0.2.5` → `0.3.1` → `0.3.2`）
 
 カタログ掲載は済んでいる（`plugin-catalog/hermes-pilot.yaml`、pin `5c82ba62` = v0.2.0）。
 差分の公開は **SHA bump PR**（規則 4: 旧→新の upstream 差分が再レビュー対象）で行う。
@@ -17,7 +17,7 @@
 ### 前回（`v0.3.1`）の記録
 
 
-- 本家 `main` `8038e97` / annotated tag `v0.3.1`（`1c2117a`）を push 済み。upstream の pin はまだ `8db9cc9`（= v0.2.5）
+- 当時の本家 `main` `8038e97` / annotated tag `v0.3.1`（`1c2117a`）を push 済み（当時の upstream pin は `8db9cc9` = v0.2.5。現行ターゲットは上の `v0.3.2` / `79c2dcd`）
 - PR: https://github.com/NousResearch/hermes-agent/pull/167253 （`catalog/hermes-pilot-0.3.1` / 1 file +4 −4 / OPEN）
 - payload の `sha` は `8038e97c2733bb801810a43a76a6bf5d7b7c51d8`（`version: "0.3.1"`）へ更新済み
 - `requires_hermes` を `>=0.23.0` → **`>=1.0.0`** へ引き上げ。理由: この版が実測で対応するのは
@@ -53,7 +53,7 @@ npm run verify                      # 1275 pass / check:cold-install を含む
 hermes plugins validate .           # security scan が safe
 git log --oneline origin/main..HEAD # 未 push のコミットを確認
 git push origin main
-git tag v0.2.4 && git push origin v0.2.4
+git tag v0.3.2 && git push origin v0.3.2
 ```
 
 ## 1. エントリを新しい SHA で埋める
@@ -66,19 +66,20 @@ sed -i '' "s/^sha: .*/sha: \"$SHA\"/" docs/catalog/hermes-pilot.yaml
 ## 2. 本物の loader で検証（PR 前に必ず）
 
 ```bash
+REPO_ROOT=$PWD                       # hermes-pilot のチェックアウト先で実行
 PY=$(ls ~/.hermes/installs/*/environments/*/venv/bin/python3 | head -1)
 cd ~/.hermes/hermes-agent
-PYTHONPATH=$PWD $PY - <<'PY'
-import shutil, tempfile
+PYTHONPATH=$PWD $PY - "$REPO_ROOT/docs/catalog/hermes-pilot.yaml" <<'PY'
+import shutil, sys, tempfile
 from pathlib import Path
 from hermes_cli.plugin_catalog import load_catalog
-src = Path.home()/"Projects/hermes-mobile-pwa/docs/catalog/hermes-pilot.yaml"
+src = Path(sys.argv[1])
 tmp = Path(tempfile.mkdtemp()); shutil.copy(src, tmp/src.name)
 for e in load_catalog(tmp):
     print(e.name, e.version, e.tier, e.category, e.platforms, len(e.description))
 PY
 $PY -I scripts/ci/catalog_entry_fields.py \
-  ~/Projects/hermes-mobile-pwa/docs/catalog/hermes-pilot.yaml   # "BAD": "" であること
+  "$REPO_ROOT/docs/catalog/hermes-pilot.yaml"   # "BAD": "" であること
 ```
 
 ## 3. PR 本文に書くこと（レビュアーが最初に見る）

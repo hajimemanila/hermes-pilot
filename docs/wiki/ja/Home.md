@@ -75,7 +75,7 @@ flowchart LR
 | `apps/web/` | PWA 本体（React + Vite）。Autopilot / Cockpit 全画面を内蔵 |
 | `apps/bridge/` | ブリッジ（:4097）。カンバン・Hermes WebSocket・プラグインデータを中継 |
 | `apps/dashboard/` | 標準ダッシュボード（:9119）の `Hermes Pilot` タブ |
-| `skills/` | 同梱スキル `quick-review` / `annotation` / `spec-architect` |
+| `skills/` | 同梱スキル `quick-review` / `annotation` / `spec-architect`（`init` が配置）＋ `autopilot-fastlane` |
 | `docs/wiki/` | 日本語マニュアル＆ショーケース |
 
 - 全体の概要: [`README.ja.md`](../../../README.ja.md)
