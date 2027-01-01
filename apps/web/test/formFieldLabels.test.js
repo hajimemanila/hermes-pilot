@@ -59,12 +59,51 @@ test('multi-field forms adopt FormField with persistent visible labels', () => {
     'apps/web/src/features/review/ReviewForms.jsx',
     'apps/web/src/features/review/ReviewDetail.jsx',
     'apps/web/src/features/TaskToolSheets.jsx',
+    'apps/web/src/features/SpecSeedSheet.jsx',
     'apps/web/src/features/AnnotationEditor.jsx',
     'apps/web/src/features/autopilot/AutopilotCards.jsx',
   ]
   for (const file of files) {
     const src = read(file)
     assert.match(src, /<FormField\b/, `${file} should use FormField`)
+  }
+})
+
+test('SpecSeedSheet, CoherenceSheet, ProjectPickerSheet, and StarterStage use visible FormField labels', () => {
+  const cases = [
+    [
+      'apps/web/src/features/SpecSeedSheet.jsx',
+      "t('seed.inputLabel')",
+      /className="seed-input"/,
+    ],
+    [
+      'apps/web/src/features/TaskToolSheets.jsx',
+      "t('coherence.targetLabel')",
+      /className="memo-input coh-target"/,
+    ],
+    [
+      'apps/web/src/features/autopilot/AutopilotCards.jsx',
+      "t('autopilot.project.newLabel')",
+      /placeholder=\{t\('autopilot\.project\.newPlaceholder'\)\}/,
+    ],
+    [
+      'apps/web/src/features/autopilot/AutopilotCards.jsx',
+      "t('autopilot.startLabel')",
+      /placeholder=\{t\('autopilot\.startPlaceholder'\)\}/,
+    ],
+  ]
+
+  for (const [file, labelExpr, controlRe] of cases) {
+    const src = read(file)
+    const escapedLabel = labelExpr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const blockRe = new RegExp(
+      `<FormField\\s+label=\\{${escapedLabel}\\}(?:\\s+className="[^"]+")?>([\\s\\S]*?)<\\/FormField>`,
+    )
+    const match = src.match(blockRe)
+    assert.ok(match, `${file} should wrap control in visible FormField (${labelExpr})`)
+    assert.doesNotMatch(match[0], /visuallyHiddenLabel/, `${file} FormField (${labelExpr}) must keep label visible`)
+    assert.match(match[1], controlRe, `${file} FormField (${labelExpr}) should wrap the expected input`)
+    assert.doesNotMatch(match[1], /\baria-label=/, `${file} control inside FormField (${labelExpr}) should not duplicate aria-label`)
   }
 })
 
