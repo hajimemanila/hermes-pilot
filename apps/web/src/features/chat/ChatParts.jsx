@@ -311,7 +311,7 @@ export function ChatSessionList({
                   <span className="prof-chip on">{s.profile}</span>
                 ) : null}
                 <span>
-                  {s.source ?? 'cli'} ${sep()} {s.message_count ?? 0} msg ${sep()} {relTime((s.started_at ?? 0) * 1000)}
+                  {s.source ?? 'cli'} {sep()} {s.message_count ?? 0} msg {sep()} {relTime((s.started_at ?? 0) * 1000)}
                   {s.is_active ? t('chat.runningSuffix') : ''}
                 </span>
               </span>
