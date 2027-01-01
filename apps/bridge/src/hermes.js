@@ -6,8 +6,8 @@ import { ApiError } from './api-errors.js'
  *
  * セッショントークンはこの順で解決し、**端末には返さない**:
  *   1. `HERMES_DASHBOARD_SESSION_TOKEN`（利用者・サービスが設定する正式な経路）
- *   2. plugin 所有の `hermes-token`（`hermes-pilot token set` が 0600 で書く。env もこのファイルも無い場合だけ）
- *   3. ダッシュボードの SPA HTML（ゲート無効時のみ注入されるので、実質フォールバック）
+ *   2. plugin 所有の `hermes-token`（`HERMES_DASHBOARD_SESSION_TOKEN` 未設定時に読む。`hermes-pilot token set` が 0600 で書く）
+ *   3. ダッシュボードの SPA HTML（env も `hermes-token` も無い場合だけスクレイプ。ゲート無効時のみ注入されるフォールバック）
  *
  * **Hermes の `.env` は読まない**（プラグインが Hermes の設定ファイルを覗く経路を作らない・PR #167253 レビュー）。
  * ダッシュボードが再起動してトークンが変わった場合は 401 を見て 1 回だけ再解決する。

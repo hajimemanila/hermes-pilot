@@ -2,11 +2,15 @@
 /**
  * 端末セッションを失効させる（トークンはそのまま）。
  *
- *   node scripts/revoke.mjs            … 全端末をログアウト
+ *   node scripts/revoke.mjs            … 全端末のセッションを消去
  *   node scripts/revoke.mjs --list     … 発行済みセッションの一覧
  *
+ * ブリッジは起動時に `sessions.json` をメモリへ読み込み、再起動までキャッシュを保持する
+ * （実行中のリクエストでディスクへ書き戻すこともある）。失効を反映するには、
+ * `hermes-pilot service restart` またはブリッジの手動停止・再起動が必要。
+ *
  * トークン自体を変えたい場合は `rm ~/.hermes/plugin-data/hermes-pilot/token` してから
- * `launchctl kickstart -k gui/$(id -u)/ai.hermes.pilot`
+ * `hermes-pilot service restart`（手動起動の場合は停止・再起動）
  * （トークンが変わると過去のセッションは自動的に全失効する）。
  */
 import fs from 'node:fs'
@@ -36,4 +40,4 @@ if (process.argv.includes('--list')) {
 
 store.sessions = {}
 fs.writeFileSync(file, JSON.stringify(store, null, 2), { mode: 0o600 })
-console.log(`[revoke] ${entries.length} 台の端末セッションを失効させました（ブリッジの再起動は不要）`)
+console.log(`[revoke] ${entries.length} 台の端末セッションを消去しました。反映するには \`hermes-pilot service restart\`（手動起動の場合はブリッジを停止・再起動）を実行してください`)

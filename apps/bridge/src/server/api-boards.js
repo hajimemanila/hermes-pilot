@@ -316,7 +316,7 @@ export function createBoardsApi(ctx = {}) {
         items: review.list(Number(url.searchParams.get('limit') ?? 80)),
       })
     }
-    // /api/review/feed?limit=&since= … 作業フィード（監視 cron が書く 1 行ログ）
+    // /api/review/feed?limit=&since= … 作業フィード（ブリッジ内蔵の review-watcher が書く 1 行ログ）
     if (b === 'feed' && req.method === 'GET') {
       await ensureWatchersFresh()
       return sendJson(res, 200, {
@@ -338,7 +338,7 @@ export function createBoardsApi(ctx = {}) {
       })
     }
     // /api/review/chat-report?session_id=&limit=&since= … その会話に流す完了報告
-    // （監視 cron が起票元の会話へ返す 1 行。端末はチャットタブが 15 秒ごとに読む）
+    // （ブリッジ内蔵の review-watcher が起票元の会話へ返す 1 行。端末はチャットタブが 15 秒ごとに読む）
     if (b === 'chat-report' && req.method === 'GET') {
       const sessionId = String(url.searchParams.get('session_id') || '')
       if (!sessionId) return sendError(res, 400, 'SESSION_REQUIRED')
