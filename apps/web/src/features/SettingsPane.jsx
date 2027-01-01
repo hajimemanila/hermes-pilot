@@ -1100,7 +1100,7 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
               <span className="row-main">
                 <span className="row-title">{s.title ?? s.id}</span>
                 <span className="row-sub">
-                  {s.source} ${sep()} {s.messages} msg ${sep()} {s.lastActivity ?? ''}
+                  {s.source} {sep()} {s.messages} msg {sep()} {s.lastActivity ?? ''}
                 </span>
               </span>
             </div>

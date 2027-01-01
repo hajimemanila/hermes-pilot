@@ -123,7 +123,7 @@ export function InboxSheet({ onClose, notify, onChanged, focusTaskId = null }) {
         {it.title}
       </div>
       <div className="row-sub" style={{ marginTop: 4 }}>
-        {it.boardName} ${sep()} {KIND_KEY[it.blockKind ?? 'untyped'] ? t(KIND_KEY[it.blockKind ?? 'untyped']) : it.blockKind}
+        {it.boardName} {sep()} {KIND_KEY[it.blockKind ?? 'untyped'] ? t(KIND_KEY[it.blockKind ?? 'untyped']) : it.blockKind}
         {it.recurrences ? ` ${sep()} ${t('inbox.recurrences', { n: it.recurrences })}` : ''}
         {it.blockedAt ? ` ${sep()} ${relTime(it.blockedAt)}` : ''}
         {done ? ` ${sep()} ${t('inbox.answeredWaiting')}` : ''}

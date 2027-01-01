@@ -190,7 +190,7 @@ export function LiveSheet({ onClose, notify, onAbortTask }) {
               <span className="row-sub">
                 {[job.runnerLabel, job.board, phaseLabel(t, job.phase), fmtElapsed(job.elapsedSec)]
                   .filter(Boolean)
-                  .join(' ${sep()} ')}
+                  .join(` ${sep()} `)}
               </span>
               {job.stalled ? (
                 <span className="row-sub" style={{ color: 'var(--bad)' }}>
@@ -229,7 +229,7 @@ export function LiveSheet({ onClose, notify, onAbortTask }) {
               <span className="row-title">{turn.title}</span>
               <span className="row-sub">
                 {turn.platform || turn.source || '—'}
-                {turn.profile && turn.profile !== 'default' ? ` ${sep()} ${turn.profile}` : ''} ${sep()} {fmtElapsed(turn.elapsedSec)}
+                {turn.profile && turn.profile !== 'default' ? ` ${sep()} ${turn.profile}` : ''} {sep()} {fmtElapsed(turn.elapsedSec)}
                 {turn.lastTool ? ` ${sep()} tool: ${turn.lastTool.name}` : turn.lastActivity ? ` ${sep()} ${turn.lastActivity}` : ''}
               </span>
               {turn.lastTool?.at ? (
@@ -263,7 +263,7 @@ export function LiveSheet({ onClose, notify, onAbortTask }) {
             <span className="row-main" style={{ minWidth: 0 }}>
               <span className="row-title">{task.title}</span>
               <span className="row-sub">
-                {task.boardName || task.board} ${sep()} {fmtElapsed(task.elapsedSec)}
+                {task.boardName || task.board} {sep()} {fmtElapsed(task.elapsedSec)}
                 {task.workerPid ? ` ${sep()} pid ${task.workerPid}` : ''}
               </span>
             </span>
