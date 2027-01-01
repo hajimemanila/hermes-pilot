@@ -24,6 +24,7 @@ import { shouldShowBanner, transport } from './lib/transport.js'
 import { createSyncScheduler } from './lib/syncScheduler.js'
 import { createSyncSources, installSyncRuntime } from './lib/syncSources.js'
 import { stableState } from './lib/stableState.js'
+import { normalizeToast } from './lib/undoCommit.js'
 
 const TasksPane = memo(TasksPaneBase)
 const FxLayer = memo(FxLayerBase)
@@ -513,11 +514,14 @@ export function App() {
     }
   }, [tab])
 
-  const notify = useCallback((msg) => {
-    setToast({ msg, at: Date.now() })
+  const notify = useCallback((msg, opts) => {
+    const next = normalizeToast(msg, opts)
+    setToast(next)
     clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(null), 2600)
+    toastTimer.current = setTimeout(() => setToast(null), next.durationMs)
   }, [])
+
+  useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   const connRef = useRef('ok')
   /**
@@ -1139,8 +1143,26 @@ export function App() {
 
       {/* トーストの位置はタブで変える（チャット/端末は下端に入力欄とスニペット帯がある・SPEC P5） */}
       {toast ? (
-        <div className={`toast ${tab}`} aria-hidden="true">
-          {toast.msg}
+        <div
+          className={`toast ${tab}${toast.action ? ' has-action' : ''}`}
+          aria-hidden={toast.action ? undefined : 'true'}
+          role={toast.action ? 'region' : undefined}
+          aria-label={toast.action ? toast.msg : undefined}
+        >
+          <span className="toast-msg">{toast.msg}</span>
+          {toast.action ? (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                clearTimeout(toastTimer.current)
+                setToast(null)
+                toast.action.onClick()
+              }}
+            >
+              {toast.action.label}
+            </button>
+          ) : null}
         </div>
       ) : null}
       <LiveAnnouncer polite={toast?.msg ?? ''} />
