@@ -195,3 +195,136 @@ test('en.json and ja.json define chat.thinkingTraceAria', () => {
   assert.ok(typeof en['chat.thinkingTraceAria'] === 'string' && en['chat.thinkingTraceAria'].trim().length > 0)
   assert.ok(typeof ja['chat.thinkingTraceAria'] === 'string' && ja['chat.thinkingTraceAria'].trim().length > 0)
 })
+
+async function loadAutopilotDeckComponents(uiExports) {
+  const compile = async (relPath, extraRequire) => {
+    const absPath = path.join(root, relPath)
+    const src = fs.readFileSync(absPath, 'utf8')
+    const { code } = await transformWithEsbuild(src, absPath, {
+      loader: 'jsx',
+      format: 'cjs',
+      jsx: 'transform',
+    })
+    const module = { exports: {} }
+    const fakeRequire = (id) => {
+      if (id === 'react') return React
+      if (id === '../../components/Ui.jsx') return uiExports
+      return extraRequire(id)
+    }
+    vm.runInNewContext(code, {
+      React,
+      require: fakeRequire,
+      module,
+      exports: module.exports,
+    })
+    return module.exports
+  }
+
+  const { DeckCardStage } = await compile('apps/web/src/features/autopilot/DeckCardStage.jsx', (id) => {
+    if (id === './MockCompareStage.jsx') return { MockCompareStage: () => null }
+    return {}
+  })
+  const { DeckRemixBar } = await compile('apps/web/src/features/autopilot/DeckRemixBar.jsx', (id) => {
+    if (id === '../../lib/autopilotDeck.js') return { REMIX_CHIPS: [] }
+    if (id === './StyleGachaBar.jsx') return { StyleGachaBar: () => null }
+    return {}
+  })
+  return { DeckCardStage, DeckRemixBar }
+}
+
+test('DeckCardStage, AutopilotDeck, and DeckRemixBar wire DisclosureButton with aria-expanded and mounted aria-controls', () => {
+  const stage = read('apps/web/src/features/autopilot/DeckCardStage.jsx')
+  assert.match(stage, /import\s*\{[^}]*\bDisclosureButton\b[^}]*\}\s*from\s*'\.\.\/\.\.\/components\/Ui\.jsx'/)
+  assert.match(
+    stage,
+    /<DisclosureButton[\s\S]*?expanded=\{Boolean\(remixPending\)\}[\s\S]*?controls=\{remixPending \? remixBarId : undefined\}[\s\S]*?className=\{`ap-gacha-btn\$\{remixPending \? ' active' : ''\}`\}[\s\S]*?e\.stopPropagation\(\)/,
+    '.ap-gacha-btn must use DisclosureButton with conditional remixBarId controls and stopPropagation',
+  )
+  assert.match(
+    stage,
+    /<div[\s\S]*?id=\{copyId\}[\s\S]*?className=\{`ap-card-copy\$\{expanded \? ' expanded' : ''\}`\}/,
+    '.ap-card-copy must attach copyId for aria-controls',
+  )
+  assert.match(
+    stage,
+    /<DisclosureButton[\s\S]*?expanded=\{expanded\}[\s\S]*?controls=\{copyId\}[\s\S]*?className="ap-copy-more-btn"[\s\S]*?e\.stopPropagation\(\)/,
+    '.ap-copy-more-btn must use DisclosureButton with expanded and copyId controls and stopPropagation',
+  )
+
+  const deck = read('apps/web/src/features/autopilot/AutopilotDeck.jsx')
+  assert.match(deck, /const remixBarId = useId\(\)/)
+  assert.match(deck, /<DeckCardStage[\s\S]*?remixBarId=\{remixBarId\}/)
+  assert.match(deck, /<DeckRemixBar[\s\S]*?id=\{remixBarId\}/)
+
+  const remix = read('apps/web/src/features/autopilot/DeckRemixBar.jsx')
+  assert.match(remix, /<div\s+id=\{id\}\s+className="ap-remix-bar"/)
+})
+
+test('DeckCardStage and DeckRemixBar render valid aria-expanded and aria-controls in static markup', async () => {
+  const ui = await loadUiComponents()
+  const { DeckCardStage, DeckRemixBar } = await loadAutopilotDeckComponents(ui)
+
+  const question = {
+    key: 'q1',
+    taskId: 't1',
+    text: 'Pick layout',
+    options: [{ id: 'A', label: 'Compact', detail: 'Details', recommended: true }],
+  }
+  const cardView = { option: question.options[0], isLastOption: true, mockUrl: null }
+  const baseProps = {
+    thirdQuestion: null,
+    nextOptionView: null,
+    cardView,
+    question,
+    index: 0,
+    cards: [question],
+    optIndex: 0,
+    frontCardRef: { current: null },
+    stackBackRef: { current: null },
+    stampRef: { current: null },
+    glowCls: '',
+    flyCls: '',
+    shotUrl: null,
+    annotationsByVariant: {},
+    liveSandbox: false,
+    remixBarId: 'remix-bar-test-id',
+    onPointerDown: () => {},
+    onPointerMove: () => {},
+    onPointerEnd: () => {},
+    onSelectOption: () => {},
+    onPickVariant: () => {},
+    onToggleSandbox: () => {},
+    onToggleGacha: () => {},
+    t: (k) => k,
+  }
+
+  // Collapsed remix bar: aria-expanded="false", no dangling aria-controls, DeckRemixBar renders nothing
+  const collapsedStageHtml = renderToStaticMarkup(
+    React.createElement(DeckCardStage, { ...baseProps, remixPending: null }),
+  )
+  const gachaCollapsed = collapsedStageHtml.match(/<button[^>]*class="ap-gacha-btn"[^>]*>/)?.[0] || ''
+  assert.ok(gachaCollapsed, 'expected .ap-gacha-btn button in collapsed stage')
+  assert.match(gachaCollapsed, /type="button"/)
+  assert.match(gachaCollapsed, /aria-expanded="false"/)
+  assert.ok(!gachaCollapsed.includes('aria-controls='), 'collapsed .ap-gacha-btn must omit aria-controls')
+  assert.match(collapsedStageHtml, /<div[^>]*id="[^"]+"[^>]*class="ap-card-copy"/)
+
+  const collapsedRemixHtml = renderToStaticMarkup(
+    React.createElement(DeckRemixBar, { id: 'remix-bar-test-id', pending: null, t: (k) => k }),
+  )
+  assert.equal(collapsedRemixHtml, '')
+
+  // Expanded remix bar: aria-expanded="true", aria-controls matches mounted .ap-remix-bar id
+  const expandedStageHtml = renderToStaticMarkup(
+    React.createElement(DeckCardStage, { ...baseProps, remixPending: { cardKey: 'q1' } }),
+  )
+  const gachaExpanded = expandedStageHtml.match(/<button[^>]*class="ap-gacha-btn active"[^>]*>/)?.[0] || ''
+  assert.ok(gachaExpanded, 'expected active .ap-gacha-btn button in expanded stage')
+  assert.match(gachaExpanded, /aria-expanded="true"/)
+  assert.match(gachaExpanded, /aria-controls="remix-bar-test-id"/)
+
+  const expandedRemixHtml = renderToStaticMarkup(
+    React.createElement(DeckRemixBar, { id: 'remix-bar-test-id', pending: { cardKey: 'q1' }, t: (k) => k }),
+  )
+  assert.match(expandedRemixHtml, /^<div id="remix-bar-test-id" class="ap-remix-bar"/)
+})

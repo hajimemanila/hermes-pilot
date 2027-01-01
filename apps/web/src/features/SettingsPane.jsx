@@ -395,7 +395,7 @@ function SnippetsSection({ notify, lang, active = true }) {
               pressed={Boolean(s.hot)}
               disabled={busy}
               onClick={() => toggleHot(s)}
-              aria-label={`${t('settings.snippetHot')} ${s.label}`}
+              aria-label={`${t('settings.snippetHot')} ${s.label || ''}`.trim()}
             >
               {t('settings.snippetHot')}
             </ToggleChip>
@@ -403,7 +403,7 @@ function SnippetsSection({ notify, lang, active = true }) {
               pressed={!s.hidden}
               disabled={busy}
               onClick={() => toggleHidden(s)}
-              aria-label={`${t('settings.snippetShow')} ${s.label}`}
+              aria-label={`${t('settings.snippetShow')} ${s.label || ''}`.trim()}
             >
               {t('settings.snippetShow')}
             </ToggleChip>
@@ -429,17 +429,30 @@ function SnippetsSection({ notify, lang, active = true }) {
                 {s.text.replace(/\n/g, ' ')}
               </span>
             </span>
-            <button className="link" disabled={busy} onClick={() => toggleCustomHot(s)}>
+            <ToggleChip
+              pressed={Boolean(s.hot)}
+              disabled={busy}
+              onClick={() => toggleCustomHot(s)}
+              aria-label={`${t('settings.snippetHot')} ${s.label || ''}`.trim()}
+            >
               {t('settings.snippetHot')}
-            </button>
+            </ToggleChip>
             <button
+              type="button"
               className="link"
               disabled={busy}
+              aria-label={`${t('settings.snippetEdit')} ${s.label || ''}`.trim()}
               onClick={() => setEdit({ id: s.id, label: s.label, text: s.text, hot: s.hot, run: s.run !== false })}
             >
               {t('settings.snippetEdit')}
             </button>
-            <button type="button" className="link" disabled={busy} onClick={() => removeCustom(s)}>
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              aria-label={`${t('settings.delete')} ${s.label || ''}`.trim()}
+              onClick={() => removeCustom(s)}
+            >
               {t('settings.delete')}
             </button>
           </div>

@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { useRovingTablist } from '../../components/Ui.jsx'
+import React, { useEffect, useId, useRef, useState } from 'react'
+import { DisclosureButton, useRovingTablist } from '../../components/Ui.jsx'
 import { MockCompareStage } from './MockCompareStage.jsx'
 
 const STACK_BACK_REST_STYLE = Object.freeze({
@@ -32,6 +32,7 @@ export const DeckCardStage = React.memo(function DeckCardStage({
   annotationsByVariant,
   liveSandbox,
   remixPending,
+  remixBarId,
   onPointerDown,
   onPointerMove,
   onPointerEnd,
@@ -42,6 +43,7 @@ export const DeckCardStage = React.memo(function DeckCardStage({
   t,
 }) {
   const copyRef = useRef(null)
+  const copyId = useId()
   const [expanded, setExpanded] = useState(false)
   const [scrollState, setScrollState] = useState({ hasOverflow: false, thumbPct: 0, ratioPct: 40 })
   const variantTabs = useRovingTablist({
@@ -141,8 +143,9 @@ export const DeckCardStage = React.memo(function DeckCardStage({
           {cardView.option.recommended && (
             <span className="ap-rec-badge">★ {t('review.recommended')}</span>
           )}
-          <button
-            type="button"
+          <DisclosureButton
+            expanded={Boolean(remixPending)}
+            controls={remixPending ? remixBarId : undefined}
             className={`ap-gacha-btn${remixPending ? ' active' : ''}`}
             aria-label={t('autopilot.gacha.title')}
             title={t('autopilot.gacha.title')}
@@ -152,7 +155,7 @@ export const DeckCardStage = React.memo(function DeckCardStage({
             }}
           >
             🎲
-          </button>
+          </DisclosureButton>
         </header>
 
         <div className="ap-card-tabpanel" {...variantTabs.getPanelProps(cardView.option.id)}>
@@ -178,6 +181,7 @@ export const DeckCardStage = React.memo(function DeckCardStage({
           <div className="ap-card-copy-wrap">
             <div
               ref={copyRef}
+              id={copyId}
               className={`ap-card-copy${expanded ? ' expanded' : ''}`}
               tabIndex={0}
               role="region"
@@ -214,8 +218,9 @@ export const DeckCardStage = React.memo(function DeckCardStage({
             )}
 
             {(scrollState.hasOverflow || expanded) && (
-              <button
-                type="button"
+              <DisclosureButton
+                expanded={expanded}
+                controls={copyId}
                 className="ap-copy-more-btn"
                 onClick={(e) => {
                   e.stopPropagation()
@@ -223,7 +228,7 @@ export const DeckCardStage = React.memo(function DeckCardStage({
                 }}
               >
                 {expanded ? t('autopilot.copy.less') : t('autopilot.copy.more')}
-              </button>
+              </DisclosureButton>
             )}
           </div>
         </div>

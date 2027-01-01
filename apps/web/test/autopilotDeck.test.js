@@ -362,6 +362,14 @@ async function createDeckTestHarness() {
       }
       return inst.hooks[idx]
     },
+    useId() {
+      const inst = currentInstance
+      const idx = hookCursor++
+      if (inst.hooks.length <= idx) {
+        inst.hooks.push({ value: `:r${inst.pathKey}:${idx}:` })
+      }
+      return inst.hooks[idx].value
+    },
     useMemo(factory, deps) {
       const inst = currentInstance
       const idx = hookCursor++
@@ -425,6 +433,17 @@ async function createDeckTestHarness() {
   const stableT = (k) => k
   const stubUi = {
     FormField: ({ children }) => children,
+    DisclosureButton: ({ expanded = false, controls, 'aria-controls': ariaControls, children, ...rest }) =>
+      fakeReact.createElement(
+        'button',
+        {
+          type: 'button',
+          'aria-expanded': Boolean(expanded),
+          'aria-controls': controls || ariaControls || undefined,
+          ...rest,
+        },
+        children,
+      ),
     useRovingTablist: () => ({
       getTabProps: (id, _idx, extra = {}) => ({ role: 'tab', 'aria-selected': false, ...extra }),
       getPanelProps: () => ({ role: 'tabpanel' }),

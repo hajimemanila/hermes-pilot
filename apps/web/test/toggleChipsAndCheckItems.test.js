@@ -152,6 +152,28 @@ test('all six feature views adopt ToggleChip, ToggleChipGroup, and CheckItem', (
   assert.match(settings, /<ToggleChip[\s\S]*?pressed=\{Boolean\(s\.hot\)\}/)
   assert.match(settings, /<ToggleChip[\s\S]*?pressed=\{!s\.hidden\}[\s\S]*?\{t\('settings\.snippetShow'\)\}/)
 
+  // Custom snippet rows also reuse ToggleChip for Hot and expose trimmed snippet-scoped aria-labels
+  const customSection = settings.slice(settings.indexOf('mine.map((s) =>'))
+  assert.match(
+    customSection,
+    /<ToggleChip[\s\S]*?pressed=\{Boolean\(s\.hot\)\}[\s\S]*?onClick=\{\(\) => toggleCustomHot\(s\)\}[\s\S]*?aria-label=\{`\$\{t\('settings\.snippetHot'\)\} \$\{s\.label \|\| ''\}`\.trim\(\)\}/,
+    'custom snippet Hot control must use ToggleChip with aria-pressed and trimmed snippet-scoped aria-label',
+  )
+  assert.ok(
+    !/<button\b[^>]*onClick=\{\(\) => toggleCustomHot\(s\)\}/.test(customSection),
+    'custom snippet Hot control must not render a raw <button> instead of ToggleChip',
+  )
+  assert.match(
+    customSection,
+    /<button[\s\S]*?type="button"[\s\S]*?aria-label=\{`\$\{t\('settings\.snippetEdit'\)\} \$\{s\.label \|\| ''\}`\.trim\(\)\}[\s\S]*?\{t\('settings\.snippetEdit'\)\}/,
+    'custom snippet Edit control must include type="button" and trimmed snippet-scoped aria-label',
+  )
+  assert.match(
+    customSection,
+    /<button[\s\S]*?type="button"[\s\S]*?aria-label=\{`\$\{t\('settings\.delete'\)\} \$\{s\.label \|\| ''\}`\.trim\(\)\}[\s\S]*?onClick=\{\(\) => removeCustom\(s\)\}/,
+    'custom snippet Delete control must include type="button" and trimmed snippet-scoped aria-label',
+  )
+
   const capture = read('apps/web/src/features/CaptureSheet.jsx')
   assert.ok(capture.includes("<ToggleChipGroup label={t('capture.priorityGroupAria')}"))
   assert.match(capture, /<ToggleChip[\s\S]*?pressed=\{priority === p\.v\}/)
