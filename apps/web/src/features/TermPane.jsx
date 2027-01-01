@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -8,7 +8,8 @@ import { haptic } from '../lib/haptic.js'
 import { isMotionReduced, onMotionChange } from '../lib/motion.js'
 import { isSnippetImmediateKey } from '../lib/holdConfirm.js'
 import { readSnippetBars, subscribeSnippetBars } from '../lib/snippetBars.js'
-import { termKeyBytes } from '../lib/termKey.js'
+import { TERM_EXIT_SHORTCUT, isTermExitKey, termKeyBytes } from '../lib/termKey.js'
+import { getFocusableElements } from '../lib/useModalDialog.js'
 import { reconnectDelay } from '../lib/termReconnect.js'
 import { transport } from '../lib/transport.js'
 import { useI18n } from '../i18n/index.js'
@@ -54,11 +55,33 @@ const TERM_STATE_VIEW = Object.freeze({
   error: 'error',
 })
 
+/**
+ * `.term-host` の後にある最初の可視フォーカス可能要素を返す（非アクティブタブの inert / 非表示は除外）。
+ * @param {Element|null|undefined} host
+ * @returns {HTMLElement|null}
+ */
+function findNextFocusableAfter(host) {
+  if (!host || typeof document === 'undefined') return null
+  const all = getFocusableElements(document)
+  for (const el of all) {
+    if (el === host || host.contains(el)) continue
+    if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) continue
+    if ((host.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) {
+      return el
+    }
+  }
+  return null
+}
+
 export function TermPane({ notify, active = true }) {
   const { lang, t } = useI18n()
   const tRef = useRef(t)
   tRef.current = t
   const hostRef = useRef(null)
+  const snippetsBtnRef = useRef(null)
+  const hintId = useId()
+  const hintIdRef = useRef(hintId)
+  hintIdRef.current = hintId
   const termRef = useRef(null)
   const fitRef = useRef(null)
   const wsRef = useRef(null)
@@ -89,6 +112,7 @@ export function TermPane({ notify, active = true }) {
       fontSize: 13,
       lineHeight: 1.25,
       cursorBlink: !isMotionReduced(),
+      screenReaderMode: true,
       theme: {
         background: '#07171b',
         foreground: '#dff3ef',
@@ -103,6 +127,20 @@ export function TermPane({ notify, active = true }) {
     fitRef.current = fit
     term.loadAddon(fit)
     term.open(hostRef.current)
+    if (term.textarea) {
+      term.textarea.setAttribute('aria-describedby', hintIdRef.current)
+      term.textarea.setAttribute('aria-keyshortcuts', TERM_EXIT_SHORTCUT)
+    }
+    term.attachCustomKeyEventHandler((ev) => {
+      if (!isTermExitKey(ev)) return true
+      ev.preventDefault()
+      if (ev.type === 'keydown') {
+        const next = findNextFocusableAfter(hostRef.current)
+        if (next) next.focus()
+        else snippetsBtnRef.current?.focus()
+      }
+      return false
+    })
     try {
       fit.fit()
     } catch {
@@ -446,7 +484,7 @@ export function TermPane({ notify, active = true }) {
             {t('term.reconnect')}
           </button>
         ) : null}
-        <button type="button" className="link" onClick={() => setSheet(true)}>
+        <button type="button" ref={snippetsBtnRef} className="link" onClick={() => setSheet(true)}>
           {t('term.snippets')}
         </button>
       </div>
@@ -495,8 +533,15 @@ export function TermPane({ notify, active = true }) {
         </div>
       ) : null}
 
-      <div className="term-host" ref={hostRef} role="region" aria-label={t('term.title')} />
-      <div className="term-hint">{t('term.hint')}</div>
+      <div
+        className="term-host"
+        ref={hostRef}
+        role="region"
+        aria-label={t('term.title')}
+        aria-describedby={hintId}
+        aria-keyshortcuts={TERM_EXIT_SHORTCUT}
+      />
+      <div id={hintId} className="term-hint">{t('term.hint')}</div>
 
       {sheet ? (
         <Sheet title={t('term.snippetsTitle')} onClose={() => setSheet(false)}>

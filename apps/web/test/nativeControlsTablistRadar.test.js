@@ -106,7 +106,10 @@ test('LiveRadarCard.jsx hides decorative SVG with aria-hidden and renders native
 test('TermPane.jsx adds live/region semantics and uses sibling native buttons for snippet rows', () => {
   const src = read('apps/web/src/features/TermPane.jsx')
   assert.ok(src.includes('className={`term-state ${state}`} role="status" aria-live="polite"'))
-  assert.ok(src.includes('<div className="term-host" ref={hostRef} role="region" aria-label={t(\'term.title\')} />'))
+  assert.match(
+    src,
+    /<div[\s\S]*?className="term-host"[\s\S]*?ref=\{hostRef\}[\s\S]*?role="region"[\s\S]*?aria-label=\{t\('term\.title'\)\}[\s\S]*?aria-describedby=\{hintId\}[\s\S]*?aria-keyshortcuts=\{TERM_EXIT_SHORTCUT\}/,
+  )
   assert.doesNotMatch(src, /<div[^>]*className="list-item"[^>]*role="button"/)
   assert.ok(src.includes('<SplitActionRow'))
   assert.ok(src.includes('onClick={() => useSnippet(s, false)}'))

@@ -561,7 +561,7 @@
   "term.insertOnly": "This command is insert-only",
   "term.ran": "Ran: {label}",
   "term.inserted": "Inserted: {label}",
-  "term.hint": "Tap to insert / long-press or Shift+Enter to run. Login shell (full shell); actions are written to the audit log.",
+  "term.hint": "Tap to insert / long-press or Shift+Enter to run. Press Ctrl+Shift+M to leave the terminal. Login shell (full shell); actions are written to the audit log.",
   "term.chipRunHint": "Shift+Enter or long-press to run",
   "term.bar": "bar",
   "term.run": "Run",

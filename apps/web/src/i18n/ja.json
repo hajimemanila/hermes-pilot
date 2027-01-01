@@ -561,7 +561,7 @@
   "term.insertOnly": "このコマンドは挿入のみです",
   "term.ran": "実行: {label}",
   "term.inserted": "挿入: {label}",
-  "term.hint": "タップで挿入 / 長押しまたは Shift+Enter で実行。ログインシェル（フルシェル）、操作は監査ログに残ります。",
+  "term.hint": "タップで挿入 / 長押しまたは Shift+Enter で実行。Ctrl+Shift+M でターミナルからフォーカスを抜けます。ログインシェル（フルシェル）、操作は監査ログに残ります。",
   "term.chipRunHint": "Shift+Enter または長押しで即実行",
   "term.bar": "バー",
   "term.run": "実行",

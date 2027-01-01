@@ -21,6 +21,22 @@
 /** Enter 1 回が PTY へ書くバイト（CR）。 */
 export const TERM_ENTER_BYTES = '\r'
 
+/** ターミナルからフォーカスを抜けるショートカット（WCAG 2.2 SC 2.1.2 / G21）。 */
+export const TERM_EXIT_SHORTCUT = 'Control+Shift+M'
+
+/**
+ * ターミナルのフォーカス解除ショートカット（Ctrl+Shift+M）か。
+ * レイアウト差異に備えて `key` と `code: 'KeyM'` の両方を許容する。
+ * @param {{key?: string, code?: string, ctrlKey?: boolean, shiftKey?: boolean, altKey?: boolean, metaKey?: boolean}} [event]
+ * @returns {boolean}
+ */
+export function isTermExitKey(event = {}) {
+  if (!event) return false
+  if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return false
+  if (typeof event.key === 'string' && event.key.toLowerCase() === 'm') return true
+  return event.code === 'KeyM'
+}
+
 /**
  * Enter 系のキーか。`key` だけでなく `code` と旧 `keyCode` も見る
  * （Android の IME は `key` を省いたり `Process` にしたりする）。
