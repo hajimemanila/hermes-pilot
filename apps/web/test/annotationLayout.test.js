@@ -28,11 +28,19 @@ import {
   scheduleCoalescedFrame,
   syncCanvasBuffer,
 } from '../src/lib/annotationCanvas.js'
+import {
+  _resetModalStackForTest,
+  getModalStackDepth,
+  handleModalKeyDown,
+  registerModal,
+} from '../src/lib/useModalDialog.js'
 
 const here = import.meta.dirname
 const css = readStyles()
   .replace(/\/\*[\s\S]*?\*\//g, '')
 const editor = fs.readFileSync(path.resolve(here, '../src/features/AnnotationEditor.jsx'), 'utf8')
+const reviewPane = fs.readFileSync(path.resolve(here, '../src/features/ReviewPane.jsx'), 'utf8')
+const autopilotDeck = fs.readFileSync(path.resolve(here, '../src/features/autopilot/AutopilotDeck.jsx'), 'utf8')
 
 /** セレクタ 1 つの宣言ブロックを取り出す（行頭一致。`.a .b` を `.b` と誤認しない）。 */
 function rule(selector) {
@@ -97,17 +105,29 @@ test('スタンプの全一覧はドロワー（Sheet）から開ける', () => 
   assert.match(editor, /className="ak-anno-more"/, '「＋」ボタンが無い')
 })
 
-test('AnnotationEditor exposes dialog semantics, focus trap, and Escape dismissal (WCAG 2.2 SC 4.1.2 / 2.1.1)', () => {
+test('AnnotationEditor supports modal (portaled useModalDialog) and embedded (split-pane region) presentations (WCAG 2.2 SC 2.1.2 / 2.4.3 / 4.1.2)', () => {
+  assert.match(editor, /import\s*\{\s*createPortal\s*\}\s*from\s*'react-dom'/, 'createPortal が import されていない')
+  assert.match(editor, /import\s*\{\s*useModalDialog\s*\}\s*from\s*'\.\.\/lib\/useModalDialog\.js'/, 'useModalDialog が import されていない')
+  assert.match(editor, /presentation\s*=\s*'modal'/, 'presentation の既定値が modal でない')
+  assert.match(editor, /const isModal = presentation === 'modal'/, 'isModal 判定が無い')
   assert.match(editor, /const titleId = useId\(\)/, 'titleId が useId() で生成されていない')
-  assert.match(editor, /role="dialog"/, 'role="dialog" が無い')
-  assert.match(editor, /aria-modal="true"/, 'aria-modal="true" が無い')
+  assert.match(editor, /role=\{isModal \? 'dialog' : 'region'\}/, 'role が modal/embedded で切り替わらない')
+  assert.match(editor, /aria-modal=\{isModal \? 'true' : undefined\}/, 'aria-modal が embedded で外れない')
   assert.match(editor, /aria-labelledby=\{titleId\}/, 'aria-labelledby が無い')
+  assert.match(editor, /tabIndex=\{isModal \? -1 : undefined\}/, 'tabIndex が modal のみに限定されていない')
   assert.match(editor, /<div id=\{titleId\} className="ak-anno-title">/, '.ak-anno-title に titleId が無い')
-  assert.match(editor, /getFocusableElements\(el\)/, 'フォーカストラップ / 初期フォーカス管理が無い')
-  assert.match(editor, /if \(stampSheet \|\| typeof document === 'undefined'\) return undefined/, 'stampSheet 開時は子 Sheet に譲ること')
-  assert.match(editor, /if \(e\.key === 'Escape'\)/, 'Escape キーハンドラが無い')
-  assert.match(editor, /if \(pendingRef\.current\)\s*\{\s*clearPending\(true\)/, 'Escape で保留中の始点を先に解除すること')
+  assert.match(editor, /useModalDialog\(\{\s*open:\s*isModal,\s*onClose:\s*handleModalClose,\s*dialogRef:\s*rootRef,?\s*\}\)/, 'useModalDialog 連携が無い')
+  assert.match(editor, /if \(pendingRef\.current\)\s*\{\s*clearPending\(true\)\s*return\s*\}/, 'Escape で保留中の始点を先に解除すること')
   assert.match(editor, /onCloseRef\.current\?\.\(\)/, 'Escape でエディタを閉じる処理が無い')
+  assert.match(editor, /if \(isModal && typeof document !== 'undefined' && document\.body\)\s*\{\s*return createPortal\(content, document\.body\)/, 'modal 時に document.body へポータルされていない')
+  assert.match(editor, /onKeyDown=\{isModal \? undefined : handleEmbeddedKeyDown\}/, 'embedded 時のルート限定 Escape ハンドラが無い')
+  assert.equal(editor.includes("document.addEventListener('keydown'"), false, '独自の document keydown フォーカストラップが残っている')
+
+  // ReviewPane passes explicit modal / embedded presentations; AutopilotDeck stays on default modal
+  assert.match(reviewPane, /\{!split && isAnnoOpen \? \(\s*<AnnotationEditor[\s\S]*?presentation="modal"/, 'ReviewPane の !split が presentation="modal" を渡していない')
+  assert.match(reviewPane, /<div className="split-detail">[\s\S]*?<AnnotationEditor[\s\S]*?presentation="embedded"/, 'ReviewPane の split-detail が presentation="embedded" を渡していない')
+  assert.match(autopilotDeck, /<AnnotationEditor\b/, 'AutopilotDeck に AnnotationEditor が無い')
+  assert.doesNotMatch(autopilotDeck, /<AnnotationEditor[\s\S]*?presentation="embedded"/, 'AutopilotDeck は modal の既定値を維持すること')
 })
 
 test('AnnotationEditor labels the note input and canvas with accessible names, description, fallback, and focus styles (SC 1.1.1 / 4.1.2)', () => {
@@ -473,4 +493,281 @@ test('AnnotationEditor caches canvas metrics and rect and coalesces pointermove 
   assert.match(editor, /function undo\(\)[\s\S]*?cancelCoalescedFrame\(rafIdRef\)/, 'undo で rAF をキャンセルしていない')
   assert.match(editor, /function applyStamp\(id\)[\s\S]*?cancelCoalescedFrame\(rafIdRef\)/, 'applyStamp で rAF をキャンセルしていない')
   assert.match(editor, /async function submit\(\)[\s\S]*?cancelCoalescedFrame\(rafIdRef\)[\s\S]*?redraw\(\)/, 'submit で rAF をキャンセルして同期再描画していない')
+})
+
+/** Lightweight DOM mock for modal / stacked Sheet / split-pane focus behavior tests. */
+function createMockDom() {
+  const doc = {
+    body: null,
+    activeElement: null,
+    _byId: new Map(),
+    _listeners: new Map(),
+    getElementById(id) {
+      return this._byId.get(id) ?? null
+    },
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set())
+      this._listeners.get(type).add(fn)
+    },
+    removeEventListener(type, fn) {
+      this._listeners.get(type)?.delete(fn)
+    },
+  }
+
+  function makeEl(tag, opts = {}) {
+    const attrs = new Map(Object.entries(opts.attrs ?? {}))
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: opts.id ?? '',
+      disabled: Boolean(opts.disabled),
+      tabIndex: opts.tabIndex ?? (tag === 'button' || tag === 'input' || tag === 'canvas' ? 0 : -1),
+      inert: Boolean(opts.inert),
+      isConnected: opts.isConnected ?? true,
+      parentElement: null,
+      children: [],
+      getAttribute(name) {
+        return attrs.has(name) ? attrs.get(name) : null
+      },
+      setAttribute(name, value) {
+        attrs.set(name, String(value))
+      },
+      removeAttribute(name) {
+        attrs.delete(name)
+      },
+      hasAttribute(name) {
+        if (name === 'disabled') return this.disabled
+        if (name === 'inert') return this.inert || attrs.has('inert')
+        return attrs.has(name)
+      },
+      appendChild(child) {
+        child.parentElement = this
+        this.children.push(child)
+        return child
+      },
+      contains(target) {
+        let cur = target
+        while (cur) {
+          if (cur === this) return true
+          cur = cur.parentElement
+        }
+        return false
+      },
+      closest(selector) {
+        let cur = this
+        while (cur) {
+          if (selector === '[inert]' && (cur.inert || cur.getAttribute('inert') !== null)) return cur
+          if (selector === '[hidden]' && cur.hasAttribute('hidden')) return cur
+          if (selector === 'details:not([open])' && cur.tagName === 'DETAILS' && !cur.hasAttribute('open')) return cur
+          cur = cur.parentElement
+        }
+        return null
+      },
+      querySelectorAll() {
+        const out = []
+        const walk = (node) => {
+          for (const child of node.children) {
+            if (['BUTTON', 'INPUT', 'A', 'TEXTAREA', 'SELECT', 'CANVAS'].includes(child.tagName)) {
+              out.push(child)
+            }
+            walk(child)
+          }
+        }
+        walk(this)
+        return out
+      },
+      focus() {
+        if (this.closest('[inert]')) return
+        doc.activeElement = this
+      },
+    }
+    if (el.id) doc._byId.set(el.id, el)
+    return el
+  }
+
+  doc.body = makeEl('body')
+  doc.activeElement = doc.body
+  return { doc, makeEl }
+}
+
+function makeKeyEvent(key, extra = {}) {
+  let prevented = false
+  let stopped = false
+  return {
+    key,
+    shiftKey: Boolean(extra.shiftKey),
+    get defaultPrevented() {
+      return prevented || Boolean(extra.defaultPrevented)
+    },
+    preventDefault() {
+      prevented = true
+    },
+    stopPropagation() {
+      stopped = true
+    },
+    get _prevented() {
+      return prevented
+    },
+    get _stopped() {
+      return stopped
+    },
+  }
+}
+
+test('modal AnnotationEditor isolates #root with inert/aria-hidden, clears pendingPoint before closing on Escape, and coordinates stacked stamp Sheet', () => {
+  const { doc, makeEl } = createMockDom()
+  const root = makeEl('div', { id: 'root' })
+  const openBtn = makeEl('button')
+  root.appendChild(openBtn)
+  doc.body.appendChild(root)
+  openBtn.focus()
+
+  // Portaled modal AnnotationEditor mounted directly on document.body
+  const anno = makeEl('div', { tabIndex: -1, attrs: { role: 'dialog', 'aria-modal': 'true' } })
+  const closeBtn = makeEl('button')
+  const moreStampsBtn = makeEl('button')
+  const submitBtn = makeEl('button')
+  anno.appendChild(closeBtn)
+  anno.appendChild(moreStampsBtn)
+  anno.appendChild(submitBtn)
+  doc.body.appendChild(anno)
+
+  let pendingPoint = { tool: 'rect', point: [20, 20] }
+  let editorClosed = false
+  let sheetClosed = false
+
+  const unregAnno = registerModal({
+    id: 'anno-modal',
+    getElement: () => anno,
+    getOnClose: () => () => {
+      if (pendingPoint) {
+        pendingPoint = null
+        return
+      }
+      editorClosed = true
+    },
+    triggerEl: openBtn,
+    doc,
+  })
+
+  try {
+    // Opening modal editor isolates #root and moves focus into editor
+    assert.equal(getModalStackDepth(), 1)
+    assert.equal(root.inert, true)
+    assert.equal(root.getAttribute('aria-hidden'), 'true')
+    assert.equal(doc.activeElement, closeBtn)
+
+    // First Escape clears pending anchor without closing editor
+    handleModalKeyDown(makeKeyEvent('Escape'), doc)
+    assert.equal(pendingPoint, null)
+    assert.equal(editorClosed, false)
+    assert.equal(root.inert, true)
+
+    // Opening child stamp Sheet marks underlying AnnotationEditor inert and routes Escape only to Sheet
+    moreStampsBtn.focus()
+    const sheet = makeEl('div', { tabIndex: -1, attrs: { role: 'dialog', 'aria-modal': 'true' } })
+    const sheetCloseBtn = makeEl('button')
+    sheet.appendChild(sheetCloseBtn)
+    doc.body.appendChild(sheet)
+
+    const unregSheet = registerModal({
+      id: 'stamp-sheet',
+      getElement: () => sheet,
+      getOnClose: () => () => {
+        sheetClosed = true
+      },
+      triggerEl: moreStampsBtn,
+      doc,
+    })
+
+    assert.equal(getModalStackDepth(), 2)
+    assert.equal(root.inert, true)
+    assert.equal(anno.inert, true)
+    assert.equal(anno.getAttribute('aria-hidden'), 'true')
+    assert.equal(sheet.inert, false)
+    assert.equal(doc.activeElement, sheetCloseBtn)
+
+    handleModalKeyDown(makeKeyEvent('Escape'), doc)
+    assert.equal(sheetClosed, true)
+    assert.equal(editorClosed, false)
+
+    // Closing Sheet un-inerts AnnotationEditor and restores focus to moreStampsBtn while keeping #root inert
+    unregSheet()
+    assert.equal(getModalStackDepth(), 1)
+    assert.equal(anno.inert, false)
+    assert.equal(anno.getAttribute('aria-hidden'), null)
+    assert.equal(root.inert, true)
+    assert.equal(doc.activeElement, moreStampsBtn)
+
+    // Next Escape closes modal AnnotationEditor and un-inerts #root, restoring focus to openBtn
+    handleModalKeyDown(makeKeyEvent('Escape'), doc)
+    assert.equal(editorClosed, true)
+    unregAnno()
+    assert.equal(getModalStackDepth(), 0)
+    assert.equal(root.inert, false)
+    assert.equal(root.getAttribute('aria-hidden'), null)
+    assert.equal(doc.activeElement, openBtn)
+  } finally {
+    _resetModalStackForTest(doc)
+  }
+})
+
+test('embedded split-pane AnnotationEditor leaves #root non-inert, allows free Tab navigation, and cleans up #root inert on modal-to-embedded resize', () => {
+  const { doc, makeEl } = createMockDom()
+  const root = makeEl('div', { id: 'root' })
+  const navBtn = makeEl('button')
+  const masterItemBtn = makeEl('button')
+  const detailRegion = makeEl('div', { attrs: { role: 'region', 'aria-labelledby': 'anno-title' } })
+  const annoCloseBtn = makeEl('button')
+  const annoCanvas = makeEl('canvas')
+  detailRegion.appendChild(annoCloseBtn)
+  detailRegion.appendChild(annoCanvas)
+  root.appendChild(navBtn)
+  root.appendChild(masterItemBtn)
+  root.appendChild(detailRegion)
+  doc.body.appendChild(root)
+
+  // Start in modal mode (< 680px), then simulate viewport resize across 680px into embedded mode
+  const modalAnno = makeEl('div', { tabIndex: -1, attrs: { role: 'dialog', 'aria-modal': 'true' } })
+  const modalClose = makeEl('button')
+  modalAnno.appendChild(modalClose)
+  doc.body.appendChild(modalAnno)
+
+  const unregModal = registerModal({
+    id: 'anno-resize-modal',
+    getElement: () => modalAnno,
+    getOnClose: () => () => {},
+    triggerEl: masterItemBtn,
+    doc,
+  })
+
+  try {
+    assert.equal(root.inert, true)
+    assert.equal(root.getAttribute('aria-hidden'), 'true')
+
+    // Transition to embedded mode unregisters modal and clears inert/aria-hidden on #root
+    unregModal()
+    assert.equal(getModalStackDepth(), 0)
+    assert.equal(root.inert, false)
+    assert.equal(root.getAttribute('aria-hidden'), null)
+
+    // Embedded region has no aria-modal and no Tab trap
+    assert.equal(detailRegion.getAttribute('role'), 'region')
+    assert.equal(detailRegion.getAttribute('aria-modal'), null)
+    annoCanvas.focus()
+    const tabEv = makeKeyEvent('Tab')
+    handleModalKeyDown(tabEv, doc)
+    assert.equal(tabEv._prevented, false, 'Tab must not be trapped in embedded split-pane mode')
+
+    const shiftTabEv = makeKeyEvent('Tab', { shiftKey: true })
+    handleModalKeyDown(shiftTabEv, doc)
+    assert.equal(shiftTabEv._prevented, false, 'Shift+Tab must not be trapped in embedded split-pane mode')
+
+    // Sibling controls in .split-master and app nav remain focusable
+    masterItemBtn.focus()
+    assert.equal(doc.activeElement, masterItemBtn)
+    navBtn.focus()
+    assert.equal(doc.activeElement, navBtn)
+  } finally {
+    _resetModalStackForTest(doc)
+  }
 })

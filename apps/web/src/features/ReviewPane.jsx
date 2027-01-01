@@ -624,6 +624,7 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
       {/* 1 ペイン（< 820px）は従来どおり全画面被せ。2 ペインなら右ペインに常設する */}
       {!split && isAnnoOpen ? (
         <AnnotationEditor
+          presentation="modal"
           item={open} defaultBoard={state.board}
           notify={notify}
           onClose={() => setOpen(null)}
@@ -643,6 +644,7 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
           {open ? (
             isAnnoOpen ? (
               <AnnotationEditor
+                presentation="embedded"
                 item={open} defaultBoard={state.board}
                 notify={notify}
                 onClose={() => setOpen(null)}
