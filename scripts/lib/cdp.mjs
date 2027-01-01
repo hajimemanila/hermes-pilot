@@ -131,56 +131,124 @@ export class Cdp {
 
 /**
  * headless Chrome を起動し、DevTools の WebSocket URL を返す。
+ * @param {string} chrome Chrome/Chromium 実行ファイルパス
+ * @param {{ timeoutMs?: number }} [opts]
  * @returns {Promise<{wsUrl: string, cleanup: () => void}>}
  */
-export async function launchChrome(chrome) {
+export async function launchChrome(chrome, opts = {}) {
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pilot-probe-'))
-  const child = spawn(
-    chrome,
-    [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${profileDir}`,
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-extensions',
-      '--disable-sync',
-      '--disable-background-networking',
-      '--disable-features=Translate,MediaRouter',
-      '--mute-audio',
-      'about:blank',
-    ],
-    { stdio: ['ignore', 'pipe', 'pipe'] },
-  )
-  const cleanup = () => {
-    try {
-      child.kill('SIGKILL')
-    } catch {
-      /* 既に終了 */
-    }
+  const timeoutMs =
+    Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+      ? opts.timeoutMs
+      : process.env.CI
+        ? 30_000
+        : 10_000
+  const args = [
+    '--headless=new',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profileDir}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    '--disable-sync',
+    '--disable-background-networking',
+    '--disable-features=Translate,MediaRouter',
+    '--disable-gpu',
+    '--mute-audio',
+  ]
+  if (process.platform === 'linux' || process.env.CI) {
+    args.push('--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage')
+  }
+  args.push('about:blank')
+
+  const child = spawn(chrome, args, { stdio: ['ignore', 'ignore', 'pipe'] })
+
+  let cleaned = false
+  const removeProfile = () => {
     try {
       fs.rmSync(profileDir, { recursive: true, force: true })
     } catch {
       /* 消せなくても致命的ではない */
     }
   }
-  process.on('exit', cleanup)
-
-  const wsUrl = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Chrome の DevTools エンドポイントが出ない（10 秒）')), 10000)
-    const onData = (chunk) => {
-      const m = /DevTools listening on (ws:\/\/\S+)/.exec(String(chunk))
-      if (m) {
-        clearTimeout(timer)
-        child.stderr.off('data', onData)
-        resolve(m[1])
+  const terminate = (force = false) => {
+    if (cleaned) return
+    cleaned = true
+    process.off('exit', onProcessExit)
+    try {
+      child.stderr?.removeAllListeners('data')
+      child.stderr?.destroy()
+    } catch {
+      /* 既に破棄 */
+    }
+    const alive = child.exitCode === null && child.signalCode === null
+    if (alive) {
+      try {
+        child.kill(force ? 'SIGKILL' : 'SIGTERM')
+      } catch {
+        /* 既に終了 */
+      }
+      if (!force) {
+        const killTimer = setTimeout(() => {
+          try {
+            if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+          } catch {
+            /* 既に終了 */
+          }
+        }, 1000)
+        killTimer.unref?.()
+        child.once('exit', () => {
+          clearTimeout(killTimer)
+          removeProfile()
+        })
       }
     }
-    child.stderr.on('data', onData)
-    child.on('exit', (code) => {
-      clearTimeout(timer)
-      reject(new Error(`Chrome が起動直後に終了した (exit ${code})`))
+    child.unref?.()
+    removeProfile()
+  }
+  const onProcessExit = () => terminate(true)
+  const cleanup = () => terminate(false)
+  process.on('exit', onProcessExit)
+
+  let wsUrl
+  try {
+    wsUrl = await new Promise((resolve, reject) => {
+      let settled = false
+      let stderrBuf = ''
+      const finish = (fn, value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        child.stderr?.off('data', onData)
+        child.off('exit', onExit)
+        child.off('error', onError)
+        fn(value)
+      }
+      const timer = setTimeout(() => {
+        const sec = Math.round(timeoutMs / 1000)
+        finish(reject, new Error(`Chrome の DevTools エンドポイントが出ない（${sec} 秒）`))
+      }, timeoutMs)
+      timer.unref?.()
+      const onData = (chunk) => {
+        stderrBuf += String(chunk)
+        if (stderrBuf.length > 16384) stderrBuf = stderrBuf.slice(-16384)
+        const m = /DevTools listening on (ws:\/\/\S+)/.exec(stderrBuf)
+        if (m) finish(resolve, m[1])
+      }
+      const onExit = (code, signal) => {
+        finish(reject, new Error(`Chrome が起動直後に終了した (exit ${code ?? signal})`))
+      }
+      const onError = (err) => {
+        finish(reject, err)
+      }
+      child.stderr.on('data', onData)
+      child.on('exit', onExit)
+      child.on('error', onError)
     })
-  })
+  } catch (err) {
+    cleanup()
+    throw err
+  }
+  child.stderr?.resume()
   return { wsUrl, cleanup }
 }

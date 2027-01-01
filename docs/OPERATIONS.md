@@ -67,7 +67,8 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 | `npm run check:coherence` | Layer 2 契約パリティ（16 ルール） | 0 hard fail |
 | `npm run check:cold-install` | クリーンインストール／CLI スモーク検査 | exit 0 |
 | `npm run test:coverage` | 認証・ペアリング 6 モジュールの V8 LCOV 分岐カバレッジ下限検査（`scripts/check-auth-coverage.mjs`） | exit 0 |
-| `npm run verify` | 上記 10 項目を直列実行（変更時の関門） | exit 0 |
+| `npm run audit:deps` | 依存パッケージの high 以上脆弱性検査（`npm audit --audit-level=high`） | exit 0 |
+| `npm run verify` | 上記 11 項目を直列実行（変更時の関門） | exit 0 |
 
 ## コヒーレンス診断（汎用 Layer 1＋任意 Layer 2）
 
