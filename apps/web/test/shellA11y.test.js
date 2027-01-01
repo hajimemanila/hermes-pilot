@@ -57,12 +57,16 @@ test('MemosPane.jsx checklist delete button has localized aria-label and hides d
   assert.ok(src.includes('<span aria-hidden="true">✕</span>'))
 })
 
-test('apps/dashboard/index.js moves focus in jumpTo, sets lang on .hp-root, and adds live roles to .hp-error and .hp-note', () => {
+test('apps/dashboard/index.js moves focus in jumpTo, sets lang on .hp-root, and adds live roles to .hp-error and persistent StatusRegion nodes', () => {
   const dash = read('apps/dashboard/index.js')
+  const css = read('apps/dashboard/style.css')
   assert.match(dash, /function focusSection\(el\)/)
   assert.ok(dash.includes('el.setAttribute("tabindex", "-1")'))
   assert.ok(dash.includes('el.focus({ preventScroll: true })'))
   assert.ok(dash.includes('{ className: "hp-root", lang: lang }'))
+
+  assert.match(css, /\.hp-card:focus:not\(:focus-visible\)\s*\{\s*outline:\s*none;\s*\}/)
+  assert.doesNotMatch(css, /\.hp-card:focus\s*\{\s*outline:\s*none;\s*\}/)
 
   const errorNodes = dash.match(/className:\s*"hp-error"[^}]*\}/g) || []
   assert.equal(errorNodes.length, 6, 'all 6 .hp-error elements should be present')
@@ -70,11 +74,16 @@ test('apps/dashboard/index.js moves focus in jumpTo, sets lang on .hp-root, and 
     assert.ok(node.includes('role: "alert"'), `.hp-error should carry role="alert": ${node}`)
   }
 
-  const noteNodes = dash.match(/className:\s*"hp-note"[^}]*\}/g) || []
-  assert.equal(noteNodes.length, 3, 'all 3 .hp-note elements should be present')
-  for (const node of noteNodes) {
-    assert.ok(node.includes('role: "status"'), `.hp-note should carry role="status": ${node}`)
-  }
+  const noteStatusRegions = dash.match(/h\(StatusRegion,\s*\{[^}]*className:\s*"hp-note"[^}]*\},\s*note\)/g) || []
+  assert.equal(noteStatusRegions.length, 3, 'all 3 .hp-note elements should use persistent StatusRegion')
+  assert.equal(
+    (dash.match(/note\s*\?\s*h\([^)]*role:\s*"status"/g) || []).length,
+    0,
+    'status notes should not conditionally mount/unmount role="status" nodes',
+  )
+
+  const pipeline = dash.slice(dash.indexOf('function PipelineSection(props)'), dash.indexOf('function StatusBar(props)'))
+  assert.match(pipeline, /h\(StatusRegion,\s*\{\s*as:\s*"p",\s*className:\s*"hp-hint"\s*\},\s*note\)/)
 })
 
 test('apps/dashboard/index.js uses SegmentedGroup with role=group and aria-pressed in Snippets, Logs, and Pipeline', () => {
@@ -96,25 +105,39 @@ test('apps/dashboard/index.js uses SegmentedGroup with role=group and aria-press
   assert.match(logs, /h\(SegmentedGroup,\s*\{[\s\S]*?label:\s*t\.auditViewLabel/)
 })
 
-test('apps/dashboard/index.js mounts polite LiveAnnouncer in Pairing, Service, and Snippets sections', () => {
+test('apps/dashboard/index.js mounts polite StatusRegion and LiveAnnouncer, and makes scrollable pre blocks keyboard focusable', () => {
   const dash = read('apps/dashboard/index.js')
   assert.match(dash, /function StatusRegion\(props\)/)
   assert.match(dash, /function LiveAnnouncer\(props\)/)
   assert.match(dash, /role:\s*"status",\s*"aria-live":\s*"polite",\s*"aria-atomic":\s*"true"/)
+
+  const statusRegionFn = dash.slice(dash.indexOf('function StatusRegion(props)'), dash.indexOf('function LiveAnnouncer(props)'))
+  assert.match(statusRegionFn, /hp-sr-only/, 'StatusRegion should hide empty status regions with hp-sr-only')
 
   const pairing = dash.slice(dash.indexOf('function PairingSection(props)'), dash.indexOf('function SettingsSection(props)'))
   assert.match(pairing, /h\(LiveAnnouncer,\s*\{\s*message:\s*liveMsg\s*\}\)/)
   assert.match(pairing, /setLiveMsg\(t\.copied\)/)
   assert.match(pairing, /if \(isExpired && !wasExpired\.current\) setLiveMsg\(t\.expired\)/)
 
+  const settings = dash.slice(dash.indexOf('function SettingsSection(props)'), dash.indexOf('function ServiceSection(props)'))
+  assert.match(settings, /h\(StatusRegion,\s*\{\s*as:\s*"span",\s*className:\s*"hp-note"\s*\},\s*note\)/)
+
   const service = dash.slice(dash.indexOf('function ServiceSection(props)'), dash.indexOf('function LinksSection(props)'))
   assert.match(service, /h\(LiveAnnouncer,\s*\{\s*message:\s*liveMsg\s*\}\)/)
   assert.match(service, /setLiveMsg\(t\.restartArmed\)/)
   assert.match(service, /setLiveMsg\(t\.serviceOutputReady\)/)
+  assert.match(service, /h\("pre",\s*\{\s*tabIndex:\s*0,\s*role:\s*"region",\s*"aria-label":\s*t\.output\s*\},\s*out\)/)
+
+  const repos = dash.slice(dash.indexOf('function RepositoriesSection(props)'), dash.indexOf('function SnippetsSection(props)'))
+  assert.match(repos, /h\(StatusRegion,\s*\{\s*as:\s*"p",\s*className:\s*"hp-note"\s*\},\s*note\)/)
 
   const snippets = dash.slice(dash.indexOf('function SnippetsSection(props)'), dash.indexOf('var LOG_FILES'))
+  assert.match(snippets, /h\(StatusRegion,\s*\{\s*as:\s*"span",\s*className:\s*"hp-note"\s*\},\s*note\)/)
   assert.match(snippets, /h\(LiveAnnouncer,\s*\{\s*message:\s*liveMsg\s*\}\)/)
   assert.match(snippets, /setLiveMsg\(t\.resetArmed\)/)
+
+  const logs = dash.slice(dash.indexOf('function LogsSection(props)'), dash.indexOf('function App()'))
+  assert.match(logs, /h\("pre",\s*\{\s*className:\s*"hp-log",\s*tabIndex:\s*0,\s*role:\s*"region",\s*"aria-label":\s*t\.logsTitle\s*\},\s*text\)/)
 })
 
 test('apps/dashboard/index.js renders AuditStatusBadge with non-color localized status text and badge styles', () => {

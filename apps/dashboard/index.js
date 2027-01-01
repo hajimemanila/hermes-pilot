@@ -674,15 +674,18 @@
 
   /** Polite status live region (WCAG 2.2 SC 4.1.3 / ARIA22). */
   function StatusRegion(props) {
+    var text = props.children || "";
+    var base = props.className || "hp-status";
+    var cls = !text && base.indexOf("hp-sr-only") === -1 ? base + " hp-sr-only" : base;
     return h(
       props.as || "p",
       {
-        className: props.className || "hp-status",
+        className: cls,
         role: "status",
         "aria-live": "polite",
         "aria-atomic": "true"
       },
-      props.children || ""
+      text
     );
   }
 
@@ -783,7 +786,7 @@
       Card,
       { id: "hp-sec-pipeline", title: t.pipelineTitle, hint: t.pipelineLead },
       err ? h("p", { className: "hp-error", role: "alert" }, err) : null,
-      note ? h("p", { className: "hp-hint", role: "status", "aria-live": "polite", "aria-atomic": "true" }, note) : null,
+      h(StatusRegion, { as: "p", className: "hp-hint" }, note),
       data && data.notice ? h("p", { className: "hp-hint" }, data.notice) : null,
       h(Chip, { label: t.pipelineRunner, value: t.pipelineHermes }),
       h("p", { className: "hp-hint" }, t.pipelineHermesFixed),
@@ -1154,7 +1157,7 @@
         "div",
         { className: "hp-actions" },
         h("button", { type: "button", className: "hp-btn hp-btn-primary", onClick: save, disabled: busy }, busy ? t.saving : t.save),
-        note ? h("span", { className: "hp-note", role: "status", "aria-live": "polite", "aria-atomic": "true" }, note) : null
+        h(StatusRegion, { as: "span", className: "hp-note" }, note)
       )
     );
   }
@@ -1247,7 +1250,7 @@
             "details",
             { className: "hp-out", open: true },
             h("summary", null, t.output),
-            h("pre", null, out)
+            h("pre", { tabIndex: 0, role: "region", "aria-label": t.output }, out)
           )
         : null,
       h(LiveAnnouncer, { message: liveMsg })
@@ -1524,7 +1527,7 @@
             )
           : h("p", { className: "hp-hint" }, t.hiddenNone)
       ),
-      note ? h("p", { className: "hp-note", role: "status", "aria-live": "polite", "aria-atomic": "true" }, note) : null
+      h(StatusRegion, { as: "p", className: "hp-note" }, note)
     );
   }
 
@@ -1864,7 +1867,7 @@
           },
           armed ? t.resetArmed : t.resetSnippets
         ),
-        note ? h("span", { className: "hp-note", role: "status", "aria-live": "polite", "aria-atomic": "true" }, note) : null
+        h(StatusRegion, { as: "span", className: "hp-note" }, note)
       ),
       h(LiveAnnouncer, { message: liveMsg })
     );
@@ -2027,7 +2030,7 @@
               })
             )
           : h("p", { className: "hp-hint" }, data && data.missing ? t.logMissing : t.auditEmpty)
-        : h("pre", { className: "hp-log" }, text),
+        : h("pre", { className: "hp-log", tabIndex: 0, role: "region", "aria-label": t.logsTitle }, text),
       isAudit && !rawView && auditRest.length
         ? h(
             "button",

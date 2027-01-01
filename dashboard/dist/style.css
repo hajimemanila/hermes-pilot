@@ -237,7 +237,7 @@ html[data-theme='light'] .hp-root,
   scroll-margin-top: 12px;
 }
 
-.hp-card:focus {
+.hp-card:focus:not(:focus-visible) {
   outline: none;
 }
 
