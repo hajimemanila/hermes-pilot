@@ -76,6 +76,7 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 |---|---|---|
 | `npm test` | 単体・結合テスト（`node:test`） | **1761 件 / 0 fail** |
 | `npm run check:dashboard` | Hermes ダッシュボードのプラグインファイル一致検査（`sync-dashboard.mjs --check`） | exit 0 |
+| `npm run check:sheet-template` | レビューシートテンプレートの a11y トークン・ライブリージョン一致検査（`sync-sheet-template.mjs --check`） | exit 0 |
 | `npm run check:pwa` | PWA 34 項目（manifest・アイコン・マスカブル・Service Worker・viewport） | **34/34** |
 | `npm run check:oauth` | OAuth / 資格情報の境界検査 | **0 違反** |
 | `npm run build` | Vite 本番ビルド（`demo/` 非混入） | exit 0 |

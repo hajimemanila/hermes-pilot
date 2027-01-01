@@ -487,7 +487,7 @@ When the banner misbehaves (never shows, never goes away, an archived spec seems
 npm install                 # postinstall fixes node-pty permissions
 npm run dev                 # Vite on :4098, proxies /api and /ws to :4097
 npm test                    # unit tests (1761)
-npm run verify              # test + check:dashboard + check:pwa (34) + check:oauth + build + audit:responsive + check:term-enter + check:coherence + check:cold-install + test:coverage + audit:deps
+npm run verify              # test + check:dashboard + check:sheet-template + check:pwa (34) + check:oauth + build + audit:responsive + check:term-enter + check:coherence + check:cold-install + test:coverage + audit:deps
 npm run check:coherence     # Layer 2 contract parity: api / events / storage / docs / dead-export / sync-owner / board-tick-owner
 npm run build:demo          # static interactive demo -> apps/web/dist-demo (+ google-sites-embed.html)
 npm run deploy              # atomic, verified swap of apps/web/dist
@@ -501,6 +501,7 @@ node bin/hermes-pilot.mjs --help
 |---|---|
 | `npm test` | **1761** unit / integration tests, 0 fail (node:test, no framework). |
 | `check:dashboard` | Hermes dashboard plugin files are synced identically (`sync-dashboard.mjs --check`). |
+| `check:sheet-template` | Review sheet template tokens and live-region helper stay synced with `sheet-a11y.js` (`sync-sheet-template.mjs --check`). |
 | `check:pwa` | **34/34** PWA checks against `apps/web/public` (manifest, icons, maskable, service worker, viewport). |
 | `check:oauth` | **0** violations: no device credential or OAuth token is readable from the browser bundle. |
 | `build` | Vite production build succeeds and contains no `demo/` code. |

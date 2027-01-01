@@ -468,7 +468,7 @@ review/        sheets/, shots/, library/, feed.jsonl, chat-reports.jsonl, task-c
 npm install                 # postinstall が node-pty の権限を直す
 npm run dev                 # Vite :4098（/api・/ws は 4097 へプロキシ）
 npm test                    # 単体テスト（1761 件）
-npm run verify              # test + check:dashboard + check:pwa（34 項目）+ check:oauth + 本番ビルド + audit:responsive + check:term-enter + check:coherence + check:cold-install + test:coverage + audit:deps
+npm run verify              # test + check:dashboard + check:sheet-template + check:pwa（34 項目）+ check:oauth + 本番ビルド + audit:responsive + check:term-enter + check:coherence + check:cold-install + test:coverage + audit:deps
 npm run check:coherence     # Layer 2 契約パリティ: api / events / storage / docs / dead-export / sync-owner / board-tick-owner
 npm run build:demo          # バックエンド不要の静的デモ → apps/web/dist-demo（+ google-sites-embed.html）
 npm run deploy              # 検証付きで dist を原子的に切替（無停止）
@@ -482,6 +482,7 @@ node bin/hermes-pilot.mjs --help
 |---|---|
 | `npm test` | **1761 件**の単体・結合テストが 0 fail（node:test、フレームワーク無し） |
 | `check:dashboard` | Hermes ダッシュボードのプラグインファイルが一致していること（`sync-dashboard.mjs --check`） |
+| `check:sheet-template` | レビューシートテンプレートのトークンとライブリージョン実装が `sheet-a11y.js` と一致していること（`sync-sheet-template.mjs --check`） |
 | `check:pwa` | `apps/web/public` に対する **34/34** 項目（マニフェスト・アイコン・マスカブル・Service Worker・viewport） |
 | `check:oauth` | **0 違反**: 端末の資格情報や OAuth トークンがブラウザ側バンドルから読めないこと |
 | `build` | Vite 本番ビルドが通り、`demo/` のコードが混入していないこと |
