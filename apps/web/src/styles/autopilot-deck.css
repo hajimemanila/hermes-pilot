@@ -386,7 +386,8 @@ html[data-vibe='dopamine'] .ap-starter-hero {
 .ap-recipe-sub { font-size: var(--fs-xs); color: var(--muted); flex: 1; }
 .ap-recipe-go { font-size: var(--fs-xs); font-weight: 800; color: var(--accent); }
 
-.ap-launcher-bar { display: flex; gap: 8px; align-items: stretch; }
+.ap-launcher-bar { display: flex; gap: 8px; align-items: flex-end; }
+.ap-launcher-bar .hm-field { flex: 1 1 auto; min-width: 0; }
 .ap-launcher-input {
   flex: 1 1 auto;
   min-width: 0;

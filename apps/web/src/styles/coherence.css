@@ -139,8 +139,11 @@
 }
 
 /* ---------- 対象入力と 2 択起動 ---------- */
-.coh-target {
+.coh-target-field {
   margin-top: 10px;
+}
+
+.coh-target {
   width: 100%;
 }
 

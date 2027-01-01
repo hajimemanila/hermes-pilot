@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { InlineError, Sheet } from '../components/Ui.jsx'
+import { FormField, InlineError, Sheet } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { api } from '../api.js'
 import { celebrate } from '../lib/vibe.js'
@@ -97,19 +97,20 @@ export function SpecSeedSheet({ board = '', repo = null, chat = null, initialTex
         <span className="pill on">{t('seed.runnerHermes')}</span>
       </div>
 
-      <textarea
-        ref={inputRef}
-        className="seed-input"
-        value={text}
-        maxLength={SEED_MAX}
-        placeholder={t('seed.placeholder')}
-        onChange={(e) => setText(e.target.value)}
-        rows={4}
-        aria-label={t('seed.placeholder')}
-        aria-invalid={error ? 'true' : undefined}
-        aria-describedby={error ? errorId : undefined}
-        enterKeyHint="done"
-      />
+      <FormField label={t('seed.inputLabel')}>
+        <textarea
+          ref={inputRef}
+          className="seed-input"
+          value={text}
+          maxLength={SEED_MAX}
+          placeholder={t('seed.placeholder')}
+          onChange={(e) => setText(e.target.value)}
+          rows={4}
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={error ? errorId : undefined}
+          enterKeyHint="done"
+        />
+      </FormField>
 
       {/* 音声は OS キーボードのマイクに一本化（自前の Web Speech API は削除した） */}
       <div className="seed-actions">

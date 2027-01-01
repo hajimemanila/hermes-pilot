@@ -515,18 +515,19 @@ export function RefactorSheet({ board = '', repo = null, initialPreset = '', onC
         })}
       </div>
 
-      <input
-        ref={targetRef}
-        type="text"
-        className="memo-input coh-target"
-        value={target}
-        placeholder={t('coherence.targetPh')}
-        aria-label={t('coherence.targetLabel')}
-        aria-invalid={error ? 'true' : undefined}
-        aria-describedby={error ? errorId : undefined}
-        enterKeyHint="done"
-        onChange={(e) => setTarget(e.target.value)}
-      />
+      <FormField label={t('coherence.targetLabel')} className="coh-target-field">
+        <input
+          ref={targetRef}
+          type="text"
+          className="memo-input coh-target"
+          value={target}
+          placeholder={t('coherence.targetPh')}
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={error ? errorId : undefined}
+          enterKeyHint="done"
+          onChange={(e) => setTarget(e.target.value)}
+        />
+      </FormField>
 
       {preset === 'bug-hunt' ? (
         <label className="seed-toggle coh-toggle">

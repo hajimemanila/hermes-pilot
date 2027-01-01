@@ -122,14 +122,15 @@ export function AutopilotProjectSheet({
       <form className="ap-new-proj-card" onSubmit={createNew}>
         <div className="ap-new-proj-title">✨ {t('autopilot.project.newTitle')}</div>
         <div className="ap-launcher-bar">
-          <input
-            type="text"
-            className="ap-launcher-input"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t('autopilot.project.newPlaceholder')}
-            aria-label={t('autopilot.project.newPlaceholder')}
-          />
+          <FormField label={t('autopilot.project.newLabel')}>
+            <input
+              type="text"
+              className="ap-launcher-input"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t('autopilot.project.newPlaceholder')}
+            />
+          </FormField>
           <button type="submit" className="ap-launcher-submit" disabled={creating || !name.trim()}>
             {creating ? t('chat.creating') : t('autopilot.project.newBtn')}
           </button>
@@ -293,15 +294,16 @@ export function StarterStage({ recipes = [], onStartSeed, onOpenPicker, onSwitch
         }}
       >
         <div className="ap-launcher-bar">
-          <input
-            type="text"
-            className="ap-launcher-input"
-            maxLength={SEED_MAX}
-            value={seedText}
-            onChange={(e) => setSeedText(e.target.value)}
-            placeholder={t('autopilot.startPlaceholder')}
-            aria-label={t('autopilot.startPlaceholder')}
-          />
+          <FormField label={t('autopilot.startLabel')}>
+            <input
+              type="text"
+              className="ap-launcher-input"
+              maxLength={SEED_MAX}
+              value={seedText}
+              onChange={(e) => setSeedText(e.target.value)}
+              placeholder={t('autopilot.startPlaceholder')}
+            />
+          </FormField>
           <button
             type="submit"
             className="ap-launcher-submit"
