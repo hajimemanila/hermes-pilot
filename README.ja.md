@@ -419,6 +419,12 @@ review/        sheets/, shots/, library/, feed.jsonl, chat-reports.jsonl, task-c
 | `HM_DATA` | データ先の完全上書き（開発・検証用） |
 | `HM_PORT` / `HM_HOST` | ブリッジの待受（既定 `4097` / `127.0.0.1`） |
 | `HERMES_HOME` | Hermes ホーム（既定 `~/.hermes`。`profiles/<name>` を指した場合はルートに補正） |
+| `HP_PILOT_PROFILE` | Pilot / A2B パイプラインのプロファイル（既定 `mobile`、`config.json` の `pilotProfile` が優先） |
+| `HP_REVIEW_ASSIGNEE` | レビュー回答後の担当プロファイル（`HP_PILOT_PROFILE` のフォールバックも兼ねる。既定 `mobile`） |
+| `HP_REPOS_JSON` | `repos.json` のパス（既定 `$HP_DATA_DIR/repos.json`） |
+| `HM_STATE_DB` | セッション横断検索で読む `state.db` のパス（既定 `$HERMES_HOME/state.db`） |
+| `REVIEW_BOARD` | レビュー対象の既定カンバンボード slug（既定 `mobile`） |
+| `HERMES_PLUGINS_DIR` | `init` がプラグインを配置するベースディレクトリ（既定 `$HERMES_HOME/plugins`） |
 
 ## 構成の決定
 
