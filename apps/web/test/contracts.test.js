@@ -44,6 +44,7 @@ import { MEMOS_VIEW_KEY } from '../src/lib/memoView.js'
 import { DEFAULT_PROFILE_MARK, STORED_PROFILE_KEY } from '../src/lib/profile.js'
 import { SESSION_SEEN_KEY } from '../src/lib/sessionUnread.js'
 import { STORAGE_KEY as LANG_STORAGE_KEY } from '../src/i18n/lang.js'
+import { LENS_KEY } from '../src/lib/lens.js'
 
 const here = import.meta.dirname
 const SRC = path.join(here, '..', 'src')
@@ -341,15 +342,15 @@ test('detail: null のイベントは required を持たず、素通りが維持
   }
 })
 
-test('HM_STORAGE は 25 種で、値がすべて一意な hm. キー', () => {
+test('HM_STORAGE は 26 種で、値がすべて一意な hm. キー', () => {
   const values = Object.values(HM_STORAGE)
-  assert.equal(values.length, 25)
-  assert.equal(new Set(values).size, 25, '同じキーが 2 回定義されている')
+  assert.equal(values.length, 26)
+  assert.equal(new Set(values).size, 26, '同じキーが 2 回定義されている')
   for (const key of values) assert.match(key, /^hm\.[A-Za-z0-9.]+$/)
   assert.ok(Object.isFrozen(HM_STORAGE))
 })
 
-test('HM_STORAGE は既存 21 キーと Coherence / Autopilot / Motion 系キーを集約している', () => {
+test('HM_STORAGE は既存 21 キーと Coherence / Autopilot / Motion / Lens 系キーを集約している', () => {
   const expected = [
     'hm.board',
     'hm.storedSid',
@@ -376,6 +377,7 @@ test('HM_STORAGE は既存 21 キーと Coherence / Autopilot / Motion 系キー
     'hm.coherenceDismissed',
     'hm.coherenceAck',
     'hm.autopilotRun.v1',
+    'hm.lens',
   ]
   assert.deepEqual([...Object.values(HM_STORAGE)].sort(), expected.sort())
 })
@@ -405,6 +407,7 @@ test('既存の定数名は契約モジュールの再エクスポートにな�
   assert.equal(DEFAULT_PROFILE_MARK, HM_STORAGE.DEFAULT_PROFILE)
   assert.equal(SESSION_SEEN_KEY, HM_STORAGE.SESSION_SEEN)
   assert.equal(LANG_STORAGE_KEY, HM_STORAGE.LANG)
+  assert.equal(LENS_KEY, HM_STORAGE.LENS)
 })
 
 test('emitHmEvent は契約済みイベントだけを window へ流す', () => {

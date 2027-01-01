@@ -321,6 +321,11 @@ html[data-vibe='dopamine'] .row-mode.resumable {
   bottom: calc(var(--nav-h) + var(--safe-b) + 108px);
 }
 
+/* Autopilot レンズは下部ナビを隠すため --nav-h を外し、アクションバー直上＋セーフエリアに収める */
+.toast.autopilot {
+  bottom: calc(var(--safe-b) + 88px);
+}
+
 /* ソフトキーボードが出ている間は「見えている領域の下端」を基準にする。
    `position: fixed` は**レイアウト**ビューポート基準なので、キーボードが出ても動かず
    裏に隠れる（実測: 端末タブの「再接続中」トーストがキーボードの下で見えなかった）。
