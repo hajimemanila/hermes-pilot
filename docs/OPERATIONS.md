@@ -57,7 +57,7 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 
 | コマンド | 内容 | このツリーでの実測 |
 |---|---|---|
-| `npm test` | 単体・結合テスト（`node:test`） | **1715 件 / 0 fail** |
+| `npm test` | 単体・結合テスト（`node:test`） | **1761 件 / 0 fail** |
 | `npm run check:dashboard` | Hermes ダッシュボードのプラグインファイル一致検査（`sync-dashboard.mjs --check`） | exit 0 |
 | `npm run check:pwa` | PWA 34 項目（manifest・アイコン・マスカブル・Service Worker・viewport） | **34/34** |
 | `npm run check:oauth` | OAuth / 資格情報の境界検査 | **0 違反** |
@@ -69,6 +69,8 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 | `npm run test:coverage` | 認証・ペアリング 6 モジュールの V8 LCOV 分岐カバレッジ下限検査（`scripts/check-auth-coverage.mjs`） | exit 0 |
 | `npm run audit:deps` | 依存パッケージの high 以上脆弱性検査（`npm audit --audit-level=high`） | exit 0 |
 | `npm run verify` | 上記 11 項目を直列実行（変更時の関門） | exit 0 |
+
+**CI と依存更新:** GitHub Actions（`.github/workflows/ci.yml`）は `main` への push / PR ごとに `test` ジョブ（`ubuntu-latest` / `macos-latest` で `npm test` と結果サマリー検証）と `audit-and-build` ジョブ（`ubuntu-latest` で `npm run audit:deps` と `npm run build`）を自動実行します。Dependabot（`.github/dependabot.yml`）は週次で npm 依存パッケージの minor / patch 更新（および React / xterm / Vite のメジャー更新）をグループ化して PR を作成します。
 
 ## コヒーレンス診断（汎用 Layer 1＋任意 Layer 2）
 
