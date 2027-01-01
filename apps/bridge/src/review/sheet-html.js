@@ -3,6 +3,12 @@
  * 公開契約は `review.js` の再エクスポートで維持する。
  */
 import { OPS_TEXT, REPLY_TEXT, REPLY_HEAD_RE, REPLY_MARK_SOURCE, opsText, replyTextOf } from './text.js'
+import {
+  LIVE_REGION_HELPER_JS,
+  buildBridgeStyleCss,
+  buildDataSheetStyleCss,
+  buildViewStyleCss,
+} from './sheet-a11y.js'
 
 export function escapeHtmlText(value) {
   return String(value ?? '')
@@ -122,7 +128,7 @@ export function renderSheetHtmlFromData(data, ak = {}, lang = 'en') {
     })
     return [
       '      <section class="q">',
-      `        <h3>Q${i + 1}. ${qtext}</h3>`,
+      `        <h2>Q${i + 1}. ${qtext}</h2>`,
       items.length ? `        <ul class="opts">\n${items.join('\n')}\n        </ul>` : '',
       '      </section>',
     ]
@@ -145,37 +151,7 @@ export function renderSheetHtmlFromData(data, ak = {}, lang = 'en') {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
 <style>
-  :root{color-scheme:light dark}
-  *{box-sizing:border-box}
-  body{margin:0;padding:16px 14px 40px;font:15px/1.7 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
-    background:#f6f6f4;color:#1c1c1e}
-  main{max-width:720px;margin:0 auto}
-  h1{font-size:19px;line-height:1.45;margin:0 0 6px}
-  .meta{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:#5c5c66;margin:0 0 14px}
-  .meta span{padding:2px 8px;border-radius:999px;background:#e8e8e4}
-  .note{font-size:13px;line-height:1.6;color:#3a3a40;background:#fff;border:1px solid #dedcd4;
-    border-radius:12px;padding:10px 12px;margin:0 0 18px}
-  .topic{font-size:14px;line-height:1.7;white-space:pre-wrap;background:#fff;border:1px solid #dedcd4;
-    border-radius:12px;padding:12px;margin:0 0 18px}
-  .q{background:#fff;border:1px solid #dedcd4;border-radius:14px;padding:14px;margin:0 0 14px}
-  .q h3{font-size:15px;line-height:1.6;margin:0 0 10px}
-  .opts{list-style:none;margin:0;padding:0}
-  .opt{display:flex;flex-wrap:wrap;gap:6px 10px;padding:9px 10px;border-radius:10px;border:1px solid #e6e4dc}
-  .opt + .opt{margin-top:8px}
-  .opt.rec{border-color:#1f9d63;background:#f2fbf6}
-  .oid{min-width:1.4em;font-weight:700}
-  .olabel{font-weight:600}
-  .odetail{flex-basis:100%;font-size:13px;color:#5c5c66}
-  .rec-badge{margin-left:8px;font-size:11px;font-weight:700;color:#0b5f45;background:#d6f5e6;
-    border-radius:999px;padding:1px 7px;vertical-align:1px}
-  .empty{font-size:14px;color:#5c5c66}
-  @media (prefers-color-scheme:dark){
-    body{background:#131315;color:#f2f2f4}
-    .meta{color:#a0a0aa} .meta span{background:#242428}
-    .q,.note,.topic{background:#1c1c1f;border-color:#2e2e33}
-    .opt{border-color:#2e2e33} .opt.rec{border-color:#2f9d6b;background:#152b21}
-    .odetail{color:#a0a0aa} .note{color:#d8d8de}
-  }
+${buildDataSheetStyleCss()}
 </style>
 </head>
 <body>
@@ -317,17 +293,13 @@ export function reviewViewHtml(taskId, lang = 'en') {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${escapeHtmlText(T.viewTitle)} ${escapeHtmlText(id)}</title>
 <style>
-html,body{margin:0;height:100%;background:#f6f4ef;color:#1b1a17;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif}
-#akViewSheet{display:block;width:100%;height:100%;border:0;background:#f6f4ef}
-#akViewStatus{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:9;display:none;padding:10px 12px;border-radius:12px;font-size:13px;line-height:1.6;box-shadow:0 6px 20px rgba(0,0,0,.16)}
-#akViewStatus.show{display:block}
-#akViewStatus.ok{background:#e7f8f1;color:#0b5f45}
-#akViewStatus.ng{background:#fdecea;color:#8a1f17}
+${buildViewStyleCss()}
 </style>
 </head>
 <body>
 <iframe id="akViewSheet" src="${escapeHtmlText(sheetHref)}" sandbox="allow-scripts allow-forms" title="${escapeHtmlText(T.iframeTitle)}"></iframe>
-<div id="akViewStatus" role="status" aria-live="polite"></div>
+<div id="akViewStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="akViewAlert" role="alert" aria-live="assertive" aria-atomic="true"></div>
 <script>
 (function () {
   var TASK = ${jsTask};
@@ -341,14 +313,15 @@ html,body{margin:0;height:100%;background:#f6f4ef;color:#1b1a17;font-family:-app
   };
   // Fills one placeholder without a regex (keeps the generated script small)
   function fill(s, k, v) { return String(s).split('{' + k + '}').join(v == null ? '' : String(v)); }
+${LIVE_REGION_HELPER_JS}
   var box = document.getElementById('akViewStatus');
+  var alertBox = document.getElementById('akViewAlert');
   var timer = 0;
   function note(ok, msg) {
-    box.textContent = msg;
-    box.className = 'show ' + (ok ? 'ok' : 'ng');
+    akAnnounce(box, alertBox, ok ? 'ok' : 'ng', msg, { okClass: 'ok', errClass: 'ng', showClass: 'show' });
     clearTimeout(timer);
-    // Hide a success notice quickly; keep failures on screen so they can be read.
-    if (ok) timer = setTimeout(function () { box.className = ''; }, 4000);
+    // Hide a success notice visually while keeping the live region mounted; keep failures visible.
+    if (ok) timer = setTimeout(function () { if (box) box.className = ''; }, 4000);
   }
   function title(el) {
     return (el && ((el.error && el.error.message) || el.message)) || 'unknown';
@@ -411,17 +384,7 @@ export function injectReviewBridge(html, taskId, lang = 'en') {
   }
   const style = `
 <style id="akBridgeStyle">
-#akForm .q h3{
-  display:inline-block;
-  max-width:100%;
-  margin:0 0 10px -3px;
-  padding:1px 6px 2px;
-  font-size:16px;
-  font-weight:700;
-  line-height:1.6;
-  border-radius:3px;
-  background:linear-gradient(180deg,rgba(250,204,21,0) 44%,rgba(250,204,21,.62) 44%,rgba(250,204,21,.62) 96%,rgba(250,204,21,0) 96%);
-}
+${buildBridgeStyleCss()}
 </style>
 `
   const script = `
@@ -433,17 +396,31 @@ export function injectReviewBridge(html, taskId, lang = 'en') {
   // Fills one placeholder
   function fill(s, k, v) { return String(s).split('{' + k + '}').join(v == null ? '' : String(v)); }
   function replyText() { var o = document.getElementById('out'); return o ? o.value : ''; }
-  function report(ok, msg) {
-    var el = document.getElementById('akBridgeStatus');
+${LIVE_REGION_HELPER_JS}
+  function ensureRegion(id, role, live) {
+    var el = document.getElementById(id);
     if (!el) {
+      var host = document.getElementById('akForm') || document.body;
+      if (!host || !document.createElement) return null;
       el = document.createElement('div');
-      el.id = 'akBridgeStatus';
-      el.style.cssText = 'margin:12px 0;padding:10px 12px;border-radius:10px;font:inherit;font-size:13px;line-height:1.6';
-      (document.getElementById('akForm') || document.body).appendChild(el);
+      el.id = id;
+      if (el.setAttribute) {
+        el.setAttribute('role', role);
+        el.setAttribute('aria-live', live);
+        el.setAttribute('aria-atomic', 'true');
+      }
+      host.appendChild(el);
     }
-    el.style.background = ok ? '#e7f8f1' : '#fdecea';
-    el.style.color = ok ? '#0b5f45' : '#8a1f17';
-    el.textContent = msg;
+    return el;
+  }
+  function mountLiveRegions() {
+    ensureRegion('akBridgeStatus', 'status', 'polite');
+    ensureRegion('akBridgeAlert', 'alert', 'assertive');
+  }
+  function report(ok, msg) {
+    var statusEl = ensureRegion('akBridgeStatus', 'status', 'polite');
+    var alertEl = ensureRegion('akBridgeAlert', 'alert', 'assertive');
+    akAnnounce(statusEl, alertEl, ok ? 'ok' : 'err', msg, { okClass: 'ok', errClass: 'err', showClass: 'show' });
   }
   function submit() {
     var text = replyText();
@@ -458,15 +435,16 @@ export function injectReviewBridge(html, taskId, lang = 'en') {
     // Answers always go to the parent (the PWA iframe or the /api/review/:id/view wrapper) via postMessage.
     report(false, fill(TXT.manual, 'view', '/api/review/' + TASK + '/view'));
   }
-  // Inside the app, show this as "send" rather than "paste"
-  function relabel() {
+  // Inside the app, show this as "send" rather than "paste", and pre-mount persistent live regions.
+  function init() {
     var b = document.getElementById('genBtn');
     if (b) b.textContent = TXT.button;
     var note = document.querySelector('#akForm p.m');
     if (note) note.textContent = TXT.note;
+    mountLiveRegions();
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', relabel);
-  else relabel();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 
   document.addEventListener('click', function (ev) {
     var t = ev.target;

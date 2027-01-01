@@ -10,54 +10,64 @@
   Usage:
     1. Copy this file and place it at
        ~/.hermes/plugin-data/hermes-pilot/review/sheets/<label>-<round>.html
-    2. Replace the title, the facts and the questions (the .q sections)
+    2. Replace the title, the facts and the questions (the .q fieldsets)
     3. Write <label>-<round>.json next to it (for the PWA's native form)
 
   Structure the bridge depends on (do not remove):
-    #akForm   ... root of the question form (the injected script decorates .q h3)
+    #akForm   ... root of the question form (the injected script decorates .q legend / h2 / h3)
     #out      ... output target for the answer text (textarea)
     #genBtn   ... button that builds the answer text (in the app it becomes "Send answer")
-    .q[data-q], h3, label[data-opt], input[type=radio][name=qN]
+    .q[data-q], legend, label[data-opt], input[type=radio][name=qN]
   Works both from file:// and inside the app (/api/review/:id/sheet).
 -->
 <style>
-  :root{--ink:#212529;--muted:#64707C;--line:#DEE2E6;--paper:#fff;--dim:#F6F8FA;--accent:#2563EB;--red:#DC2626}
+  /* sheet-a11y:tokens:start */
+  :root{color-scheme:light dark;--ink:#212529;--muted:#59636e;--line:#dee2e6;--paper:#ffffff;--dim:#f6f8fa;--accent:#2563eb;--red:#b91c1c;--red-text:#b91c1c;--red-bg:#b91c1c;--red-btn-ink:#ffffff;--checked-bg:#fff7f7;--status-ok:#0b5f45;--status-err:#8a1f17}
+  @media (prefers-color-scheme: dark){
+    :root{--ink:#e8f4f6;--muted:#9ec0c8;--line:rgba(120,190,205,.2);--paper:#0a2029;--dim:#0e2a35;--accent:#60a5fa;--red:#f87171;--red-text:#f87171;--red-bg:#b91c1c;--red-btn-ink:#ffffff;--checked-bg:#2a1820;--status-ok:#6ee7b7;--status-err:#fca5a5}
+  }
+  /* sheet-a11y:tokens:end */
   *{box-sizing:border-box}
-  body{background:var(--paper);color:var(--ink);margin:0;padding:0 16px 40px;border-top:3px solid var(--red);
+  body{background:var(--paper);color:var(--ink);margin:0;padding:0 16px 40px;border-top:3px solid var(--red-bg);
        font-family:'IBM Plex Sans JP','Hiragino Kaku Gothic ProN','Hiragino Sans',-apple-system,sans-serif;
        font-size:14.5px;line-height:1.9;-webkit-text-size-adjust:100%}
   main{max-width:760px;margin:0 auto}
-  .kicker{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12.5px;letter-spacing:.08em;color:var(--red);
+  .kicker{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12.5px;letter-spacing:.08em;color:var(--red-text);
           font-weight:600;padding-top:14px}
   h1{font-size:23px;line-height:1.45;margin:8px 0 12px}
   h2{font-size:18px;line-height:1.45;margin:28px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
   h3{font-size:15px;line-height:1.5;margin:0 0 8px}
   p{margin:8px 0}
   .m{color:var(--muted);font-size:12.5px;line-height:1.7}
-  .concl{border:1px solid var(--line);border-left:3px solid var(--red);border-radius:10px;padding:12px 16px}
+  .concl{border:1px solid var(--line);border-left:3px solid var(--red-bg);border-radius:10px;padding:12px 16px}
   code{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12.5px;background:var(--dim);border:1px solid var(--line);
        border-radius:4px;padding:0 4px}
   #akForm{margin-top:28px}
-  .q{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0;background:var(--paper)}
-  .q label{display:block;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;cursor:pointer}
-  .q label:has(input:checked){border-color:var(--red);background:#FFF7F7}
+  fieldset.q,.q{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0;background:var(--paper);min-width:0}
+  .q legend{font-size:15px;font-weight:700;line-height:1.5;margin:0 0 8px;padding:0;float:left;max-width:100%}
+  .q legend + *{clear:both}
+  .q::after{content:"";display:table;clear:both}
+  .q label:not(.field-label){display:block;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;cursor:pointer}
+  .q label:not(.field-label):has(input:checked){border-color:var(--red-text);background:var(--checked-bg)}
   .q input[type=radio]{margin-right:6px}
-  .rec{font-family:'IBM Plex Mono',Menlo,monospace;font-size:11px;color:var(--red);border:1px solid var(--red);
+  .rec{font-family:'IBM Plex Mono',Menlo,monospace;font-size:11px;color:var(--red-text);border:1px solid var(--red-text);
        border-radius:4px;padding:0 5px;margin-left:4px;white-space:nowrap}
   .d{display:block;color:var(--muted);font-size:12.5px;line-height:1.7;margin-top:2px}
+  .field-label{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin:10px 0 4px}
   textarea{width:100%;font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;
            background:var(--paper);color:var(--ink);min-height:56px}
+  .out-label{display:none}
+  .out-label.show{display:block}
   #out{min-height:140px;display:none}
+  #out.show{display:block}
   .actions{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 8px}
-  button{font:inherit;font-size:14px;padding:10px 16px;border-radius:10px;border:1px solid var(--red);
-         background:var(--red);color:#fff;cursor:pointer}
-  button.ghost{background:var(--paper);color:var(--red)}
-  .status{font-size:13px;min-height:1.6em;margin:6px 0}
-  .status.ok{color:#0b5f45}.status.err{color:#8a1f17}
+  button{font:inherit;font-size:14px;padding:10px 16px;border-radius:10px;border:1px solid var(--red-bg);
+         background:var(--red-bg);color:var(--red-btn-ink);cursor:pointer}
+  button.ghost{background:var(--paper);border-color:var(--red-text);color:var(--red-text)}
+  .status{font-size:13px;line-height:1.6;margin:0;max-height:0;overflow:hidden;opacity:0;pointer-events:none}
+  .status.show{margin:6px 0;min-height:1.6em;max-height:240px;opacity:1;pointer-events:auto}
+  .status.ok{color:var(--status-ok)}.status.err{color:var(--status-err)}
   footer{margin-top:24px;border-top:1px solid var(--line);padding-top:10px}
-  @media (prefers-color-scheme: dark){
-    :root{--ink:#e8f4f6;--muted:#84a5ad;--line:rgba(120,190,205,.2);--paper:#0a2029;--dim:#0e2a35}
-  }
 </style>
 </head>
 <body>
@@ -73,26 +83,29 @@
   <h2>Questions</h2>
 
   <form id="akForm">
-    <section class="q" data-q="q1">
-      <h3>Q1. Write exactly one question</h3>
+    <fieldset class="q" data-q="q1">
+      <legend>Q1. Write exactly one question</legend>
       <label data-opt="A"><input type="radio" name="q1" value="A"> A. Label of option A <span class="rec">Recommended</span>
         <span class="d">Gain: ... / Cost: ...</span></label>
       <label data-opt="B"><input type="radio" name="q1" value="B"> B. Label of option B
         <span class="d">Gain: ... / Cost: ...</span></label>
-      <textarea name="note-q1" placeholder="Note (optional)"></textarea>
-    </section>
+      <label class="field-label" for="note-q1">Note for Q1 (optional)</label>
+      <textarea id="note-q1" name="note-q1" placeholder="Note (optional)"></textarea>
+    </fieldset>
 
-    <section class="q" data-q="q2">
-      <h3>Q2. Write exactly one question</h3>
+    <fieldset class="q" data-q="q2">
+      <legend>Q2. Write exactly one question</legend>
       <label data-opt="A"><input type="radio" name="q2" value="A"> A. Label of option A <span class="rec">Recommended</span>
         <span class="d">Gain: ... / Cost: ...</span></label>
       <label data-opt="B"><input type="radio" name="q2" value="B"> B. Label of option B
         <span class="d">Gain: ... / Cost: ...</span></label>
-      <textarea name="note-q2" placeholder="Note (optional)"></textarea>
-    </section>
+      <label class="field-label" for="note-q2">Note for Q2 (optional)</label>
+      <textarea id="note-q2" name="note-q2" placeholder="Note (optional)"></textarea>
+    </fieldset>
 
     <h2>Overall Note</h2>
-    <textarea name="global_note" placeholder="Instructions spanning multiple questions (optional)"></textarea>
+    <label class="field-label" for="global_note">Overall note (optional)</label>
+    <textarea id="global_note" name="global_note" placeholder="Instructions spanning multiple questions (optional)"></textarea>
 
     <div class="actions">
       <button type="button" id="genBtn">Generate reply text</button>
@@ -100,7 +113,9 @@
     </div>
     <p class="m">Pick an option and press [Generate reply text] to get paste-ready text below (unselected = take recommended).
       Opened from the app, the button becomes [Send answer] and the reply goes straight back to the review.</p>
-    <div id="status" class="status"></div>
+    <div id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div id="statusAlert" class="status" role="alert" aria-live="assertive" aria-atomic="true"></div>
+    <label class="field-label out-label" id="outLabel" for="out">Generated reply text</label>
     <textarea id="out" readonly></textarea>
   </form>
 
@@ -117,6 +132,35 @@
   var LABEL = 'example-01';
 
   function oneLine(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+
+  /* sheet-a11y:live:start */
+  function akAnnounce(statusEl, alertEl, kind, msg, opts) {
+    var isErr = kind === 'err' || kind === 'ng' || kind === false;
+    var target = (isErr && alertEl) ? alertEl : statusEl;
+    var other = (target === statusEl) ? alertEl : statusEl;
+    var base = (opts && opts.baseClass) || '';
+    var okCls = (opts && opts.okClass) || 'ok';
+    var errCls = (opts && opts.errClass) || 'err';
+    var showCls = (opts && opts.showClass) || 'show';
+    var cls = function (extra) { return (base ? base + ' ' : '') + extra; };
+    if (other) {
+      other.textContent = '';
+      other.className = base;
+    }
+    if (!target) return;
+    var text = msg ? String(msg) : '';
+    if (!text) {
+      target.textContent = '';
+      target.className = base;
+      return;
+    }
+    target.textContent = '';
+    target.className = cls(showCls + ' ' + (isErr ? errCls : okCls));
+    var write = function () { target.textContent = text; };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(write);
+    else write();
+  }
+  /* sheet-a11y:live:end */
 
   function buildReply() {
     var lines = ['[Review Answer] ' + LABEL];
@@ -151,15 +195,21 @@
   }
 
   function setStatus(msg, cls) {
-    var el = document.getElementById('status');
-    if (!el) return;
-    el.textContent = msg || '';
-    el.className = 'status' + (cls ? ' ' + cls : '');
+    var statusEl = document.getElementById('status');
+    var alertEl = document.getElementById('statusAlert');
+    akAnnounce(statusEl, alertEl, cls === 'err' ? 'err' : 'ok', msg, {
+      baseClass: 'status',
+      okClass: 'ok',
+      errClass: 'err',
+      showClass: 'show'
+    });
   }
 
   document.getElementById('genBtn').addEventListener('click', function () {
     var out = document.getElementById('out');
-    out.style.display = 'block';
+    var outLabel = document.getElementById('outLabel');
+    out.className = 'show';
+    if (outLabel) outLabel.className = 'field-label out-label show';
     out.value = buildReply();
     setStatus('Reply text generated. Paste it or click [Send answer].', 'ok');
   });
