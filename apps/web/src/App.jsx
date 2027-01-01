@@ -5,7 +5,7 @@ import { appBadgeCount, navBadgeState, pendingCount, runningCount, unseenNotices
 import { cachePercent, gwState, latestToolName, reviewJumpTarget, runningTotal } from './lib/telemetry.js'
 import { SEEN_MAP_KEY, SEEN_NAV_KEY, newerThan, otherUnreadReports, readActiveChatId, readSeenMap, unseenPipelineReports } from './lib/chatReports.js'
 import { switchLensWithTransition } from './lib/modeTransition.js'
-import { readLens, rememberLens } from './lib/lens.js'
+import { rememberLens, resolveInitialLens } from './lib/lens.js'
 import { TasksPane as TasksPaneBase } from './features/TasksPane.jsx'
 import { AutopilotLensToggle } from './components/AutopilotControls.jsx'
 import { DescribedButton, FormField, Icon, LiveAnnouncer, Loader, SkipLink } from './components/Ui.jsx'
@@ -271,9 +271,18 @@ export function App() {
     setPendingInboxOpen({ task: task ?? null, nonce: Date.now() })
   }, [])
 
-  const [lens, setLens] = useState(() => readLens())
+  const [lens, setLens] = useState(() => resolveInitialLens(deepLink))
   const lensRef = useRef(lens)
   lensRef.current = lens
+  useEffect(() => {
+    const open = typeof deepLink?.open === 'string' ? deepLink.open.trim() : ''
+    if (!open || open === 'autopilot') return
+    try {
+      rememberLens(globalThis.localStorage, 'cockpit')
+    } catch {
+      /* noop */
+    }
+  }, [deepLink])
   const switchLens = useCallback((next, ev) => {
     switchLensWithTransition(
       next,
@@ -511,8 +520,10 @@ export function App() {
   // タスクタブが未マウントでも、マウント直後の最初のレンダーで消費される。
   useEffect(() => {
     if (booting || deepLink?.open !== 'inbox') return
+    if (lensRef.current !== 'cockpit') switchLens('cockpit')
+    setTab('tasks')
     requestInboxOpen(deepLink.task ?? null)
-  }, [booting, deepLink, requestInboxOpen])
+  }, [booting, deepLink, requestInboxOpen, switchLens])
 
   // ハッシュでの要求（#inbox[:task]）は同一ドキュメント遷移なので取りこぼさない
   useEffect(() => {
@@ -520,11 +531,13 @@ export function App() {
       const hash = window.location.hash.replace(/^#/, '')
       if (!hash.startsWith('inbox')) return
       const task = hash.includes(':') ? hash.split(':')[1] : null
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('tasks')
       requestInboxOpen(task)
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [requestInboxOpen])
+  }, [requestInboxOpen, switchLens])
 
   const toastTimer = useRef(null)
   // 各タブは初回表示時にマウントし、以降は切替で破棄せず保持する

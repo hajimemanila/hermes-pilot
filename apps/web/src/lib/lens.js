@@ -38,6 +38,20 @@ export function readLens(storage = safeLocalStorage()) {
 }
 
 /**
+ * 初期表示時のレンズを決める。
+ * ディープリンク（`?open=inbox` / `tasks` / `chat` や `#inbox` 等）がある場合は
+ * Cockpit 側の対象画面へ到達させるため `'cockpit'` を優先し、無ければ保存済みレンズを返す。
+ * @param {{open?: unknown}|null|undefined} deepLink
+ * @param {{getItem?: Function}|null|undefined} [storage]
+ * @returns {'autopilot'|'cockpit'}
+ */
+export function resolveInitialLens(deepLink, storage = safeLocalStorage()) {
+  const open = typeof deepLink?.open === 'string' ? deepLink.open.trim() : ''
+  if (open && open !== 'autopilot') return DEFAULT_LENS
+  return readLens(storage)
+}
+
+/**
  * 有効なレンズ値（`'autopilot'` または `'cockpit'`）だけを端末へ保存する。
  * @param {{setItem?: Function}|null|undefined} storage
  * @param {unknown} lens

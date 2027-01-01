@@ -9,7 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { HM_STORAGE } from '../src/contracts/storage.js'
-import { DEFAULT_LENS, LENSES, LENS_KEY, parseLens, readLens, rememberLens } from '../src/lib/lens.js'
+import { DEFAULT_LENS, LENSES, LENS_KEY, parseLens, readLens, rememberLens, resolveInitialLens } from '../src/lib/lens.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
@@ -71,8 +71,8 @@ test('readLens and rememberLens persist valid values and handle unavailable or t
 test('App.jsx hides .telemetry and .nav in Autopilot while keeping .topbar and .banner', () => {
   const app = read('apps/web/src/App.jsx')
 
-  // Restores initial lens from localStorage helper and persists changes
-  assert.match(app, /useState\(\(\) => readLens\(\)\)/)
+  // Restores initial lens with deeplink override and persists changes
+  assert.match(app, /useState\(\(\) => resolveInitialLens\(deepLink\)\)/)
   assert.match(app, /rememberLens\(globalThis\.localStorage,\s*v\)/)
 
   // Conditionally renders telemetry and bottom nav only outside Autopilot
@@ -128,4 +128,36 @@ test('CSS adjusts toast and Autopilot action bar bottom spacing for safe area wh
 
   const deckCss = read('apps/web/src/styles/autopilot-deck.css')
   assert.match(deckCss, /\.ap-action-bar\s*\{[^}]*padding:\s*10px 8px calc\(14px \+ var\(--safe-b\)\)/)
+})
+
+test('resolveInitialLens forces cockpit for cockpit deeplinks even when autopilot is persisted', () => {
+  const map = new Map([[HM_STORAGE.LENS, 'autopilot']])
+  const storage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+  }
+
+  assert.equal(resolveInitialLens({ open: 'inbox' }, storage), 'cockpit')
+  assert.equal(resolveInitialLens({ open: 'tasks' }, storage), 'cockpit')
+  assert.equal(resolveInitialLens({ open: 'chat' }, storage), 'cockpit')
+  assert.equal(resolveInitialLens(null, storage), 'autopilot')
+  assert.equal(resolveInitialLens(undefined, storage), 'autopilot')
+  assert.equal(resolveInitialLens({}, storage), 'autopilot')
+})
+
+test('App.jsx switches lens to cockpit on deeplink init and #inbox hashchange navigation', () => {
+  const app = read('apps/web/src/App.jsx')
+
+  // Syncs persisted lens to cockpit when a cockpit deeplink opens the app
+  assert.match(app, /useState\(\(\) => resolveInitialLens\(deepLink\)\)/)
+  assert.match(app, /rememberLens\(globalThis\.localStorage,\s*'cockpit'\)/)
+
+  // Both initial inbox deeplink effect and #inbox hashchange listener switch to cockpit before requestInboxOpen
+  const inboxEffectMatch = /if \(booting \|\| deepLink\?\.open !== 'inbox'\) return[\s\S]*?requestInboxOpen\(deepLink\.task \?\? null\)/.exec(app)
+  assert.ok(inboxEffectMatch, 'initial inbox deeplink effect should exist')
+  assert.match(inboxEffectMatch[0], /if \(lensRef\.current !== 'cockpit'\) switchLens\('cockpit'\)/)
+
+  const hashMatch = /const onHash = \(\) => \{[\s\S]*?\n    \}/.exec(app)
+  assert.ok(hashMatch, 'onHash handler should exist')
+  assert.match(hashMatch[0], /if \(lensRef\.current !== 'cockpit'\) switchLens\('cockpit'\)/)
+  assert.match(hashMatch[0], /requestInboxOpen\(task\)/)
 })
