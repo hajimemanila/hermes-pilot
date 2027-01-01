@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from '../api.js'
 import { FormField, HoldButton, InlineError, Sheet } from '../components/Ui.jsx'
 import {
@@ -22,7 +23,7 @@ import {
 import { readActiveChatId } from '../lib/chatReports.js'
 import { haptic } from '../lib/haptic.js'
 import { readSnippetBars, subscribeSnippetBars } from '../lib/snippetBars.js'
-import { getFocusableElements } from '../lib/useModalDialog.js'
+import { useModalDialog } from '../lib/useModalDialog.js'
 import { useI18n } from '../i18n/index.js'
 
 /**
@@ -54,6 +55,7 @@ const WIDE_MIN = 560
 
 export function AnnotationEditor({
   item,
+  presentation = 'modal',
   defaultBoard = null,
   imageSrc = null,
   onCollectAnnotation = null,
@@ -61,6 +63,7 @@ export function AnnotationEditor({
   onSubmitted,
   notify,
 }) {
+  const isModal = presentation === 'modal'
   const { t } = useI18n()
   const titleId = useId()
   const canvasDescId = useId()
@@ -222,88 +225,34 @@ export function AnnotationEditor({
     const ro = new ResizeObserver(sync)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [isModal])
 
-  // ダイアログの初期フォーカス移動と閉じたときのフォーカス復元（WCAG 2.2 SC 2.1.1 / 2.4.3）
-  useEffect(() => {
-    if (typeof document === 'undefined') return undefined
-    const prevFocus = document.activeElement
-    const el = rootRef.current
-    if (el) {
-      const active = document.activeElement
-      if (!active || !el.contains(active)) {
-        const focusables = getFocusableElements(el)
-        const target = focusables[0] || el
-        try {
-          target.focus({ preventScroll: true })
-        } catch {
-          target.focus?.()
-        }
-      }
+  // モーダル時は useModalDialog へ委譲（#root の inert/aria-hidden・Tab トラップ・Escape・子 Sheet 連携・フォーカス復元）
+  const handleModalClose = useCallback(() => {
+    if (pendingRef.current) {
+      clearPending(true)
+      return
     }
-    return () => {
-      if (
-        prevFocus &&
-        prevFocus !== document.body &&
-        prevFocus.isConnected &&
-        !prevFocus.disabled &&
-        !prevFocus.closest?.('[inert]') &&
-        typeof prevFocus.focus === 'function'
-      ) {
-        try {
-          prevFocus.focus({ preventScroll: true })
-        } catch {
-          prevFocus.focus()
-        }
-      }
-    }
-  }, [])
+    onCloseRef.current?.()
+  }, [clearPending])
 
-  // フォーカストラップ（Tab / Shift+Tab）と Escape 閉じ（stampSheet 開時は子 Sheet に譲る）
-  useEffect(() => {
-    if (stampSheet || typeof document === 'undefined') return undefined
-    const onKeyDown = (e) => {
-      const el = rootRef.current
-      if (!el) return
-      if (e.key === 'Escape') {
-        if (e.defaultPrevented) return
-        e.preventDefault()
-        if (pendingRef.current) {
-          clearPending(true)
-          return
-        }
-        onCloseRef.current?.()
-        return
-      }
-      if (e.key === 'Tab') {
-        const focusables = getFocusableElements(el)
-        if (!focusables.length) {
-          e.preventDefault()
-          el.focus?.()
-          return
-        }
-        const first = focusables[0]
-        const last = focusables[focusables.length - 1]
-        const active = document.activeElement
-        if (!active || !el.contains(active)) {
-          e.preventDefault()
-          ;(e.shiftKey ? last : first).focus?.()
-          return
-        }
-        if (e.shiftKey) {
-          if (active === first || active === el) {
-            e.preventDefault()
-            last.focus?.()
-          }
-        } else if (active === last) {
-          e.preventDefault()
-          first.focus?.()
-        }
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [stampSheet, clearPending])
+  useModalDialog({
+    open: isModal,
+    onClose: handleModalClose,
+    dialogRef: rootRef,
+  })
+
+  // 2 ペイン埋め込み時はエディタ内でのみ Escape で保留中の始点を解除する（子 Sheet や他領域へは干渉しない）
+  const handleEmbeddedKeyDown = useCallback(
+    (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || stampSheet) return
+      if (!pendingRef.current) return
+      e.preventDefault()
+      e.stopPropagation()
+      clearPending(true)
+    },
+    [stampSheet, clearPending],
+  )
 
   /** ポインタ座標 → CSS px（キャンバス左上基準）。 */
   function point(ev) {
@@ -567,14 +516,15 @@ export function AnnotationEditor({
     }
   }
 
-  return (
+  const content = (
     <div
       ref={rootRef}
       className={`ak-anno${wide ? ' wide' : ''}`}
-      role="dialog"
-      aria-modal="true"
+      role={isModal ? 'dialog' : 'region'}
+      aria-modal={isModal ? 'true' : undefined}
       aria-labelledby={titleId}
-      tabIndex={-1}
+      tabIndex={isModal ? -1 : undefined}
+      onKeyDown={isModal ? undefined : handleEmbeddedKeyDown}
     >
       <header className="ak-anno-head">
         <button
@@ -853,6 +803,11 @@ export function AnnotationEditor({
       ) : null}
     </div>
   )
+
+  if (isModal && typeof document !== 'undefined' && document.body) {
+    return createPortal(content, document.body)
+  }
+  return content
 }
 
 /**
