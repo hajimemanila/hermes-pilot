@@ -438,6 +438,12 @@ review/        sheets/, shots/, library/, feed.jsonl, chat-reports.jsonl, task-c
 | `HM_DATA` | full override of the data dir (development/testing) |
 | `HM_PORT` / `HM_HOST` | bridge listen address (default `4097` / `127.0.0.1`) |
 | `HERMES_HOME` | Hermes home (default `~/.hermes`; a `profiles/<name>` path is normalized to the root) |
+| `HP_PILOT_PROFILE` | Pilot / A2B pipeline profile (default `mobile`; overridden by `config.json` `pilotProfile`) |
+| `HP_REVIEW_ASSIGNEE` | assignee profile for review answers and fallback for `HP_PILOT_PROFILE` (default `mobile`) |
+| `HP_REPOS_JSON` | path to `repos.json` (default `$HP_DATA_DIR/repos.json`) |
+| `HM_STATE_DB` | path to Hermes `state.db` for cross-session search (default `$HERMES_HOME/state.db`) |
+| `REVIEW_BOARD` | default kanban board slug for review operations (default `mobile`) |
+| `HERMES_PLUGINS_DIR` | base plugins directory used by `init` (default `$HERMES_HOME/plugins`) |
 
 ## How it works
 

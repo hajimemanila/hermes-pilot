@@ -6,7 +6,7 @@ Hermes Pilot は **PWA**（`apps/web/dist`）と **ブリッジ**（`apps/bridge
 
 **前提バージョン**: Hermes Agent **1.0.0 以上**（v0.3.2 の実測対象は 1.0.0。チャットの
 `params.profile` / `submission_id` と `/api/status` の形が 1.0.0 のものです）。ダッシュボードが
-別 URL なら `HERMES_BASE=http://127.0.0.1:<port>` で切り替えます。トークンは通常
+別 URL なら `HERMES_BASE=http://127.0.0.1:<port>` で切り替えます。
 トークンは `HERMES_DASHBOARD_SESSION_TOKEN`（env）→ plugin 所有の `hermes-token`（`hermes-pilot token set`、0600）
 → ダッシュボードの SPA HTML の順で解決します。**Hermes の `.env` は読みません**。
 
@@ -43,15 +43,32 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 
 | コマンド | 用途 |
 |---|---|
-| `node bin/hermes-pilot.mjs init` | 初回設定。データディレクトリ作成・アプリトークン（256-bit / `0600`）生成・旧環境からの移行・同梱 3 スキル（`quick-review` / `annotation` / `spec-architect`）配置・到達可能アドレスの検出とペアリング QR 表示。冪等 |
-| `node bin/hermes-pilot.mjs start [--port 4097] [--host 127.0.0.1] [--tls-port 8444]` | 必要なら UI をビルドしてブリッジを起動 |
-| `node bin/hermes-pilot.mjs qr [--tls-port 8444]` | 接続先候補とターミナル QR を表示 |
-| `node bin/hermes-pilot.mjs service install \| uninstall \| restart \| status` | 常駐（macOS は launchd `ai.hermes.pilot`、Linux は systemd --user） |
+| `node bin/hermes-pilot.mjs init [--port 4097] [--tls-port 8444] [--force] [--target-dir <plugin dir>] [--yes]` | 初回設定。データディレクトリ作成・アプリトークン（256-bit / `0600`）生成・旧環境からの移行（`--yes` で確認省略）・同梱スキル配置・ダッシュボードプラグイン配置（`--target-dir` / `--force`）・ペアリング QR 表示。冪等 |
+| `node bin/hermes-pilot.mjs start [--port 4097] [--host 127.0.0.1] [--tls-port 8444] [--no-qr]` | 必要なら UI をビルドしてブリッジを起動（`--no-qr` で QR 出力を省略） |
+| `node bin/hermes-pilot.mjs qr [--port 4097] [--tls-port 8444] [--svg] [--png=<path>]` | 接続先候補とターミナル QR を表示（`--svg` で SVG 出力、`--png=<path>` で PNG 保存） |
+| `node bin/hermes-pilot.mjs service install \| uninstall \| restart \| status [--port 4097] [--host 127.0.0.1] [--dry-run]` | 常駐（macOS は launchd `ai.hermes.pilot`、Linux は systemd --user。`--dry-run` で下見） |
 | `node bin/hermes-pilot.mjs token set \| show \| clear` | ブリッジ→ダッシュボード用のセッショントークン（`0600` の `hermes-token`）を設定・確認・削除（`set` は標準入力から読む） |
 | `node bin/hermes-pilot.mjs migrate` | `init` と同じ移行だけを実行（旧 cron の片付けを含む。下見は `node scripts/migrate-to-hermes-pilot.mjs --dry-run` を使用） |
 | `node bin/hermes-pilot.mjs --help` | コマンド一覧 |
 
 更新後にダッシュボードのプラグインファイルを入れ替えるときは `node bin/hermes-pilot.mjs init --force`。
+
+## 環境変数
+
+| 変数 | 既定値 | 用途 |
+|---|---|---|
+| `HERMES_HOME` | `~/.hermes` | Hermes ホーム（`profiles/<name>` はルートへ補正） |
+| `HP_DATA_DIR` | `$HERMES_HOME/plugin-data/hermes-pilot` | プラグインのデータ先 |
+| `HM_DATA` | `$HP_DATA_DIR` | データ先の完全上書き（開発・検証用） |
+| `HM_HOST` / `HM_PORT` | `127.0.0.1` / `4097` | ブリッジの待受アドレスとポート |
+| `HERMES_BASE` | `http://127.0.0.1:9119` | 上流 Hermes ダッシュボードの URL |
+| `HERMES_DASHBOARD_SESSION_TOKEN` | なし | ダッシュボード用セッショントークン（`hermes-token` より優先） |
+| `HM_STATE_DB` | `$HERMES_HOME/state.db` | セッション横断検索で読む SQLite DB |
+| `HP_REPOS_JSON` | `$HP_DATA_DIR/repos.json` | リポジトリ設定 JSON のパス |
+| `HP_PILOT_PROFILE` | `mobile` | Pilot / A2B パイプラインのプロファイル（`config.json` の `pilotProfile` が優先） |
+| `HP_REVIEW_ASSIGNEE` | `mobile` | レビュー回答後の担当プロファイル（`HP_PILOT_PROFILE` のフォールバックも兼ねる） |
+| `REVIEW_BOARD` | `mobile` | レビュー対象の既定カンバンボード slug |
+| `HERMES_PLUGINS_DIR` | `$HERMES_HOME/plugins` | `init` がプラグインを配置するベースディレクトリ |
 
 ## 検証スイート
 
@@ -318,13 +335,17 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | GET | `/api/specs?repo=<id>\|board=<slug>` | リポジトリの `docs/SPEC-*.md` とバッチ一覧 |
 | GET | `/api/specs/content?board=&repo=&path=` | SPEC 1 枚の全文（リポジトリ境界内・`.md` のみ・256KB 上限） |
 | POST | `/api/specs/launch` | バッチを一括起票。同一ボードの未完了 `[ID]` はスキップ（冪等） |
+| POST | `/api/specs/archive` | SPEC をヘッダ追記でアーカイブ退避（ファイルは消さない） |
 | GET | `/api/specs/reports?board=&limit=` | 直近のパイプライン完走レポート |
+| GET | `/api/coherence/report` | コヒーレンス診断結果（Layer 1＋承認済み Layer 2） |
+| POST | `/api/coherence/approve` / `/api/coherence/revoke` | Layer 2 チェッカーの SHA-256 許可登録・取消 |
 | POST | `/api/architect/seed` | `{ repo?, board?, seedText, runner?, autoStart?, executionPolicy?, chat?, lang? }` → **202** と `jobId` を即返し、Architect は背後で走る |
 | GET | `/api/architect/jobs?board=&repo=` | ジョブ / 完成 SPEC（`spec_ready`）/ 未起票 SPEC |
 | POST | `/api/architect/jobs/:id/dismiss` | ジョブ破棄を永続化（再取得しても進行バーに出ない） |
 | GET | `/api/architect/config` | 実行ランナー設定（`runner` は常に `hermes`） |
-| PUT | `/api/architect/config` | `{ runner }`。`hermes` 以外は **400 `INVALID_RUNNER`**（ランナーは `Hermes Native` 固定） |
+| PUT / POST | `/api/architect/config` | `{ runner }`。`hermes` 以外は **400 `INVALID_RUNNER`**（ランナーは `Hermes Native` 固定） |
 | GET | `/api/pipeline/status` | 環境最適化の適用状況（ルート＋プロファイル別。`SOUL.md` の中身は返さない） |
+| POST / PUT | `/api/pipeline/profile` | Pilot プロファイル（`config.json` の `pilotProfile`）を設定 |
 | POST | `/api/pipeline/optimize` | `{ profile?, soul?, skills? }` … 対象 Pilot プロファイル（既定 `mobile`）の `SOUL.md` へ冪等追記＋3 スキル配置 |
 | GET | `/api/telemetry/receipt?board=&spec=&hours=` | 完了レシート用の集計（コスト・キャッシュ率・節約見込・操作メトリクス）。欠損は `null` ＋ `missing` |
 
@@ -333,8 +354,10 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | メソッド | パス | 用途 |
 |---|---|---|
 | GET | `/api/boards` | カンバン一覧（`current` フラグ付き） |
+| GET | `/api/boards/:slug/preview` / `/api/boards/:slug/preview-files/*` | ボード成果物のプレビュー情報・静的プレビュー配信 |
 | GET | `/api/boards/:slug/tasks` | タスク一覧（本文なし。git / Discord 付き） |
 | POST | `/api/boards/:slug/tasks` | クイック起票 |
+| POST | `/api/boards/:slug/tasks/bulk-archive` | タスクの一括アーカイブ（実行中はスキップ） |
 | GET | `/api/boards/:slug/tasks/:id` | タスク詳細（events / runs / comments） |
 | GET | `/api/boards/:slug/tasks/:id/diff` | そのタスクのコミット差分（`?file=` で単一ファイル） |
 | GET | `/api/boards/:slug/tasks/:id/worker` | 実行中ワーカーのライブ進捗（フェーズ・feed） |
@@ -345,17 +368,19 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | GET | `/api/inbox` | ボード横断の blocked タスク一覧 |
 | GET | `/api/review` | レビューシート一覧（review / ready / done） |
 | GET | `/api/review/:id/sheet` | シート HTML。**常に** `sandbox` CSP（`sec-fetch-dest` で変わらない）。回答は postMessage で親へ |
+| GET | `/api/review/:id/mock` | Autopilot モック HTML（厳格 sandbox CSP） |
 | GET | `/api/review/:id/view` | 単体タブ用ラッパー。sandbox `<iframe>` でシートを囲み、`postMessage` を `POST /api/review/:id/answer` へ中継する |
 | GET | `/api/review/:id/data` | `sheet.json`（PWA ネイティブフォーム用の構造化データ） |
 | GET | `/api/review/:id/image` | 注釈の下地画像（`?compare=1` で前ラウンド＝Before） |
 | GET | `/api/review/:id/thumb/:name` | サムネイル |
 | POST | `/api/review/:id/answer` | 回答を保存 → comment → unblock（冪等。レビュー待ち以外は 409） |
+| POST | `/api/review/:id/remix` | Autopilot 左スワイプでの別案再生成要求 |
 | POST | `/api/review/:id/reopen` | 反映が違うとき review に戻す |
 | POST | `/api/review/:id/approve` | 赤入れせず 1 タップ検収（`Visual check passed` を残して done / unblock） |
 | GET | `/api/review/:id/session` / `/api/review/:id/worker` | 対応するワーカーの `session_id` / 進捗 |
 | GET | `/api/review/library` / `/api/review/library/file` | 注釈の下地にできる画像 |
 | POST | `/api/review/annotation/new` | 画像から注釈タスクを 1 件作る（旧 `/api/review/from-image` も受ける） |
-| POST | `/api/review/:id/annotation` | 赤入れ（座標付きの指摘）を保存 |
+| GET / POST | `/api/review/:id/annotation` | 赤入れ（座標付きの指摘）を取得・保存 |
 | GET | `/api/review/feed` / `/api/review/chat-reports` / `/api/review/chat-report` | 作業フィード・全会話ぶんの完了報告・会話別の完了報告 |
 | GET | `/api/review/targets` | レビューの対象（ボード・作業ディレクトリ） |
 
@@ -370,9 +395,12 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | GET | `/api/search?q=&limit=&hours=` | 全プロファイル・全セッション横断の抜粋検索（読み取り専用） |
 | GET | `/api/discord/session?session_id=` | そのセッションの Discord スレッド |
 | GET | `/api/snippets` / `/api/snippets/term` | 定型スニペット（チャット / 端末。Hot・非表示・カスタム） |
-| PUT | `/api/snippets` | マイ定義を保存（`~/.hermes/plugin-data/hermes-pilot/snippets.json` 0600） |
-| GET / POST / DELETE | `/api/repos`, `/api/repos/scan`, `/api/repos/:id/board`, `/api/repos/:id` | リポジトリ一覧・追加・走査・ボード作成・削除（自動検出は hidden へ） |
-| POST | `/api/gateway/:action` | `drain` / `restart` / `stop` / `start`（`confirm` 必須） |
+| PUT | `/api/snippets` / `/api/snippets/term` | マイ定義を保存（チャット / 端末、`~/.hermes/plugin-data/hermes-pilot/snippets.json` 0600） |
+| GET / POST | `/api/memos` | メモ一覧の取得・新規作成 |
+| PATCH / DELETE | `/api/memos/:id` | メモの更新・削除 |
+| GET / POST / DELETE | `/api/repos`, `/api/repos/scan`, `/api/repos/new`, `/api/repos/:id/board`, `/api/repos/:id` | リポジトリ一覧・追加・走査・新規作成・ボード作成・削除（自動検出は hidden へ） |
+| POST | `/api/emergency/stop-all` | 実行中の全カンバンタスクを緊急停止（ESTOP＋一括中断、`confirm: "STOP_ALL"`） |
+| POST | `/api/gateway/:action` | `pause` / `resume` / `drain` / `restart` / `stop` / `start`（`confirm` 必須） |
 | GET | `/api/logs?file=gateway&lines=200` | ログ末尾 |
 | GET | `/api/audit?lines=80` | 監査ログ |
 | GET | `/api/asset-log` | アイコン取得ログ（インストール時の実態確認） |
