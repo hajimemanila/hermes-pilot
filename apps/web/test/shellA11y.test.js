@@ -141,3 +141,22 @@ test('en.json and ja.json define app.skipToMain, app.primaryNav, and notes.remov
     assert.ok(en[key].length > 0 && ja[key].length > 0, `${key} should be non-empty in both locales`)
   }
 })
+
+test('TermPane.jsx enables screenReaderMode, wires Ctrl+Shift+M focus exit, and links term.hint via ARIA', () => {
+  const term = read('apps/web/src/features/TermPane.jsx')
+  assert.match(term, /screenReaderMode:\s*true/)
+  assert.match(term, /term\.attachCustomKeyEventHandler\s*\(/)
+  assert.ok(term.includes('isTermExitKey(ev)'))
+  assert.ok(term.includes("ev.type === 'keydown'"))
+  assert.ok(term.includes("term.textarea.setAttribute('aria-describedby', hintIdRef.current)"))
+  assert.ok(term.includes("term.textarea.setAttribute('aria-keyshortcuts', TERM_EXIT_SHORTCUT)"))
+  assert.ok(term.includes('aria-describedby={hintId}'))
+  assert.ok(term.includes('aria-keyshortcuts={TERM_EXIT_SHORTCUT}'))
+  assert.ok(term.includes('<div id={hintId} className="term-hint">{t(\'term.hint\')}</div>'))
+  assert.ok(term.includes('ref={snippetsBtnRef}'))
+
+  const en = JSON.parse(read('apps/web/src/i18n/en.json'))
+  const ja = JSON.parse(read('apps/web/src/i18n/ja.json'))
+  assert.match(en['term.hint'], /Ctrl\+Shift\+M/)
+  assert.match(ja['term.hint'], /Ctrl\+Shift\+M/)
+})

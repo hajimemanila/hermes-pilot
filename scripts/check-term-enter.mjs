@@ -381,9 +381,101 @@ async function main() {
       fail(`IME 変換中の Enter で {t:'in',d:'\\r'} が出ない（${imeWrites.length} フレーム）— Q2=A の契約が効いていない`)
     }
 
+    // 5) スクリーンリーダーモード（.xterm-accessibility）と Ctrl+Shift+M フォーカス脱出（WCAG 2.2 SC 2.1.2 / 4.1.2）
+    const a11y = JSON.parse(
+      String(
+        await cdp.eval(
+          `JSON.stringify((() => {
+            const host = document.querySelector('.term-host')
+            const ta = document.querySelector('.term-host .xterm-helper-textarea')
+            const hint = document.querySelector('.term-hint')
+            const acc = document.querySelector('.term-host .xterm-accessibility')
+            return {
+              hasAcc: Boolean(acc),
+              hintId: hint?.id || '',
+              hostDescribedBy: host?.getAttribute('aria-describedby') || '',
+              hostShortcuts: host?.getAttribute('aria-keyshortcuts') || '',
+              taDescribedBy: ta?.getAttribute('aria-describedby') || '',
+              taShortcuts: ta?.getAttribute('aria-keyshortcuts') || '',
+            }
+          })())`,
+          sessionId,
+        ),
+      ),
+    )
+    if (!a11y.hasAcc) fail('.term-host .xterm-accessibility が無い（screenReaderMode が無効）')
+    if (!a11y.hintId || a11y.hostDescribedBy !== a11y.hintId || a11y.taDescribedBy !== a11y.hintId) {
+      fail(`aria-describedby が .term-hint と繋がっていない（${JSON.stringify(a11y)}）`)
+    }
+    if (a11y.hostShortcuts !== 'Control+Shift+M' || a11y.taShortcuts !== 'Control+Shift+M') {
+      fail(`aria-keyshortcuts が Control+Shift+M ではない（${JSON.stringify(a11y)}）`)
+    }
+
+    await cdp.eval(`document.querySelector('.term-host .xterm-helper-textarea')?.focus()`, sessionId)
+    const beforeExit = Number(await cdp.eval('(window.__hmSent || []).length', sessionId))
+    await cdp.send(
+      'Input.dispatchKeyEvent',
+      {
+        type: 'keyDown',
+        modifiers: 10, // Ctrl (2) | Shift (8)
+        key: 'M',
+        code: 'KeyM',
+        windowsVirtualKeyCode: 77,
+        nativeVirtualKeyCode: 77,
+      },
+      sessionId,
+    )
+    await cdp.send(
+      'Input.dispatchKeyEvent',
+      {
+        type: 'keyUp',
+        modifiers: 10,
+        key: 'M',
+        code: 'KeyM',
+        windowsVirtualKeyCode: 77,
+        nativeVirtualKeyCode: 77,
+      },
+      sessionId,
+    )
+    await sleep(200)
+    const exitInfo = JSON.parse(
+      String(
+        await cdp.eval(
+          `JSON.stringify((() => {
+            const host = document.querySelector('.term-host')
+            const active = document.activeElement
+            return {
+              insideTerm: Boolean(host && active && host.contains(active)),
+              tag: active?.tagName || '',
+              cls: active?.className || '',
+            }
+          })())`,
+          sessionId,
+        ),
+      ),
+    )
+    const exitRaw = JSON.parse(
+      String(await cdp.eval(`JSON.stringify((window.__hmSent || []).slice(${beforeExit}))`, sessionId)),
+    )
+    const exitWrites = exitRaw
+      .map((d) => {
+        try {
+          return JSON.parse(d)
+        } catch {
+          return { raw: d }
+        }
+      })
+      .filter((f) => f.t === 'in')
+    if (exitInfo.insideTerm || !exitInfo.tag || exitInfo.tag === 'BODY') {
+      fail(`Ctrl+Shift+M でターミナルからフォーカスが抜けない（active=${JSON.stringify(exitInfo)}）`)
+    }
+    if (exitWrites.length !== 0) {
+      fail(`Ctrl+Shift+M で PTY に ${exitWrites.length} フレーム漏れた（0 が正）`)
+    }
+
     if (!violations.length) {
       console.log(
-        "check:term-enter: ok — 戻ったタブで xterm がフォーカスされ、実 Enter と IME 中の Enter がそれぞれ {t:'in',d:'\\r'} を 1 フレームだけ出した",
+        "check:term-enter: ok — 戻ったタブで xterm がフォーカスされ、実 Enter と IME 中の Enter がそれぞれ {t:'in',d:'\\r'} を 1 フレームだけ出し、Ctrl+Shift+M でフォーカスが抜け .xterm-accessibility も有効",
       )
     }
   } catch (err) {
