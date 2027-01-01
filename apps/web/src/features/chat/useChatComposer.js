@@ -232,6 +232,7 @@ export function useChatComposer({
   /** 本文 + 添付で送る（スニペットの長押しもここを通る）。 */
   const sendText = useCallback(
     async (override) => {
+      const rawDraft = override == null ? textRef.current : ''
       const body = String(override ?? textRef.current).trim()
       if ((!body && !attached.length) || streaming) return
       const items = attached
@@ -248,6 +249,7 @@ export function useChatComposer({
       setAttached([])
       setStreaming(true)
       const sentAt = Date.now()
+      const assistantCid = nextClientBlockId()
       setBlocks((prev) => [
         ...prev,
         {
@@ -258,13 +260,34 @@ export function useChatComposer({
           images: imgs.map((a) => ({ url: a.preview, name: a.name })),
           files: files.map((a) => ({ name: a.name, bytes: a.bytes })),
         },
-        { _cid: nextClientBlockId(), role: 'assistant', text: '', open: true, at: sentAt + 1 },
+        { _cid: assistantCid, role: 'assistant', text: '', open: true, at: sentAt + 1 },
       ])
 
       const failed = (msg) => {
         setStreaming(false)
+        if (override == null && rawDraft && !textRef.current) {
+          setText(rawDraft)
+          const resize = () => {
+            const el = taRef.current
+            if (el) fitComposer(el)
+          }
+          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resize)
+          else resize()
+        }
+        if (items.length) {
+          setAttached((prev) => {
+            if (!prev.length) return items
+            const seen = new Set(prev.map((x) => x.id))
+            return [...items.filter((x) => !seen.has(x.id)), ...prev]
+          })
+        }
         notify(msg)
-        setBlocks((prev) => [...prev, { role: 'notice', text: msg, at: Date.now() }])
+        setBlocks((prev) => [
+          ...prev.filter(
+            (b) => !(b._cid === assistantCid && b.role === 'assistant' && b.open && !b.text),
+          ),
+          { role: 'notice', text: msg, at: Date.now() },
+        ])
       }
 
       let target = sid
@@ -336,7 +359,7 @@ export function useChatComposer({
           result = await rpc('prompt.submit', { session_id: target, text: compose(refs), submission_id: submissionId })
         }
       }
-      if (result?.error) failed(t('chat.sendFailed', { message: result.error.message }))
+      if (result?.error) return failed(t('chat.sendFailed', { message: result.error.message }))
       haptic('action')
       celebrate('send', { sfx: t('fx.sfx.send') })
     },
@@ -347,7 +370,11 @@ export function useChatComposer({
 
   const interrupt = useCallback(async () => {
     if (!sid) return
-    await rpc('session.interrupt', { session_id: sid })
+    const r = await rpc('session.interrupt', { session_id: sid })
+    if (r?.error) {
+      notify(t('chat.interruptFailed', { message: r.error.message ?? '' }))
+      return
+    }
     setStreaming(false)
     setThinking('')
     notify(t('chat.interrupted'))
