@@ -303,7 +303,7 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   justify-content: center;
   align-items: center;
   gap: 12px;
-  padding: 8px 8px calc(8px + var(--safe-b));
+  padding: 10px 8px calc(14px + var(--safe-b));
   margin: auto -12px 0;
   background: var(--glass-strong, var(--surface));
   border-top: 1px solid var(--line);

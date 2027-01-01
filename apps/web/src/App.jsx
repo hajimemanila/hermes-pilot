@@ -5,6 +5,7 @@ import { appBadgeCount, navBadgeState, pendingCount, runningCount, unseenNotices
 import { cachePercent, gwState, latestToolName, reviewJumpTarget, runningTotal } from './lib/telemetry.js'
 import { SEEN_MAP_KEY, SEEN_NAV_KEY, newerThan, otherUnreadReports, readActiveChatId, readSeenMap, unseenPipelineReports } from './lib/chatReports.js'
 import { switchLensWithTransition } from './lib/modeTransition.js'
+import { rememberLens, resolveInitialLens } from './lib/lens.js'
 import { TasksPane as TasksPaneBase } from './features/TasksPane.jsx'
 import { AutopilotLensToggle } from './components/AutopilotControls.jsx'
 import { DescribedButton, FormField, Icon, LiveAnnouncer, Loader, SkipLink } from './components/Ui.jsx'
@@ -270,14 +271,48 @@ export function App() {
     setPendingInboxOpen({ task: task ?? null, nonce: Date.now() })
   }, [])
 
+  const [lens, setLens] = useState(() => resolveInitialLens(deepLink))
+  const lensRef = useRef(lens)
+  lensRef.current = lens
+  useEffect(() => {
+    const open = typeof deepLink?.open === 'string' ? deepLink.open.trim() : ''
+    if (!open || open === 'autopilot') return
+    try {
+      rememberLens(globalThis.localStorage, 'cockpit')
+    } catch {
+      /* noop */
+    }
+  }, [deepLink])
+  const switchLens = useCallback((next, ev) => {
+    switchLensWithTransition(
+      next,
+      lensRef.current,
+      (v) => {
+        try {
+          rememberLens(globalThis.localStorage, v)
+        } catch {
+          /* noop */
+        }
+        try {
+          flushSync(() => setLens(v))
+        } catch {
+          setLens(v)
+        }
+      },
+      ev,
+    )
+  }, [])
+
   useEffect(() => {
     const onOpenBrainstorm = (e) => {
       setPendingTaskTool({ kind: 'brainstorm', ...(e?.detail || {}) })
-      if (lensRef.current !== 'cockpit') setLens('cockpit'); setTab('tasks')
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('tasks')
     }
     const onOpenSeed = (e) => {
       setPendingTaskTool({ kind: 'seed', ...(e?.detail || {}) })
-      if (lensRef.current !== 'cockpit') setLens('cockpit'); setTab('tasks')
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('tasks')
     }
     window.addEventListener(HM_EVENTS.OPEN_BRAINSTORM, onOpenBrainstorm)
     window.addEventListener(HM_EVENTS.OPEN_SEED, onOpenSeed)
@@ -285,7 +320,7 @@ export function App() {
       window.removeEventListener(HM_EVENTS.OPEN_BRAINSTORM, onOpenBrainstorm)
       window.removeEventListener(HM_EVENTS.OPEN_SEED, onOpenSeed)
     }
-  }, [])
+  }, [switchLens])
   /*
    * パイプライン完走サマリの導線（SPEC-PILOT-V4 §3.3 ③ / D20③）。
    *  - pendingDiscuss: Tasks タブのバナー「💬 チャットで次の一手を相談」→ ChatPane が会話を開いて相談文を置く
@@ -300,12 +335,6 @@ export function App() {
   const [usageError, setUsageError] = useState(null)
   const [usageOpen, setUsageOpen] = useState(false)
   const [liveOpen, setLiveOpen] = useState(false)
-  const [lens, setLens] = useState('cockpit')
-  const lensRef = useRef(lens)
-  lensRef.current = lens
-  const switchLens = useCallback((next, ev) => {
-    switchLensWithTransition(next, lensRef.current, (v) => { try { flushSync(() => setLens(v)) } catch { setLens(v) } }, ev)
-  }, [])
   const chatMountedRef = useRef(chatMounted)
   chatMountedRef.current = chatMounted
   const chatSeenRef = useRef(0)
@@ -414,20 +443,24 @@ export function App() {
     const onOtherUnread = (e) => setOtherChatUnread(Number(e.detail?.count) || 0)
     const onChatStreaming = (e) => setChatStreaming(Boolean(e.detail?.streaming))
     const onOpenReview = (e) => {
-      if (lensRef.current !== 'cockpit') setLens('cockpit'); setTab('review')
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('review')
       setReviewFocus({ ...(e.detail || {}), nonce: Date.now() })
     }
     const onOpenSession = (e) => {
-      if (lensRef.current !== 'cockpit') setLens('cockpit'); setTab('chat')
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('chat')
       if (!chatMountedRef.current && e.detail) setPendingChatOpen(e.detail)
     }
     // 統合レポートの導線はチャットをアンマウントしない設計なので、pending で渡せば届く
     const onDiscussPipeline = (e) => {
-      if (lensRef.current !== 'cockpit') setLens('cockpit'); setTab('chat')
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('chat')
       setPendingDiscuss({ ...(e.detail || {}), nonce: Date.now() })
     }
     const onOpenBoard = (e) => {
-      if (lensRef.current !== 'cockpit') setLens('cockpit'); setTab('tasks')
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('tasks')
       setFocusBoard({ board: e.detail?.board ?? null, nonce: Date.now() })
     }
     // どの画面からでも 1 タップで「いま何が動いているか」（LiveSheet）を開ける逃げ道。
@@ -436,7 +469,8 @@ export function App() {
     // 特定のタスクを開きたい（LiveSheet の「📋 タスク」）。ボード切替は済ませ、
     // タスク詳細を開くのは TasksPane 側（V9-B3）が受ける。
     const onOpenTask = (e) => {
-      if (lensRef.current !== 'cockpit') setLens('cockpit'); setTab('tasks')
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('tasks')
       setFocusBoard({
         board: e.detail?.board ?? null,
         taskId: e.detail?.taskId ?? e.detail?.id ?? null,
@@ -464,7 +498,7 @@ export function App() {
       window.removeEventListener(HM_EVENTS.OPEN_TASK, onOpenTask)
       window.removeEventListener(HM_EVENTS.OPEN_AUTOPILOT, onOpenAutopilot)
     }
-  }, [])
+  }, [switchLens])
 
   // 完了報告の即時同期（`HM_EVENTS.REFRESH_REPORTS`）は表の `reports` を 1 回走らせるだけ。
   // 定期取得の間隔・停止規則は表（`lib/syncScheduler.js`）が持つ。
@@ -486,8 +520,10 @@ export function App() {
   // タスクタブが未マウントでも、マウント直後の最初のレンダーで消費される。
   useEffect(() => {
     if (booting || deepLink?.open !== 'inbox') return
+    if (lensRef.current !== 'cockpit') switchLens('cockpit')
+    setTab('tasks')
     requestInboxOpen(deepLink.task ?? null)
-  }, [booting, deepLink, requestInboxOpen])
+  }, [booting, deepLink, requestInboxOpen, switchLens])
 
   // ハッシュでの要求（#inbox[:task]）は同一ドキュメント遷移なので取りこぼさない
   useEffect(() => {
@@ -495,11 +531,13 @@ export function App() {
       const hash = window.location.hash.replace(/^#/, '')
       if (!hash.startsWith('inbox')) return
       const task = hash.includes(':') ? hash.split(':')[1] : null
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('tasks')
       requestInboxOpen(task)
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [requestInboxOpen])
+  }, [requestInboxOpen, switchLens])
 
   const toastTimer = useRef(null)
   // 各タブは初回表示時にマウントし、以降は切替で破棄せず保持する
@@ -514,7 +552,7 @@ export function App() {
     if (el && typeof el.scrollIntoView === 'function') {
       el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
     }
-  }, [tab])
+  }, [tab, lens])
 
   const notify = useCallback((msg, opts) => {
     const next = normalizeToast(msg, opts)
@@ -797,6 +835,7 @@ export function App() {
     haptic('tap')
     const target = reviewJumpTarget({ reviewItems, inboxPending })
     if (!target) return
+    if (lensRef.current !== 'cockpit') switchLens('cockpit')
     if (target.kind === 'review') {
       setTab('review')
       setReviewFocus({ taskId: target.taskId, nonce: Date.now() })
@@ -804,16 +843,17 @@ export function App() {
     }
     setTab('tasks')
     requestInboxOpen(null)
-  }, [reviewItems, inboxPending, requestInboxOpen])
+  }, [reviewItems, inboxPending, requestInboxOpen, switchLens])
 
   const onConsumedFocusBoard = useCallback(() => setFocusBoard(null), [])
   const onConsumedTaskTool = useCallback(() => setPendingTaskTool(null), [])
   const onConsumedPendingInboxOpen = useCallback(() => setPendingInboxOpen(null), [])
   const onConsumedFocus = useCallback(() => setReviewFocus(null), [])
   const onOpenChat = useCallback((chatId) => {
+    if (lensRef.current !== 'cockpit') switchLens('cockpit')
     setPendingChatOpen({ id: chatId })
     setTab('chat')
-  }, [])
+  }, [switchLens])
   const onConsumedOpen = useCallback(() => setPendingChatOpen(null), [])
   const onConsumedDiscuss = useCallback(() => setPendingDiscuss(null), [])
 
@@ -877,7 +917,7 @@ export function App() {
   const activeViewTitle = lens === 'autopilot' ? t('autopilot.lens.autopilot') : t(activeTabItem.key)
 
   return (
-    <div className="app" data-transport={conn}>
+    <div className="app" data-transport={conn} data-lens={lens}>
       <SkipLink />
       <header className="topbar">
         <span
@@ -925,69 +965,72 @@ export function App() {
         コックピット計器盤（SPEC §5.5 / D15⑤）。パイロットが 1 秒で状況を見て
         ボトルネックへ飛べるようにする: GW / 判断待ち / 稼働 / キャッシュ燃費。
         数字は 0 のとき出さない（0 のピルは「何かある」と誤読させる）。
+        Autopilot レンズではカードレビューに集中するため非表示にする。
       */}
-      <div className="telemetry">
-        <DescribedButton
-          className={`t-pill gw ${gw}`}
-          onClick={() => {
-            haptic('tap')
-            resyncAll()
-          }}
-          description={gw === 'ok' ? t('app.gwOkAria') : t('app.gwDownAria')}
-          title={gw === 'ok' ? t('app.connected') : t('app.bridgeOffline')}
-        >
-          {gw === 'ok' ? (
-            <>
-              <i className="t-dot ok" aria-hidden="true" />
-              {t('status.gw')}
-            </>
-          ) : (
-            <span className="t-gw-bad">
-              {t('status.gw')} · {gw === 'offline' ? t('status.offline') : t('app.gwError')}
-            </span>
-          )}
-        </DescribedButton>
-
-        {waitingTotal > 0 ? (
+      {lens !== 'autopilot' ? (
+        <div className="telemetry">
           <DescribedButton
-            className="t-pill warn pill-warn-pulse"
-            onClick={jumpToWaiting}
-            description={t('app.jumpWaitingAria', { n: waitingTotal })}
-          >
-            <i aria-hidden="true" style={{ fontStyle: 'normal' }}>🔔</i>
-            {t('status.reviewWaiting', { n: waitingTotal })}
-          </DescribedButton>
-        ) : null}
-
-        {running > 0 ? (
-          <DescribedButton
-            className="t-pill run"
+            className={`t-pill gw ${gw}`}
             onClick={() => {
               haptic('tap')
-              setLiveOpen(true)
+              resyncAll()
             }}
-            description={t('app.jumpRunningAria', { n: running })}
+            description={gw === 'ok' ? t('app.gwOkAria') : t('app.gwDownAria')}
+            title={gw === 'ok' ? t('app.connected') : t('app.bridgeOffline')}
           >
-            <i className="t-dot live" aria-hidden="true" />
-            <i aria-hidden="true" style={{ fontStyle: 'normal' }}>⚡</i>
-            {t('status.running', { n: running })}
-            {lastTool ? <span className="t-tool"> · {lastTool}</span> : null}
+            {gw === 'ok' ? (
+              <>
+                <i className="t-dot ok" aria-hidden="true" />
+                {t('status.gw')}
+              </>
+            ) : (
+              <span className="t-gw-bad">
+                {t('status.gw')} · {gw === 'offline' ? t('status.offline') : t('app.gwError')}
+              </span>
+            )}
           </DescribedButton>
-        ) : null}
 
-        {cachePct !== null ? (
-          <button
-            className="t-pill gem"
-            onClick={() => {
-              haptic('tap')
-              setUsageOpen(true)
-            }}
-            aria-label={t('app.cacheAria', { pct: cachePct })}
-          >
-            💎 {cachePct}%
-          </button>
-        ) : null}
-      </div>
+          {waitingTotal > 0 ? (
+            <DescribedButton
+              className="t-pill warn pill-warn-pulse"
+              onClick={jumpToWaiting}
+              description={t('app.jumpWaitingAria', { n: waitingTotal })}
+            >
+              <i aria-hidden="true" style={{ fontStyle: 'normal' }}>🔔</i>
+              {t('status.reviewWaiting', { n: waitingTotal })}
+            </DescribedButton>
+          ) : null}
+
+          {running > 0 ? (
+            <DescribedButton
+              className="t-pill run"
+              onClick={() => {
+                haptic('tap')
+                setLiveOpen(true)
+              }}
+              description={t('app.jumpRunningAria', { n: running })}
+            >
+              <i className="t-dot live" aria-hidden="true" />
+              <i aria-hidden="true" style={{ fontStyle: 'normal' }}>⚡</i>
+              {t('status.running', { n: running })}
+              {lastTool ? <span className="t-tool"> · {lastTool}</span> : null}
+            </DescribedButton>
+          ) : null}
+
+          {cachePct !== null ? (
+            <button
+              className="t-pill gem"
+              onClick={() => {
+                haptic('tap')
+                setUsageOpen(true)
+              }}
+              aria-label={t('app.cacheAria', { pct: cachePct })}
+            >
+              💎 {cachePct}%
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {shouldShowBanner(httpConn) ? (
         <div className="banner" role="alert">
@@ -1107,64 +1150,66 @@ export function App() {
         )}
       </main>
 
-      <nav className="nav" ref={navRef} aria-label={t('app.primaryNav')}>
-        {TABS.map((item) => {
-          // 丸バッジはタスクタブ（承認待ち）とレビュータブ（判断待ち）にだけ出す。
-          // タブ内の表示とは別物で、ここは下部ナビのアイコン右上の小さな丸。
-          const label = t(item.key)
-          // タスクタブは「承認待ち」に加えて、未見のパイプライン完了レポートも数える
-          // （報告カードはタスクタブに出るのにナビに何も出ていなかった・実機）
-          const tasksBadge = inboxPending + pipelineUnseen
-          const badge = item.id === 'review' ? reviewWaiting : item.id === 'tasks' ? tasksBadge : 0
-          const tasksRunning = (Number(overview?.runningTasks) || 0) + liveTurns + liveArchitect
-          // レビュータブは「判断待ち（数字） > 未読の完了（緑の点） > 反映中（青の点）」の順で 1 つだけ出す。
-          // タスクタブは「承認待ち（数字） > 稼働中（青の点）」、チャットタブは「未読完了（緑の点） > 応答中（青の点）」。
-          const state =
-            item.id === 'review'
-              ? navBadgeState({ waiting: reviewWaiting, unseen: reviewUnseen, running: reviewRunning })
-              : item.id === 'tasks'
-                ? navBadgeState({ waiting: tasksBadge, running: tasksRunning })
-                : item.id === 'chat'
-                  ? navBadgeState({ unseen: Math.max(chatUnread, otherChatUnread), running: chatStreaming ? 1 : 0 })
-                  : null
-          const dot = !badge && state === 'done' ? 'done' : !badge && state === 'running' ? 'running' : null
-          const aria = badge
-            ? t(item.id === 'review' ? 'app.navWaiting' : 'app.navApproval', { label, n: badge })
-            : dot === 'done'
-              ? t('app.navDone', { label })
-              : dot === 'running'
-                ? t(item.id === 'review' ? 'app.navReflecting' : 'app.navRunning', { label })
-                : undefined
-          return (
-            <DescribedButton
-              key={item.id}
-              className={`nav-item${tab === item.id ? ' on' : ''}`}
-              aria-current={tab === item.id ? 'page' : undefined}
-              description={aria}
-              onClick={() => {
-                if (tab !== item.id) haptic('tap')
-                setTab(item.id)
-              }}
-            >
-              <span className="nav-icon" aria-hidden="true">
-                <Icon name={item.icon} />
-                {badge ? (
-                  <span className="nav-badge" aria-hidden="true">
-                    {badge}
-                  </span>
-                ) : null}
-                {dot ? <span className={`nav-dot ${dot}`} aria-hidden="true" /> : null}
-              </span>
-              <span>{label}</span>
-            </DescribedButton>
-          )
-        })}
-      </nav>
+      {lens !== 'autopilot' ? (
+        <nav className="nav" ref={navRef} aria-label={t('app.primaryNav')}>
+          {TABS.map((item) => {
+            // 丸バッジはタスクタブ（承認待ち）とレビュータブ（判断待ち）にだけ出す。
+            // タブ内の表示とは別物で、ここは下部ナビのアイコン右上の小さな丸。
+            const label = t(item.key)
+            // タスクタブは「承認待ち」に加えて、未見のパイプライン完了レポートも数える
+            // （報告カードはタスクタブに出るのにナビに何も出ていなかった・実機）
+            const tasksBadge = inboxPending + pipelineUnseen
+            const badge = item.id === 'review' ? reviewWaiting : item.id === 'tasks' ? tasksBadge : 0
+            const tasksRunning = (Number(overview?.runningTasks) || 0) + liveTurns + liveArchitect
+            // レビュータブは「判断待ち（数字） > 未読の完了（緑の点） > 反映中（青の点）」の順で 1 つだけ出す。
+            // タスクタブは「承認待ち（数字） > 稼働中（青の点）」、チャットタブは「未読完了（緑の点） > 応答中（青の点）」。
+            const state =
+              item.id === 'review'
+                ? navBadgeState({ waiting: reviewWaiting, unseen: reviewUnseen, running: reviewRunning })
+                : item.id === 'tasks'
+                  ? navBadgeState({ waiting: tasksBadge, running: tasksRunning })
+                  : item.id === 'chat'
+                    ? navBadgeState({ unseen: Math.max(chatUnread, otherChatUnread), running: chatStreaming ? 1 : 0 })
+                    : null
+            const dot = !badge && state === 'done' ? 'done' : !badge && state === 'running' ? 'running' : null
+            const aria = badge
+              ? t(item.id === 'review' ? 'app.navWaiting' : 'app.navApproval', { label, n: badge })
+              : dot === 'done'
+                ? t('app.navDone', { label })
+                : dot === 'running'
+                  ? t(item.id === 'review' ? 'app.navReflecting' : 'app.navRunning', { label })
+                  : undefined
+            return (
+              <DescribedButton
+                key={item.id}
+                className={`nav-item${tab === item.id ? ' on' : ''}`}
+                aria-current={tab === item.id ? 'page' : undefined}
+                description={aria}
+                onClick={() => {
+                  if (tab !== item.id) haptic('tap')
+                  setTab(item.id)
+                }}
+              >
+                <span className="nav-icon" aria-hidden="true">
+                  <Icon name={item.icon} />
+                  {badge ? (
+                    <span className="nav-badge" aria-hidden="true">
+                      {badge}
+                    </span>
+                  ) : null}
+                  {dot ? <span className={`nav-dot ${dot}`} aria-hidden="true" /> : null}
+                </span>
+                <span>{label}</span>
+              </DescribedButton>
+            )
+          })}
+        </nav>
+      ) : null}
 
-      {/* トーストの位置はタブで変える（チャット/端末は下端に入力欄とスニペット帯がある・SPEC P5） */}
+      {/* トーストの位置はレンズ・タブで変える（Autopilot は下部ナビ無し、チャット/端末は入力欄とスニペット帯がある・SPEC P5） */}
       {toast ? (
         <div
-          className={`toast ${tab}${toast.action ? ' has-action' : ''}`}
+          className={`toast ${lens === 'autopilot' ? 'autopilot' : tab}${toast.action ? ' has-action' : ''}`}
           aria-hidden={toast.action ? undefined : 'true'}
           role={toast.action ? 'region' : undefined}
           aria-label={toast.action ? toast.msg : undefined}
@@ -1196,6 +1241,7 @@ export function App() {
               onOpenSession={(hit) => {
                 // チャットタブへ切り替え、開く会話は prop で渡す（`setTimeout` + イベントの橋は廃止）。
                 // ChatPane は未マウントでも `openRequest` を最初のレンダーで消費する。
+                if (lensRef.current !== 'cockpit') switchLens('cockpit')
                 setTab('chat')
                 setPendingChatOpen({
                   id: hit.sessionId,
