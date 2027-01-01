@@ -18,7 +18,7 @@ const DASHBOARD_CSS = path.join(ROOT, 'apps/dashboard/style.css')
  */
 const ALLOWED_PROGRAMMATIC_OUTLINE_NONE = new Set([
   'apps/web/src/styles/shell.css::.panes:focus',
-  'apps/dashboard/style.css::.hp-card:focus',
+  'apps/dashboard/style.css::.hp-card:focus:not(:focus-visible)',
 ])
 
 function stripComments(css) {
