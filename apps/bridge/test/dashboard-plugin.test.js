@@ -792,7 +792,7 @@ print(json.dumps({
 
 test('pilot_dashboard.py: build_pipeline skips /api/architect/config and runs the two bridge calls concurrently', () => {
   const script = `
-import importlib.util, json, sys, tempfile, threading, time
+import importlib.util, json, sys, tempfile, threading
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("pd_par", ${JSON.stringify(path.join(DASH, 'pilot_dashboard.py'))})
@@ -804,9 +804,30 @@ tmp = Path(tempfile.mkdtemp())
 paths = {"home": tmp, "hermesHome": tmp / ".hermes", "dataDir": tmp, "configPath": tmp / "config.json", "tokenPath": tmp / "token"}
 
 lock = threading.Lock()
+def make_tracker():
+    barrier = threading.Barrier(2, timeout=2.0)
+    state = {"in_flight": 0, "max_in_flight": 0, "passed": 0, "broken": False}
+    def enter():
+        with lock:
+            state["in_flight"] += 1
+            if state["in_flight"] > state["max_in_flight"]:
+                state["max_in_flight"] = state["in_flight"]
+        try:
+            barrier.wait()
+            with lock:
+                state["passed"] += 1
+        except threading.BrokenBarrierError:
+            with lock:
+                state["broken"] = True
+        finally:
+            with lock:
+                state["in_flight"] -= 1
+    return state, enter
+
 calls = []
+online_conc, online_enter = make_tracker()
 def online_fake(base, path, tok, *, method="GET", body=None, timeout=4.0):
-    time.sleep(0.15)
+    online_enter()
     with lock:
         calls.append((method, path))
     if path == "/api/pipeline/status":
@@ -816,22 +837,19 @@ def online_fake(base, path, tok, *, method="GET", body=None, timeout=4.0):
                 "pending": [], "specReady": []}
     raise AssertionError(f"unexpected path: {path}")
 
-t0 = time.perf_counter()
 online = m.build_pipeline(paths, request=online_fake)
-online_elapsed = time.perf_counter() - t0
 
 offline_calls = []
+offline_conc, offline_enter = make_tracker()
 def offline_fake(base, path, tok, *, method="GET", body=None, timeout=4.0):
-    time.sleep(0.15)
+    offline_enter()
     with lock:
         offline_calls.append((method, path))
     if path == "/api/pipeline/status":
         raise m.BridgeUnavailable("status offline")
     raise m.BridgeUnavailable("jobs offline")
 
-t0 = time.perf_counter()
 offline = m.build_pipeline(paths, request=offline_fake)
-offline_elapsed = time.perf_counter() - t0
 
 def status_only_fail(base, path, tok, *, method="GET", body=None, timeout=4.0):
     if path == "/api/pipeline/status":
@@ -854,12 +872,12 @@ partial_jobs_fail = m.build_pipeline(paths, request=jobs_only_fail)
 
 print(json.dumps({
     "onlineCalls": sorted(calls),
-    "onlineElapsed": online_elapsed,
+    "onlineConc": online_conc,
     "onlineSource": online["source"],
     "onlineNotice": online.get("notice"),
     "onlineJobCount": online.get("jobCount"),
     "offlineCalls": sorted(offline_calls),
-    "offlineElapsed": offline_elapsed,
+    "offlineConc": offline_conc,
     "offlineSource": offline["source"],
     "offlineNotice": offline.get("notice"),
     "partialStatusFail": {
@@ -879,13 +897,17 @@ print(json.dumps({
 }))`
   const out = runPython(script)
   assert.deepEqual(out.onlineCalls, [['GET', '/api/architect/jobs'], ['GET', '/api/pipeline/status']])
-  assert.ok(out.onlineElapsed < 0.25, `expected concurrent online fetch < 0.25s, got ${out.onlineElapsed}s`)
+  assert.equal(out.onlineConc.max_in_flight, 2, 'online bridge calls must overlap concurrently')
+  assert.equal(out.onlineConc.passed, 2, 'both online bridge calls must pass the concurrency barrier')
+  assert.equal(out.onlineConc.broken, false, 'online concurrency barrier must not time out')
   assert.equal(out.onlineSource, 'bridge')
   assert.equal(out.onlineNotice, null)
   assert.equal(out.onlineJobCount, 1)
 
   assert.deepEqual(out.offlineCalls, [['GET', '/api/architect/jobs'], ['GET', '/api/pipeline/status']])
-  assert.ok(out.offlineElapsed < 0.25, `expected concurrent offline fallback < 0.25s, got ${out.offlineElapsed}s`)
+  assert.equal(out.offlineConc.max_in_flight, 2, 'offline fallback bridge calls must overlap concurrently')
+  assert.equal(out.offlineConc.passed, 2, 'both offline fallback bridge calls must pass the concurrency barrier')
+  assert.equal(out.offlineConc.broken, false, 'offline concurrency barrier must not time out')
   assert.equal(out.offlineSource, 'offline')
   assert.equal(out.offlineNotice, 'status offline')
 
@@ -1318,7 +1340,10 @@ class CoalesceBridgeHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CoalesceBridgeHandler)
+class CoalesceServer(http.server.ThreadingHTTPServer):
+    request_queue_size = 32
+
+srv = CoalesceServer(("127.0.0.1", 0), CoalesceBridgeHandler)
 port = srv.server_address[1]
 base = f"http://127.0.0.1:{port}"
 threading.Thread(target=srv.serve_forever, daemon=True).start()
