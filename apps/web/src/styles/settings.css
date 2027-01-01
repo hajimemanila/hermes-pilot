@@ -147,6 +147,51 @@
   background: var(--bg);
 }
 
+/* スニペットのリセット確認パネル（範囲選択＋HoldButton） */
+.settings-reset-panel {
+  margin: 10px 0 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-reset-heading {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--danger-fg);
+}
+
+.settings-reset-scopes {
+  margin: 0;
+}
+
+.settings-reset-chip[aria-pressed='true'] {
+  border-color: var(--warn);
+  color: var(--text);
+  background: color-mix(in srgb, var(--warn) 18%, var(--surface));
+}
+
+.settings-reset-panel .hold {
+  text-align: center;
+  padding: 11px 14px;
+}
+
+.settings-reset-panel .hold.danger {
+  background: var(--danger-bg-strong);
+  color: var(--danger-fg);
+}
+
+.settings-reset-panel .hold.danger .hold-sub {
+  color: var(--danger-fg);
+  opacity: 0.82;
+}
+
 /* カード内の最初の小見出しは詰める */
 .settings-card .settings-card-head + .list-head {
   padding-top: 8px;

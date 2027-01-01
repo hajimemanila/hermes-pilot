@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { useInstallState, swState } from '../lib/useInstallState.js'
 import { diagnosePwa } from '../lib/pwaDiagnose.js'
@@ -18,6 +18,8 @@ import { BOARD_KEY } from '../lib/repoPicker.js'
 import { sep } from '../lib/format.js'
 import { HM_EVENTS, emitHmEvent } from '../contracts/events.js'
 import { useWakeSync } from '../lib/useWakeSync.js'
+import { UNDO_TOAST_MS, createUndoQueue, resolveResetTargets, restoreAtIndex } from '../lib/undoCommit.js'
+import { SnippetsResetPanel } from './SnippetsResetPanel.jsx'
 
 /** 設定タブ（状態参照・ログ・監査・表示設定・SPEC §6.1）。破壊的操作はタスクタブに集約。 */
 
@@ -100,6 +102,13 @@ function SnippetsSection({ notify, lang, active = true }) {
   const [draft, setDraft] = useState({ label: '', text: '', hot: false, run: true })
   const [edit, setEdit] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetScope, setResetScope] = useState('chat')
+  const snippetQueueRef = useRef(null)
+  if (!snippetQueueRef.current) {
+    snippetQueueRef.current = createUndoQueue({ delayMs: UNDO_TOAST_MS })
+  }
+  const prevActiveRef = useRef(active)
 
   const path = kind === 'term' ? '/api/snippets/term' : '/api/snippets'
   const eventName = kind === 'term' ? HM_EVENTS.TERM_SNIPPETS : HM_EVENTS.SNIPPETS
@@ -126,12 +135,26 @@ function SnippetsSection({ notify, lang, active = true }) {
     load()
   }, [load])
 
-  useWakeSync(() => load({ silent: true }), { active })
+  useWakeSync(() => {
+    if (!snippetQueueRef.current.hasPending()) load({ silent: true })
+  }, { active })
+
+  useEffect(() => {
+    if (prevActiveRef.current && !active) {
+      snippetQueueRef.current.flush()
+    }
+    prevActiveRef.current = active
+  }, [active])
+
+  useEffect(() => () => {
+    snippetQueueRef.current.flush()
+  }, [])
 
   const save = useCallback(
     async (body, done) => {
       setBusy(true)
       try {
+        await snippetQueueRef.current.flush()
         const d = await api(path, { method: 'PUT', body })
         setData((prev) => ({ ...prev, [kind]: d }))
         emitHmEvent(eventName)
@@ -184,20 +207,98 @@ function SnippetsSection({ notify, lang, active = true }) {
     if (ok) setEdit(null)
   }
 
-  /** 既定に戻す（チャット・端末の両方を初期化し、両画面に通知する・SPEC §3.4）。 */
-  const resetDefaults = async () => {
+  /** ユーザー定義を削除（楽観的削除＋5秒 Undo トースト後に確定）。 */
+  const removeCustom = (s) => {
+    const targetKind = kind
+    const targetPath = path
+    const targetEvent = eventName
+    const curData = data[targetKind]
+    if (!curData) return
+    const prevCustom = curData.custom ?? []
+    const prevAll = curData.allSnippets ?? []
+    const customIdx = prevCustom.findIndex((x) => x.id === s.id)
+    const allIdx = prevAll.findIndex((x) => x.id === s.id)
+    if (customIdx < 0) return
+    const removedCustom = prevCustom[customIdx]
+    const removedAll = allIdx >= 0 ? prevAll[allIdx] : null
+    const nextCustom = prevCustom.filter((x) => x.id !== s.id)
+    const nextAll = prevAll.filter((x) => x.id !== s.id)
+
+    haptic('tap')
+    if (edit?.id === s.id) setEdit(null)
+    setData((prev) => {
+      const entry = prev[targetKind]
+      if (!entry) return prev
+      return { ...prev, [targetKind]: { ...entry, custom: nextCustom, allSnippets: nextAll } }
+    })
+
+    const rollback = () => {
+      setData((prev) => {
+        const entry = prev[targetKind]
+        if (!entry) return prev
+        return {
+          ...prev,
+          [targetKind]: {
+            ...entry,
+            custom: restoreAtIndex(entry.custom, removedCustom, customIdx, (x) => x.id === removedCustom.id),
+            allSnippets: removedAll
+              ? restoreAtIndex(entry.allSnippets, removedAll, allIdx, (x) => x.id === removedAll.id)
+              : entry.allSnippets,
+          },
+        }
+      })
+    }
+
+    const handle = snippetQueueRef.current.schedule({
+      commit: () => api(targetPath, { method: 'PUT', body: { custom: nextCustom } }),
+      rollback,
+      onSuccess: (d, { isLatest }) => {
+        if (isLatest) setData((prev) => ({ ...prev, [targetKind]: d }))
+        emitHmEvent(targetEvent)
+      },
+      onError: (e) => notify(e.message),
+    })
+
+    notify(t('settings.snippetRemoved'), {
+      durationMs: UNDO_TOAST_MS,
+      action: {
+        label: t('common.undo'),
+        onClick: () => {
+          haptic('tap')
+          handle.cancel()
+        },
+      },
+    })
+  }
+
+  /** 既定に戻す（選択したスコープだけを初期化し、該当する画面に通知する・SPEC §3.4）。 */
+  const resetDefaults = async (scope) => {
     setBusy(true)
     try {
+      await snippetQueueRef.current.flush()
+      const targets = resolveResetTargets(scope)
       const [chat, term] = await Promise.all([
-        api('/api/snippets', { method: 'PUT', body: { reset: true } }),
-        api('/api/snippets/term', { method: 'PUT', body: { reset: true } }),
+        targets.resetChat ? api('/api/snippets', { method: 'PUT', body: { reset: true } }) : Promise.resolve(null),
+        targets.resetTerm ? api('/api/snippets/term', { method: 'PUT', body: { reset: true } }) : Promise.resolve(null),
       ])
-      setData({ chat, term })
-      setEdit(null)
-      setDraft({ label: '', text: '', hot: false, run: true })
-      emitHmEvent(HM_EVENTS.SNIPPETS)
-      emitHmEvent(HM_EVENTS.TERM_SNIPPETS)
-      notify(t('settings.snippetResetDone'))
+      setData((prev) => ({
+        chat: targets.resetChat ? chat : prev.chat,
+        term: targets.resetTerm ? term : prev.term,
+      }))
+      if ((kind === 'chat' && targets.resetChat) || (kind === 'term' && targets.resetTerm)) {
+        setEdit(null)
+        setDraft({ label: '', text: '', hot: false, run: true })
+      }
+      if (targets.resetChat) emitHmEvent(HM_EVENTS.SNIPPETS)
+      if (targets.resetTerm) emitHmEvent(HM_EVENTS.TERM_SNIPPETS)
+      setResetOpen(false)
+      const doneKey =
+        targets.scope === 'chat'
+          ? 'settings.snippetResetChatDone'
+          : targets.scope === 'term'
+            ? 'settings.snippetResetTermDone'
+            : 'settings.snippetResetDone'
+      notify(t(doneKey))
     } catch (e) {
       notify(e.message)
     } finally {
@@ -205,26 +306,55 @@ function SnippetsSection({ notify, lang, active = true }) {
     }
   }
 
+  const toggleResetPanel = () => {
+    haptic('tap')
+    setResetOpen((open) => {
+      if (!open) setResetScope(kind)
+      return !open
+    })
+  }
+
+  const switchKind = (nextKind) => {
+    if (nextKind === kind) return
+    snippetQueueRef.current.flush()
+    setKind(nextKind)
+  }
+
   return (
     <>
-      {/* 見出しはカード共通の枠（SPEC §3.4-2）。右端に「既定に戻す」 */}
+      {/* 見出しはカード共通の枠（SPEC §3.4-2）。右端に「既定に戻す」開示トグル */}
       <div className="settings-card-head">
         <span className="settings-card-icon" aria-hidden="true">
           ⚡
         </span>
         <span className="settings-card-title">{t('settings.snippets')}</span>
         <span className="settings-card-action">
-          <button className="link" disabled={busy} onClick={resetDefaults}>
-            {t('settings.snippetReset')}
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            aria-expanded={resetOpen}
+            onClick={toggleResetPanel}
+          >
+            {resetOpen ? t('common.close') : t('settings.snippetReset')}
           </button>
         </span>
       </div>
 
-      <ToggleChipGroup label={t('settings.snippets')} style={{ marginBottom: 10 }}>
-        <ToggleChip pressed={kind === 'chat'} onClick={() => setKind('chat')}>
+      {resetOpen ? (
+        <SnippetsResetPanel
+          scope={resetScope}
+          onScopeChange={setResetScope}
+          busy={busy}
+          onConfirm={resetDefaults}
+        />
+      ) : null}
+
+      <ToggleChipGroup label={t('settings.snippets')} style={{ marginTop: resetOpen ? 0 : 10, marginBottom: 10 }}>
+        <ToggleChip pressed={kind === 'chat'} onClick={() => switchKind('chat')}>
           {t('settings.snippetChat')}
         </ToggleChip>
-        <ToggleChip pressed={kind === 'term'} onClick={() => setKind('term')}>
+        <ToggleChip pressed={kind === 'term'} onClick={() => switchKind('term')}>
           {t('settings.snippetTerm')}
         </ToggleChip>
       </ToggleChipGroup>
@@ -291,7 +421,7 @@ function SnippetsSection({ notify, lang, active = true }) {
             >
               {t('settings.snippetEdit')}
             </button>
-            <button className="link" disabled={busy} onClick={() => saveCustom(custom.filter((x) => x.id !== s.id))}>
+            <button type="button" className="link" disabled={busy} onClick={() => removeCustom(s)}>
               {t('settings.delete')}
             </button>
           </div>
@@ -451,6 +581,15 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
   const [scanDraft, setScanDraft] = useState('')
   const [pathDraft, setPathDraft] = useState('')
   const [repoBusy, setRepoBusy] = useState(false)
+  const repoQueueRef = useRef(null)
+  if (!repoQueueRef.current) {
+    repoQueueRef.current = createUndoQueue({ delayMs: UNDO_TOAST_MS })
+  }
+  const scanDirQueueRef = useRef(null)
+  if (!scanDirQueueRef.current) {
+    scanDirQueueRef.current = createUndoQueue({ delayMs: UNDO_TOAST_MS })
+  }
+  const prevSettingsActiveRef = useRef(active)
 
   // ペアリング QR（SPEC §8.2）。認証済みセッションから 2 台目を迎える。
   const [pairing, setPairing] = useState(null)
@@ -496,11 +635,12 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
     [notify],
   )
 
-  /** リポジトリ設定の書き込み（追加・削除・走査先の更新）。 */
+  /** リポジトリ設定の書き込み（追加・走査先の更新・再スキャン）。 */
   const saveRepos = useCallback(
     async ({ method = 'POST', path = '/api/repos', body, done }) => {
       setRepoBusy(true)
       try {
+        await Promise.all([repoQueueRef.current.flush(), scanDirQueueRef.current.flush()])
         const d = await api(path, { method, body })
         setRepoList(Array.isArray(d?.repos) ? d.repos : [])
         if (Array.isArray(d?.scanDirs)) setScanDirs(d.scanDirs)
@@ -514,6 +654,71 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
       }
     },
     [notify],
+  )
+
+  /** リポジトリ非表示（楽観的削除＋5秒 Undo トースト後に DELETE を確定）。 */
+  const hideRepo = useCallback(
+    (repo) => {
+      const idx = repoList.findIndex((x) => x.id === repo.id)
+      if (idx < 0) return
+      haptic('tap')
+      setRepoList((prev) => prev.filter((x) => x.id !== repo.id))
+      const handle = repoQueueRef.current.schedule({
+        commit: () => api(`/api/repos/${encodeURIComponent(repo.id)}`, { method: 'DELETE' }),
+        rollback: () => setRepoList((prev) => restoreAtIndex(prev, repo, idx, (x) => x.id === repo.id)),
+        onSuccess: (d, { isLatest }) => {
+          if (isLatest && Array.isArray(d?.repos)) setRepoList(d.repos)
+          if (isLatest && !scanDirQueueRef.current.hasPending() && Array.isArray(d?.scanDirs)) {
+            setScanDirs(d.scanDirs)
+          }
+        },
+        onError: (e) => notify(e.message),
+      })
+      notify(t('settings.repoHidden'), {
+        durationMs: UNDO_TOAST_MS,
+        action: {
+          label: t('common.undo'),
+          onClick: () => {
+            haptic('tap')
+            handle.cancel()
+          },
+        },
+      })
+    },
+    [repoList, notify, t],
+  )
+
+  /** 走査先フォルダの削除（楽観的削除＋5秒 Undo トースト後に確定）。 */
+  const removeScanDir = useCallback(
+    (dir) => {
+      const idx = scanDirs.findIndex((x) => x === dir)
+      if (idx < 0) return
+      const nextScanDirs = scanDirs.filter((x) => x !== dir)
+      haptic('tap')
+      setScanDirs(nextScanDirs)
+      const handle = scanDirQueueRef.current.schedule({
+        commit: () => api('/api/repos', { method: 'POST', body: { scanDirs: nextScanDirs } }),
+        rollback: () => setScanDirs((prev) => restoreAtIndex(prev, dir, idx, (x) => x === dir)),
+        onSuccess: (d, { isLatest }) => {
+          if (isLatest && Array.isArray(d?.scanDirs)) setScanDirs(d.scanDirs)
+          if (isLatest && !repoQueueRef.current.hasPending() && Array.isArray(d?.repos)) {
+            setRepoList(d.repos)
+          }
+        },
+        onError: (e) => notify(e.message),
+      })
+      notify(t('settings.scanDirRemoved'), {
+        durationMs: UNDO_TOAST_MS,
+        action: {
+          label: t('common.undo'),
+          onClick: () => {
+            haptic('tap')
+            handle.cancel()
+          },
+        },
+      })
+    },
+    [scanDirs, notify, t],
   )
 
   const loadAudit = useCallback(
@@ -541,9 +746,24 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
   }, [loadAudit, loadRepos, loadSessions])
   useWakeSync(() => {
     loadAudit({ silent: true })
-    loadRepos({ silent: true })
+    if (!repoQueueRef.current.hasPending() && !scanDirQueueRef.current.hasPending()) {
+      loadRepos({ silent: true })
+    }
     loadSessions()
   }, { active })
+
+  useEffect(() => {
+    if (prevSettingsActiveRef.current && !active) {
+      repoQueueRef.current.flush()
+      scanDirQueueRef.current.flush()
+    }
+    prevSettingsActiveRef.current = active
+  }, [active])
+
+  useEffect(() => () => {
+    repoQueueRef.current.flush()
+    scanDirQueueRef.current.flush()
+  }, [])
 
   const openLog = async (name) => {
     try {
@@ -835,15 +1055,10 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
                 </span>
               </span>
               <button
+                type="button"
                 className="link"
                 disabled={repoBusy}
-                onClick={() =>
-                  saveRepos({
-                    method: 'DELETE',
-                    path: `/api/repos/${encodeURIComponent(r.id)}`,
-                    done: t('settings.hidden'),
-                  })
-                }
+                onClick={() => hideRepo(r)}
               >
                 {t('settings.hide')}
               </button>
@@ -862,11 +1077,10 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
                 <span className="row-title mono">{d}</span>
               </span>
               <button
+                type="button"
                 className="link"
                 disabled={repoBusy}
-                onClick={() =>
-                  saveRepos({ body: { scanDirs: scanDirs.filter((x) => x !== d) }, done: t('settings.removed') })
-                }
+                onClick={() => removeScanDir(d)}
               >
                 {t('settings.delete')}
               </button>
