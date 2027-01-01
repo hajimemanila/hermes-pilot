@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { HoldButton, Sheet, relTime } from '../components/Ui.jsx'
+import { AsyncState, HoldButton, Sheet, relTime } from '../components/Ui.jsx'
 import { localizeError } from '../i18n/lang.js'
 import { useI18n } from '../i18n/index.js'
 import { sep } from '../lib/format.js'
@@ -61,6 +61,7 @@ function jobDot(job) {
 export function LiveSheet({ onClose, notify, onAbortTask }) {
   const { t } = useI18n()
   const [data, setData] = useState(null)
+  const [retrying, setRetrying] = useState(false)
   const [busy, setBusy] = useState(false)
 
   /** ライブ進捗を反映する（取得は表の `live` = TasksPane と同じ 1 回を共有する）。 */
@@ -77,6 +78,15 @@ export function LiveSheet({ onClose, notify, onAbortTask }) {
     const r = await refreshSync('live')
     applyLive(r.value, { error: r.error })
   }, [applyLive])
+
+  const retry = useCallback(async () => {
+    setRetrying(true)
+    try {
+      await load()
+    } finally {
+      setRetrying(false)
+    }
+  }, [load])
 
   useEffect(() => {
     const off = subscribeSync('live', applyLive)
@@ -148,14 +158,15 @@ export function LiveSheet({ onClose, notify, onAbortTask }) {
     }
   }
 
+  const isLoading = data === null || retrying
+  const errorMsg =
+    data && !data.ok
+      ? data.code || data.error ? localizeError(data) : data.reason || t('live.failed')
+      : null
+
   return (
     <Sheet title={t('live.title')} onClose={onClose}>
-      {data && !data.ok ? (
-        <div className="empty">
-          {data.code || data.error ? localizeError(data) : data.reason || t('live.failed')}
-        </div>
-      ) : null}
-
+      <AsyncState loading={isLoading} error={errorMsg} onRetry={retry}>
       <div
         className="strip"
         style={{ gridTemplateColumns: architect.length ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)' }}
@@ -285,6 +296,7 @@ export function LiveSheet({ onClose, notify, onAbortTask }) {
           />
         </div>
       ) : null}
+      </AsyncState>
 
       <div className="row-sub" style={{ padding: '12px 2px 18px', lineHeight: 1.7 }}>
         {t('live.note')}

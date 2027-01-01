@@ -553,6 +553,8 @@
   "term.title": "Terminal",
   "term.snippets": "Snippets",
   "term.snippetsTitle": "Terminal snippets",
+  "term.snippetsEmpty": "No terminal snippets",
+  "term.reconnect": "Reconnect",
   "term.connected": "── connected ──",
   "term.notConnected": "The terminal is reconnecting. Try again in a moment.",
   "term.reconnectLine": "── disconnected ── reconnecting…",

@@ -553,6 +553,8 @@
   "term.title": "ターミナル",
   "term.snippets": "定型",
   "term.snippetsTitle": "ターミナルの定型コマンド",
+  "term.snippetsEmpty": "定型コマンドがありません",
+  "term.reconnect": "再接続",
   "term.connected": "── 接続しました ──",
   "term.notConnected": "ターミナルを再接続中です。少し待ってからもう一度お試しください",
   "term.reconnectLine": "── 切断 ── 再接続中…",

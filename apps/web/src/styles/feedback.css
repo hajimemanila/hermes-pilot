@@ -24,6 +24,7 @@
 
 .btn:disabled,
 .icon-btn:disabled,
+.chip:disabled,
 .link:disabled {
   opacity: 0.58;
   cursor: default;
@@ -47,6 +48,18 @@
   padding: 22px 12px;
   color: var(--muted);
   font-size: var(--fs-md);
+}
+
+.hm-error-retry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.hm-error-retry .ak-error {
+  width: 100%;
 }
 
 .hm-btn-inner {

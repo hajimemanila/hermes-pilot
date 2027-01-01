@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { api, openSocket } from '../api.js'
-import { Icon, Sheet, SplitActionRow } from '../components/Ui.jsx'
+import { AsyncState, Icon, Sheet, SplitActionRow } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { isMotionReduced, onMotionChange } from '../lib/motion.js'
 import { isSnippetImmediateKey } from '../lib/holdConfirm.js'
@@ -12,6 +12,7 @@ import { termKeyBytes } from '../lib/termKey.js'
 import { reconnectDelay } from '../lib/termReconnect.js'
 import { transport } from '../lib/transport.js'
 import { useI18n } from '../i18n/index.js'
+import { localizeError } from '../i18n/lang.js'
 import { HM_EVENTS, onHmEvent } from '../contracts/events.js'
 import { WS_HANDSHAKE_TIMEOUT_MS, WS_PROBE_TIMEOUT_MS } from '../lib/netRecovery.js'
 
@@ -73,6 +74,9 @@ export function TermPane({ notify, active = true }) {
   const activeRef = useRef(active)
   activeRef.current = active
   const [snippets, setSnippets] = useState([])
+  const [snippetsLoading, setSnippetsLoading] = useState(true)
+  const [snippetsError, setSnippetsError] = useState(null)
+  const snippetReqRef = useRef(0)
   const [sheet, setSheet] = useState(false)
   const pressRef = useRef({})
   // 帯の表示トグル（SPEC-PILOT-V7 §3.4 / V7-4）。隠してもヘッダの定型ボタン（term.snippets）で開ける
@@ -281,28 +285,39 @@ export function TermPane({ notify, active = true }) {
   langRef.current = lang
   const snippetsRef = useRef(snippets)
   snippetsRef.current = snippets
-  useEffect(() => {
-    let cancelled = false
-    const load = () => {
-      api(`/api/snippets/term?lang=${encodeURIComponent(lang)}`)
-        .then((d) => {
-          if (!cancelled && langRef.current === lang) setSnippets(d.snippets ?? [])
-        })
-        .catch(() => {})
-    }
-    load()
-    const offWake = onHmEvent(HM_EVENTS.WAKE_SYNC, () => {
-      if (!snippetsRef.current.length) load()
-    })
-    window.addEventListener(HM_EVENTS.TERM_SNIPPETS, load)
-    window.addEventListener(HM_EVENTS.LANG, load)
-    return () => {
-      cancelled = true
-      offWake()
-      window.removeEventListener(HM_EVENTS.TERM_SNIPPETS, load)
-      window.removeEventListener(HM_EVENTS.LANG, load)
-    }
+  const loadSnippets = useCallback(() => {
+    const reqId = ++snippetReqRef.current
+    const targetLang = lang
+    setSnippetsLoading(true)
+    setSnippetsError(null)
+    api(`/api/snippets/term?lang=${encodeURIComponent(targetLang)}`)
+      .then((d) => {
+        if (snippetReqRef.current !== reqId || langRef.current !== targetLang) return
+        setSnippets(d.snippets ?? [])
+        setSnippetsError(null)
+        setSnippetsLoading(false)
+      })
+      .catch((e) => {
+        if (snippetReqRef.current !== reqId || langRef.current !== targetLang) return
+        setSnippetsError(localizeError(e) || e?.message || tRef.current('common.error'))
+        setSnippetsLoading(false)
+      })
   }, [lang])
+
+  useEffect(() => {
+    loadSnippets()
+    const offWake = onHmEvent(HM_EVENTS.WAKE_SYNC, () => {
+      if (!snippetsRef.current.length) loadSnippets()
+    })
+    window.addEventListener(HM_EVENTS.TERM_SNIPPETS, loadSnippets)
+    window.addEventListener(HM_EVENTS.LANG, loadSnippets)
+    return () => {
+      snippetReqRef.current += 1
+      offWake()
+      window.removeEventListener(HM_EVENTS.TERM_SNIPPETS, loadSnippets)
+      window.removeEventListener(HM_EVENTS.LANG, loadSnippets)
+    }
+  }, [loadSnippets])
 
   /** バー増減・タブ復帰時に PTY の桁数を合わせ直す。切れていれば繋ぎ直す。 */
   useEffect(() => {
@@ -417,7 +432,21 @@ export function TermPane({ notify, active = true }) {
             {t(`term.state.${state}`)}
           </span>
         </span>
-        <button className="link" onClick={() => setSheet(true)}>
+        {state === 'closed' || state === 'error' ? (
+          <button
+            type="button"
+            className="link term-reconnect-btn"
+            onClick={() => {
+              haptic('tap')
+              retryRef.current = 0
+              clearTimeout(reconnectTimer.current)
+              connectRef.current?.()
+            }}
+          >
+            {t('term.reconnect')}
+          </button>
+        ) : null}
+        <button type="button" className="link" onClick={() => setSheet(true)}>
           {t('term.snippets')}
         </button>
       </div>
@@ -471,56 +500,64 @@ export function TermPane({ notify, active = true }) {
 
       {sheet ? (
         <Sheet title={t('term.snippetsTitle')} onClose={() => setSheet(false)}>
-          <div className="list">
-            {snippets.map((s) => (
-              <SplitActionRow
-                key={s.id}
-                aria-keyshortcuts={s.run ? 'Shift+Enter' : undefined}
-                onClick={() => useSnippet(s, false)}
-                onKeyDown={(e) => {
-                  if (s.run && isSnippetImmediateKey(e)) {
-                    e.preventDefault()
-                    useSnippet(s, true)
+          <AsyncState
+            loading={snippetsLoading && !snippets.length}
+            error={!snippets.length ? snippetsError : null}
+            onRetry={loadSnippets}
+            empty={!snippets.length}
+            emptyLabel={t('term.snippetsEmpty')}
+          >
+            <div className="list">
+              {snippets.map((s) => (
+                <SplitActionRow
+                  key={s.id}
+                  aria-keyshortcuts={s.run ? 'Shift+Enter' : undefined}
+                  onClick={() => useSnippet(s, false)}
+                  onKeyDown={(e) => {
+                    if (s.run && isSnippetImmediateKey(e)) {
+                      e.preventDefault()
+                      useSnippet(s, true)
+                    }
+                  }}
+                  secondary={
+                    s.run ? (
+                      <button
+                        type="button"
+                        className="link"
+                        aria-label={`${t('term.run')}: ${s.label}`}
+                        onClick={() => useSnippet(s, true)}
+                      >
+                        {t('term.run')}
+                      </button>
+                    ) : null
                   }
-                }}
-                secondary={
-                  s.run ? (
-                    <button
-                      type="button"
-                      className="link"
-                      aria-label={`${t('term.run')}: ${s.label}`}
-                      onClick={() => useSnippet(s, true)}
-                    >
-                      {t('term.run')}
-                    </button>
-                  ) : null
-                }
-                trailing={
-                  !s.run ? (
-                    <span className="list-item-trail" aria-hidden="true">
-                      <Icon name="chevron" />
-                    </span>
-                  ) : null
-                }
-              >
-                <span className="row-title" style={{ display: 'block' }}>
-                  {s.label}
-                  {s.hot ? <span className="pill" style={{ marginLeft: 8 }}>{t('term.bar')}</span> : null}
-                </span>
-                <span
-                  className="row-sub mono"
-                  style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  trailing={
+                    !s.run ? (
+                      <span className="list-item-trail" aria-hidden="true">
+                        <Icon name="chevron" />
+                      </span>
+                    ) : null
+                  }
                 >
-                  {s.text}
-                </span>
-                {s.note ? (
-                  <span className="row-sub" style={{ display: 'block', opacity: 0.75 }}>
-                    {s.note}
+                  <span className="row-title" style={{ display: 'block' }}>
+                    {s.label}
+                    {s.hot ? <span className="pill" style={{ marginLeft: 8 }}>{t('term.bar')}</span> : null}
                   </span>
-                ) : null}
-              </SplitActionRow>
-            ))}
-          </div>
+                  <span
+                    className="row-sub mono"
+                    style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  >
+                    {s.text}
+                  </span>
+                  {s.note ? (
+                    <span className="row-sub" style={{ display: 'block', opacity: 0.75 }}>
+                      {s.note}
+                    </span>
+                  ) : null}
+                </SplitActionRow>
+              ))}
+            </div>
+          </AsyncState>
           <div className="row-sub" style={{ padding: '12px 6px 18px', lineHeight: 1.7 }}>
             {t('term.sheetNote')}
           </div>

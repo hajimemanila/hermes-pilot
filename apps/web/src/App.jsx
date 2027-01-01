@@ -296,6 +296,8 @@ export function App() {
   const [focusBoard, setFocusBoard] = useState(null)
   // 計器盤（SPEC §5.5）: 使用量（60 秒キャッシュ）と、そこから開くシート
   const [usageData, setUsageData] = useState(null)
+  const [usageLoading, setUsageLoading] = useState(true)
+  const [usageError, setUsageError] = useState(null)
   const [usageOpen, setUsageOpen] = useState(false)
   const [liveOpen, setLiveOpen] = useState(false)
   const [lens, setLens] = useState('cockpit')
@@ -641,9 +643,27 @@ export function App() {
   }, [])
 
   const applyUsage = useCallback((data, meta) => {
-    if (meta?.error || !mountedRef.current) return
-    if (data) setUsageData((prev) => stableState(prev, data))
+    if (!mountedRef.current) return
+    setUsageLoading(false)
+    if (meta?.error) {
+      setUsageError(meta.error)
+      return
+    }
+    if (data) {
+      setUsageError(null)
+      setUsageData((prev) => stableState(prev, data))
+    }
   }, [])
+
+  const retryUsage = useCallback(async () => {
+    setUsageLoading(true)
+    setUsageError(null)
+    const r = await scheduler.refresh('usage')
+    if (!mountedRef.current) return
+    setUsageLoading(false)
+    if (r?.error) setUsageError(r.error)
+    else if (r?.value) setUsageData((prev) => stableState(prev, r.value))
+  }, [scheduler])
 
   /**
    * 購読はここ 1 本だけ。`start()` は表の間隔でタイマーを張るだけで、再レンダーでは張り直さない。
@@ -1199,7 +1219,14 @@ export function App() {
       {usageOpen ? (
         <ErrorBoundary tab="usage">
           <Suspense fallback={<Loader label={t('common.loading')} />}>
-            <UsageSheet data={usageData} hours={24} onClose={() => setUsageOpen(false)} />
+            <UsageSheet
+              data={usageData}
+              loading={usageLoading}
+              error={usageError}
+              onRetry={retryUsage}
+              hours={24}
+              onClose={() => setUsageOpen(false)}
+            />
           </Suspense>
         </ErrorBoundary>
       ) : null}
