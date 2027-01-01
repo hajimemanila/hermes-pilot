@@ -151,3 +151,127 @@ test('checkReadmeParity flags H2 divergence, stale Autopilot tag, missing instal
   const missingSkillsJa = ja.replaceAll('~/.hermes/skills/', '~/.hermes/other/')
   assert.ok(checkReadmeParity(en, missingSkillsJa).some((v) => v.kind === 'missing-safety-identifier'))
 })
+
+/**
+ * Escape a string for literal inclusion inside a RegExp.
+ * @param {string} str
+ * @returns {string}
+ */
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Parse chained `&&` commands in `package.json` `scripts.verify` into gate names
+ * (`npm test` or `<script>` from `npm run <script>`).
+ * @param {string} verifyScript
+ * @returns {string[]}
+ */
+function parseVerifyGates(verifyScript) {
+  if (typeof verifyScript !== 'string') return []
+  const gates = []
+  for (const rawSegment of verifyScript.split('&&')) {
+    const segment = rawSegment.trim()
+    if (!segment) continue
+    if (/^npm\s+test(?:\s|$)/.test(segment)) {
+      gates.push('npm test')
+      continue
+    }
+    const runMatch = segment.match(/^npm\s+run\s+([A-Za-z0-9:_.-]+)(?:\s|$)/)
+    if (runMatch) {
+      gates.push(runMatch[1])
+      continue
+    }
+    throw new Error(`Unrecognized scripts.verify command segment: ${segment}`)
+  }
+  return gates
+}
+
+/**
+ * Verify every gate chained in `scripts.verify` is documented in all active docs.
+ * @param {string} verifyScript
+ * @param {Array<[string, string]>} docs
+ * @returns {Array<{ kind: string, file: string, gate: string, detail: string }>}
+ */
+function checkVerifyGatesParity(verifyScript, docs) {
+  const gates = parseVerifyGates(verifyScript)
+  const violations = []
+  for (const [label, content] of docs) {
+    for (const gate of gates) {
+      const pattern = new RegExp(`\`(?:npm run )?${escapeRegExp(gate)}\``)
+      if (!pattern.test(content)) {
+        violations.push({
+          kind: 'missing-verify-gate',
+          file: label,
+          gate,
+          detail: `${label} is missing scripts.verify gate: ${gate}`,
+        })
+      }
+    }
+  }
+  return violations
+}
+
+test('README.md, README.ja.md, and docs/OPERATIONS.md document every gate in package.json scripts.verify', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))
+  const verifyScript = pkg.scripts?.verify
+  const gates = parseVerifyGates(verifyScript)
+  assert.ok(gates.length > 0, 'package.json scripts.verify should contain at least one gate')
+
+  const docs = [
+    ['README.md', fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8')],
+    ['README.ja.md', fs.readFileSync(path.join(REPO_ROOT, 'README.ja.md'), 'utf8')],
+    ['docs/OPERATIONS.md', fs.readFileSync(path.join(REPO_ROOT, 'docs/OPERATIONS.md'), 'utf8')],
+  ]
+  const violations = checkVerifyGatesParity(verifyScript, docs)
+  assert.deepEqual(
+    violations,
+    [],
+    `Verify gate docs drift detected:\n${violations.map((v) => `  - [${v.kind}] ${v.detail}`).join('\n')}`,
+  )
+})
+
+test('checkVerifyGatesParity flags omitted verify gates in README.md, README.ja.md, or docs/OPERATIONS.md', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))
+  const verifyScript = pkg.scripts?.verify
+  const en = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8')
+  const ja = fs.readFileSync(path.join(REPO_ROOT, 'README.ja.md'), 'utf8')
+  const ops = fs.readFileSync(path.join(REPO_ROOT, 'docs/OPERATIONS.md'), 'utf8')
+
+  const missingInEn = checkVerifyGatesParity(verifyScript, [
+    ['README.md', en.replaceAll('audit:deps', 'removed-gate')],
+    ['README.ja.md', ja],
+    ['docs/OPERATIONS.md', ops],
+  ])
+  assert.ok(
+    missingInEn.some((v) => v.kind === 'missing-verify-gate' && v.file === 'README.md' && v.gate === 'audit:deps'),
+  )
+
+  const missingInJa = checkVerifyGatesParity(verifyScript, [
+    ['README.md', en],
+    ['README.ja.md', ja.replaceAll('test:coverage', 'removed-gate')],
+    ['docs/OPERATIONS.md', ops],
+  ])
+  assert.ok(
+    missingInJa.some((v) => v.kind === 'missing-verify-gate' && v.file === 'README.ja.md' && v.gate === 'test:coverage'),
+  )
+
+  const missingInOps = checkVerifyGatesParity(verifyScript, [
+    ['README.md', en],
+    ['README.ja.md', ja],
+    ['docs/OPERATIONS.md', ops.replaceAll('audit:deps', 'removed-gate')],
+  ])
+  assert.ok(
+    missingInOps.some(
+      (v) => v.kind === 'missing-verify-gate' && v.file === 'docs/OPERATIONS.md' && v.gate === 'audit:deps',
+    ),
+  )
+
+  const futureGateViolations = checkVerifyGatesParity(`${verifyScript} && npm run check:future-gate`, [
+    ['README.md', en],
+    ['README.ja.md', ja],
+    ['docs/OPERATIONS.md', ops],
+  ])
+  assert.equal(futureGateViolations.length, 3)
+  assert.ok(futureGateViolations.every((v) => v.kind === 'missing-verify-gate' && v.gate === 'check:future-gate'))
+})
