@@ -6,6 +6,23 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
+      react-major:
+        patterns:
+          - "react"
+          - "react-dom"
+        update-types:
+          - "major"
+      xterm-major:
+        patterns:
+          - "@xterm/*"
+        update-types:
+          - "major"
+      vite-major:
+        patterns:
+          - "vite"
+          - "@vitejs/*"
+        update-types:
+          - "major"
       minor-and-patch:
         patterns:
           - "*"
