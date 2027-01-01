@@ -79,7 +79,7 @@ node bin/hermes-pilot.mjs service restart
 
 QR に載るのは **ワンタイムのペアリングコード**（既定 8 文字・有効 10 分・1 回限り）で、アプリトークンそのものではありません。ブリッジはコードのハッシュだけを `pair-codes.json`（`0600`）に保存し、平文は発行時にしか存在しません。
 
-読み取った端末は `?pair=<code>` を開き、そのコードを **`HttpOnly` / `SameSite=Strict` のセッション Cookie** に交換します。交換後は `history.replaceState` でアドレスバーからトークン／コードを消すので、履歴・ブックマーク・スクリーンショットに残りません。
+読み取った端末は `?token=<code>`（互換エイリアスとして `?pair=<code>` も受付）を開き、そのコードを **`HttpOnly` / `SameSite=Strict` のセッション Cookie** に交換します。交換後は `history.replaceState` でアドレスバーからトークン／コードを消すので、履歴・ブックマーク・スクリーンショットに残りません。
 
 - **コードが失効した（10 分超過・使用済み）**: QR を表示し直せば新しいコードが出ます。同じコードは二度使えません。
 - **全端末をログアウトさせたい**: `rm ~/.hermes/plugin-data/hermes-pilot/token` してブリッジを再起動します。以後は再ペアリングが必要です。

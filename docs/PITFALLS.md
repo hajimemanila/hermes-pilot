@@ -77,7 +77,7 @@ WebAPK の生成/更新が一度も成功していない。端末内に残った
   既存 WebAPK と衝突して**インストール不能になるだけ**
 
 **検出**: `check-pwa` の `manifest の cache-control`（immutable でないこと）／アセットログ
-`~/.hermes/mobile-pwa/asset-access.log`（端末が実際に何を取りに来たか）
+`~/.hermes/plugin-data/hermes-pilot/asset-access.log`（端末が実際に何を取りに来たか）
 
 **対策**:
 - manifest は `no-cache`、SW の SHELL に**入れない**

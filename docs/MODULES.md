@@ -13,7 +13,7 @@
 - `apps/web/src/styles/autopilot.css` は**入れ子 manifest**（3 行・規則を書かない）。規則は
   `autopilot-deck.css`（基底デッキ／`@media (max-width: 430px)` まで）と `autopilot-story.css`
   （`/* --- AP2-4 --- */` 以降の Story Flick・Live Sandbox・Style Gacha）。`styles.css` は
-  `autopilot.css` を 1 行 import するだけで 31 行のまま動かさない。
+  `autopilot.css` を 1 行 import するだけで約 32 行のまま動かさない。
 - 各ファイルは ratchet の上限（`scripts/coherence-baseline.json` の `maxLines` = 800 行）以下に保つ。
 - テストは `apps/web/test/helpers/styles.js` の `readStyles()` で全ソースを展開して読む
   （`apps/web/test/stylesManifest.test.js` が manifest・参照先・行数・`:root` の単一性を機械検査）。
@@ -21,7 +21,7 @@
 
 ## チャットの表示パーツとフック（CSW3-2 〜 CSW3-5）
 
-`features/ChatPane.jsx`（716 行・export は `ChatPane` の 1 つだけ）は **state の所有者と JSX の合流だけ**を持つ。
+`features/ChatPane.jsx`（約 780 行・export は `ChatPane` の 1 つだけ）は **state の所有者と JSX の合流だけ**を持つ。
 中身は次のファイルに切り出してある（移動のみ。`props` のキー集合と `className` は変えない）。
 
 - `chat/ChatTimeline.jsx`: タイムライン本体 `ChatTimeline`・報告カードの帯 `ChatReportBanner`・
@@ -46,7 +46,7 @@
 
 ## タスクの表示パーツとフック（CSW3-6 〜 CSW3-7）
 
-- `features/TasksPane.jsx`（756 行・export は `TasksPane` の 1 つだけ）: state の所有者と JSX の合流。
+- `features/TasksPane.jsx`（約 798 行・export は `TasksPane` の 1 つだけ）: state の所有者と JSX の合流。
 - `tasks/TaskListView.jsx`: **一覧の見た目だけ**（状態バナー・進行バー・起動チップ・SPEC バー・統計ストリップ・
   ボード行・整理モードの操作帯・行・空状態・アーカイブ切替）。行の key（`task.id` / `b.id`）と
   空状態の文言は変えない。
