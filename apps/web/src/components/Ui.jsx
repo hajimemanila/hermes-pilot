@@ -485,6 +485,106 @@ export function InlineError({ message, id, className = 'ak-error', style, polite
 }
 
 /**
+ * インラインエラーと再試行ボタンを組み合わせた共通プリミティブ。
+ * `InlineError` のライブリージョン（`role="alert"` / `polite` 時は `role="status"`）を保ちつつ、
+ * ワンタップで再取得できる回復導線を提供する。
+ * @param {{
+ *   message?: string|null,
+ *   onRetry?: Function,
+ *   retryLabel?: string,
+ *   retrying?: boolean,
+ *   polite?: boolean,
+ *   className?: string,
+ *   errorClassName?: string,
+ *   style?: React.CSSProperties,
+ * }} props
+ */
+export function ErrorRetry({
+  message,
+  onRetry,
+  retryLabel,
+  retrying = false,
+  polite = false,
+  className = '',
+  errorClassName = 'ak-error',
+  style,
+}) {
+  const { t } = useI18n()
+  const hasMessage = Boolean(message)
+  return (
+    <div className={`hm-error-retry${className ? ` ${className}` : ''}`} style={style}>
+      <InlineError message={message} className={errorClassName} polite={polite} />
+      {hasMessage && typeof onRetry === 'function' ? (
+        <button
+          type="button"
+          className="btn hm-btn-inner hm-error-retry-btn"
+          disabled={retrying}
+          aria-busy={retrying}
+          onClick={() => {
+            haptic('tap')
+            onRetry()
+          }}
+        >
+          {retrying ? <Spinner size={14} /> : null}
+          <span>{retryLabel ?? t('common.retry')}</span>
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * 非同期データ取得の loading / error / empty / success を一元描画する共通プリミティブ。
+ * `Loader`（`role="status"`）と `ErrorRetry`（`InlineError` 経由で `role="alert"`）を合成し、
+ * 読み込み中の誤った 0 件表示や再試行不能なエラー表示を防ぐ。
+ * @param {{
+ *   loading?: boolean,
+ *   error?: string|null,
+ *   onRetry?: Function,
+ *   loadingLabel?: string,
+ *   retryLabel?: string,
+ *   empty?: boolean,
+ *   emptyLabel?: string,
+ *   emptyNode?: React.ReactNode,
+ *   polite?: boolean,
+ *   className?: string,
+ *   children?: React.ReactNode | (() => React.ReactNode),
+ * }} props
+ */
+export function AsyncState({
+  loading = false,
+  error = null,
+  onRetry,
+  loadingLabel,
+  retryLabel,
+  empty = false,
+  emptyLabel,
+  emptyNode = null,
+  polite = false,
+  className = '',
+  children,
+}) {
+  if (loading) {
+    return <Loader label={loadingLabel} />
+  }
+  if (error) {
+    return (
+      <ErrorRetry
+        message={error}
+        onRetry={onRetry}
+        retryLabel={retryLabel}
+        polite={polite}
+        className={className}
+      />
+    )
+  }
+  if (empty) {
+    return emptyNode ?? (emptyLabel ? <div className="empty">{emptyLabel}</div> : null)
+  }
+  return typeof children === 'function' ? children() : children
+}
+
+/**
  * ラベルと入力コントロールを `htmlFor` + `useId()` で紐づける共通ラッパー。
  * `visuallyHiddenLabel` が true のときは `.sr-only` ラベルを Fragment で並べ、
  * コンパクトなツールバー（チャット入力・検索バー等）のフレックス配置を崩さない。

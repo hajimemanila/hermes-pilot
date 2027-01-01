@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { CloseActions } from '../components/CloseActions.jsx'
-import { FormField, Sheet, Spinner, relTime } from '../components/Ui.jsx'
+import { AsyncState, FormField, Sheet, Spinner, relTime } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { isAnswered } from '../lib/reviewView.js'
 import { localizeError } from '../i18n/lang.js'
@@ -27,6 +27,7 @@ const KIND_KEY = {
 export function InboxSheet({ onClose, notify, onChanged, focusTaskId = null }) {
   const { t } = useI18n()
   const [data, setData] = useState(null)
+  const [retrying, setRetrying] = useState(false)
   const [drafts, setDrafts] = useState({})
   const [busyId, setBusyId] = useState(null)
   const [showAnswered, setShowAnswered] = useState(false)
@@ -37,7 +38,8 @@ export function InboxSheet({ onClose, notify, onChanged, focusTaskId = null }) {
    */
   const applyInbox = useCallback((d, meta) => {
     if (meta?.error) {
-      setData({ ok: false, items: [], reason: meta.error?.message })
+      const e = meta.error
+      setData({ ok: false, code: e?.code, params: e?.params, error: e?.message, reason: e?.message, items: [] })
       return
     }
     if (d) setData(d)
@@ -47,6 +49,15 @@ export function InboxSheet({ onClose, notify, onChanged, focusTaskId = null }) {
     const r = await refreshSync('inbox')
     applyInbox(r.value, { error: r.error })
   }, [applyInbox])
+
+  const retry = useCallback(async () => {
+    setRetrying(true)
+    try {
+      await load()
+    } finally {
+      setRetrying(false)
+    }
+  }, [load])
 
   useEffect(() => {
     const off = subscribeSync('inbox', applyInbox)
@@ -191,32 +202,41 @@ export function InboxSheet({ onClose, notify, onChanged, focusTaskId = null }) {
     </div>
   )
 
+  const isLoading = data === null || retrying
+  const errorMsg = data && !data.ok ? localizeError(data) || t('inbox.failed') : null
+
   return (
     <Sheet title={title} onClose={onClose}>
-      {data && !data.ok ? <div className="empty">{localizeError(data) || t('inbox.failed')}</div> : null}
-      {!allItems.length && data?.ok ? <div className="empty">{t('inbox.empty')}</div> : null}
-      {focused ? (
-        <div className="row-sub" style={{ marginBottom: 8 }}>
-          {t('inbox.focused')}
-        </div>
-      ) : null}
+      <AsyncState
+        loading={isLoading}
+        error={errorMsg}
+        onRetry={retry}
+        empty={!allItems.length}
+        emptyLabel={t('inbox.empty')}
+      >
+        {focused ? (
+          <div className="row-sub" style={{ marginBottom: 8 }}>
+            {t('inbox.focused')}
+          </div>
+        ) : null}
 
-      {pending.map((it) => card(it, false))}
+        {pending.map((it) => card(it, false))}
 
-      {!pending.length && answeredAll.length && data?.ok ? (
-        <div className="empty">{t('inbox.allAnswered', { n: answeredAll.length })}</div>
-      ) : null}
+        {!pending.length && answeredAll.length && data?.ok ? (
+          <div className="empty">{t('inbox.allAnswered', { n: answeredAll.length })}</div>
+        ) : null}
 
-      {answeredAll.length ? (
-        <button
-          className="btn"
-          style={{ width: '100%', marginBottom: 10 }}
-          onClick={() => setShowAnswered((v) => !v)}
-        >
-          {answeredVisible ? t('inbox.hideAnswered') : t('inbox.showAnswered', { n: answeredAll.length })}
-        </button>
-      ) : null}
-      {answeredVisible ? answered.map((it) => card(it, true)) : null}
+        {answeredAll.length ? (
+          <button
+            className="btn"
+            style={{ width: '100%', marginBottom: 10 }}
+            onClick={() => setShowAnswered((v) => !v)}
+          >
+            {answeredVisible ? t('inbox.hideAnswered') : t('inbox.showAnswered', { n: answeredAll.length })}
+          </button>
+        ) : null}
+        {answeredVisible ? answered.map((it) => card(it, true)) : null}
+      </AsyncState>
 
       <div className="row-sub" style={{ padding: '6px 2px 18px', lineHeight: 1.7 }}>
         {t('inbox.note')}

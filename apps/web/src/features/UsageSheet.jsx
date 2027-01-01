@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Sheet, fmtNumber, relTime } from '../components/Ui.jsx'
+import { AsyncState, Sheet, fmtNumber, relTime } from '../components/Ui.jsx'
 import { fmtCost, fmtPct, fmtTokens, sep } from '../lib/format.js'
 import { localizeError } from '../i18n/lang.js'
 import { useI18n } from '../i18n/index.js'
@@ -13,18 +13,19 @@ import { MissionReceiptSheet } from './MissionReceiptSheet.jsx'
  * 上部の 1 タップ導線から完了レシート（SPEC-PILOT-V5 §3.3 ③ / D26③）を開ける。
  * `board` / `spec` は任意（渡されなければ全プロファイル合算のレシートになる）。
  */
-export function UsageSheet({ data, hours = 24, onClose, board = null, spec = null }) {
+export function UsageSheet({ data, loading = false, error = null, onRetry, hours = 24, onClose, board = null, spec = null }) {
   const { t } = useI18n()
   const totals = data?.totals
   const ok = Boolean(data?.ok)
+  const isLoading = loading || (data === null && !error)
+  const errorMsg = !isLoading && !ok ? localizeError(error || data) || t('usage.failed') : null
   const [receiptOpen, setReceiptOpen] = useState(false)
 
   return (
     <>
     <Sheet title={t('usage.title', { hours })} onClose={onClose}>
-      {!ok ? (
-        <div className="empty">{localizeError(data) || t('usage.failed')}</div>
-      ) : (
+      <AsyncState loading={isLoading} error={errorMsg} onRetry={onRetry}>
+        {ok ? (
         <>
           <button
             type="button"
@@ -123,7 +124,8 @@ export function UsageSheet({ data, hours = 24, onClose, board = null, spec = nul
             {t('usage.footnote')}
           </div>
         </>
-      )}
+        ) : null}
+      </AsyncState>
     </Sheet>
     {receiptOpen ? (
       <MissionReceiptSheet

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { useInstallState, swState } from '../lib/useInstallState.js'
 import { diagnosePwa } from '../lib/pwaDiagnose.js'
-import { FormField, RefreshButton, Sheet, Spinner, ToggleChip, ToggleChipGroup, fmtBytes, fmtDateTime, relTime } from '../components/Ui.jsx'
+import { AsyncState, FormField, RefreshButton, Sheet, Spinner, ToggleChip, ToggleChipGroup, fmtBytes, fmtDateTime, relTime } from '../components/Ui.jsx'
 import { haptic, isHapticEnabled, setHapticEnabled } from '../lib/haptic.js'
 import { getActiveVibe, onVibeChange } from '../lib/vibe.js'
 import { getActiveMotion, onMotionChange, setMotion } from '../lib/motion.js'
@@ -11,7 +11,7 @@ import { switchThemeWithTransition, switchVibeWithTransition } from '../lib/mode
 import { foldAudit } from '../lib/auditFold.js'
 import { readSnippetBars, setSnippetBar } from '../lib/snippetBars.js'
 import { useI18n } from '../i18n/index.js'
-import { LANGS } from '../i18n/lang.js'
+import { LANGS, localizeError } from '../i18n/lang.js'
 import { useTheme } from '../lib/useTheme.js'
 import { PipelinePanel } from './PipelinePanel.jsx'
 import { BOARD_KEY } from '../lib/repoPicker.js'
@@ -99,6 +99,8 @@ function SnippetsSection({ notify, lang, active = true }) {
   const { t } = useI18n()
   const [kind, setKind] = useState('chat')
   const [data, setData] = useState({ chat: null, term: null })
+  const [loadingByKind, setLoadingByKind] = useState({ chat: true, term: true })
+  const [errorByKind, setErrorByKind] = useState({ chat: null, term: null })
   const [draft, setDraft] = useState({ label: '', text: '', hot: false, run: true })
   const [edit, setEdit] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -121,14 +123,25 @@ function SnippetsSection({ notify, lang, active = true }) {
 
   const load = useCallback(
     async ({ silent = false } = {}) => {
+      if (!silent) {
+        setLoadingByKind((prev) => ({ ...prev, [kind]: true }))
+        setErrorByKind((prev) => ({ ...prev, [kind]: null }))
+      }
       try {
         const d = await api(`${path}?lang=${encodeURIComponent(lang)}`)
         setData((prev) => ({ ...prev, [kind]: d }))
+        setErrorByKind((prev) => ({ ...prev, [kind]: null }))
       } catch (e) {
+        setErrorByKind((prev) => ({
+          ...prev,
+          [kind]: localizeError(e) || e?.message || t('common.error'),
+        }))
         if (!silent) notify(e.message)
+      } finally {
+        setLoadingByKind((prev) => ({ ...prev, [kind]: false }))
       }
     },
-    [path, kind, lang, notify],
+    [path, kind, lang, notify, t],
   )
 
   useEffect(() => {
@@ -359,6 +372,11 @@ function SnippetsSection({ notify, lang, active = true }) {
         </ToggleChip>
       </ToggleChipGroup>
 
+      <AsyncState
+        loading={!cur && Boolean(loadingByKind[kind])}
+        error={!cur ? errorByKind[kind] : null}
+        onRetry={() => load()}
+      >
       <div className="list-head">
         <span>{t('settings.snippetBuiltin')}</span>
       </div>
@@ -520,6 +538,7 @@ function SnippetsSection({ notify, lang, active = true }) {
           {busy ? t('settings.saving') : t('settings.snippetAdd')}
         </button>
       </div>
+      </AsyncState>
 
       <div className="row-sub" style={{ padding: '10px 6px 0', lineHeight: 1.7 }}>
         {t('settings.snippetHint')}
@@ -562,8 +581,10 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
   /** 監査ログ 9 件目以降の展開状態（SPEC §3.4）。 */
   const [auditExpanded, setAuditExpanded] = useState(false)
   const [log, setLog] = useState(null)
-  const [logName, setLogName] = useState('gateway')
-  const [sessions, setSessions] = useState([])
+  const [loadingLogs, setLoadingLogs] = useState({})
+  const [sessions, setSessions] = useState(null)
+  const [sessionsLoading, setSessionsLoading] = useState(true)
+  const [sessionsError, setSessionsError] = useState(null)
   const [hapticOn, setHapticOn] = useState(() => isHapticEnabled())
   // Vibe Mode と効果音（SPEC-PILOT-V5 §3.1 / D24）。切替はその場で `<html data-vibe>` に効く
   const [vibeMode, setVibeMode] = useState(() => getActiveVibe())
@@ -736,8 +757,22 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
   )
 
   const loadSessions = useCallback(
-    () => api('/api/sessions?limit=5').then((d) => setSessions(d.sessions ?? [])).catch(() => {}),
-    [],
+    async ({ silent = false } = {}) => {
+      if (!silent) {
+        setSessionsLoading(true)
+        setSessionsError(null)
+      }
+      try {
+        const d = await api('/api/sessions?limit=5')
+        setSessions(d.sessions ?? [])
+        setSessionsError(null)
+      } catch (e) {
+        setSessionsError(localizeError(e) || e?.message || t('common.error'))
+      } finally {
+        setSessionsLoading(false)
+      }
+    },
+    [t],
   )
   useEffect(() => {
     loadAudit()
@@ -749,7 +784,7 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
     if (!repoQueueRef.current.hasPending() && !scanDirQueueRef.current.hasPending()) {
       loadRepos({ silent: true })
     }
-    loadSessions()
+    loadSessions({ silent: true })
   }, { active })
 
   useEffect(() => {
@@ -766,11 +801,19 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
   }, [])
 
   const openLog = async (name) => {
+    if (loadingLogs[name]) return
+    setLoadingLogs((prev) => ({ ...prev, [name]: true }))
     try {
       const d = await api(`/api/logs?file=${encodeURIComponent(name)}&lines=200`)
       setLog({ name: d.file, text: d.text })
     } catch (e) {
       notify(e.message)
+    } finally {
+      setLoadingLogs((prev) => {
+        const next = { ...prev }
+        delete next[name]
+        return next
+      })
     }
   }
 
@@ -1142,19 +1185,26 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
           <span>{t('settings.logs')}</span>
         </div>
         <div className="row">
-          {['gateway', 'errors', 'agent'].map((n) => (
-            <button
-              key={n}
-              className="chip"
-              onClick={() => {
-                haptic('tap')
-                openLog(n)
-              }}
-              style={{ marginRight: 6 }}
-            >
-              {n}.log
-            </button>
-          ))}
+          {['gateway', 'errors', 'agent'].map((n) => {
+            const isBusy = Boolean(loadingLogs[n])
+            return (
+              <button
+                key={n}
+                type="button"
+                className="chip hm-btn-inner"
+                disabled={isBusy}
+                aria-busy={isBusy}
+                onClick={() => {
+                  haptic('tap')
+                  openLog(n)
+                }}
+                style={{ marginRight: 6 }}
+              >
+                {isBusy ? <Spinner size={12} /> : null}
+                <span>{n}.log</span>
+              </button>
+            )
+          })}
         </div>
 
         <div className="list-head">
@@ -1307,20 +1357,27 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
         <div className="list-head">
           <span>{t('settings.recentSessions')}</span>
         </div>
-        <div className="list">
-          {sessions.map((s) => (
-            <div key={s.id} className="row static">
-              <span className={`dot ${s.active ? 'running' : 'done'}`} />
-              <span className="row-main">
-                <span className="row-title">{s.title ?? s.id}</span>
-                <span className="row-sub">
-                  {s.source} {sep()} {s.messages} msg {sep()} {s.lastActivity ?? ''}
+        <AsyncState
+          loading={sessions === null && sessionsLoading}
+          error={sessions === null ? sessionsError : null}
+          onRetry={() => loadSessions()}
+          empty={Array.isArray(sessions) && !sessions.length}
+          emptyLabel={t('settings.none')}
+        >
+          <div className="list">
+            {(sessions ?? []).map((s) => (
+              <div key={s.id} className="row static">
+                <span className={`dot ${s.active ? 'running' : 'done'}`} />
+                <span className="row-main">
+                  <span className="row-title">{s.title ?? s.id}</span>
+                  <span className="row-sub">
+                    {s.source} {sep()} {s.messages} msg {sep()} {s.lastActivity ?? ''}
+                  </span>
                 </span>
-              </span>
-            </div>
-          ))}
-          {!sessions.length ? <div className="empty">{t('settings.none')}</div> : null}
-        </div>
+              </div>
+            ))}
+          </div>
+        </AsyncState>
 
         <div className="row-sub" style={{ padding: '10px 0 0', lineHeight: 1.7 }}>
           {t('settings.about', { version: '0.3.2' })}{' '}
