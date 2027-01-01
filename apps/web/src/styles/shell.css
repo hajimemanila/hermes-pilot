@@ -245,6 +245,9 @@ button.t-pill:active {
   top: calc(8px + var(--safe-t));
   left: calc(8px + var(--safe-l));
   z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: 10px;
   background: var(--accent);
