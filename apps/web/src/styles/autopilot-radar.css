@@ -401,6 +401,30 @@ html[data-vibe='serotonin'] .ap-radar-nudge-pin {
 .ap-xray-badge.err { background: var(--danger-bg); color: var(--danger-fg); }
 .ap-xray-badge.warn { background: var(--warn-bg, rgba(245, 158, 11, 0.16)); color: var(--warn-fg, var(--warn)); }
 
+.ap-xray-retry {
+  position: relative;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--danger-line);
+  background: transparent;
+  color: var(--danger-fg);
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.ap-xray-retry::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  min-width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
 .ap-xray-cmd {
   padding: 3px 6px;
   border-radius: 6px;

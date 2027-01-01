@@ -35,6 +35,7 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
   const [memos, setMemos] = useState([])
   const [reports, setReports] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all') // 'all' | 'pinned' | 'report' | `tag:${name}`
   const [quickText, setQuickText] = useState('')
@@ -56,8 +57,14 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
       // COH-2: 完了報告の実エンドポイントは `/api/review/chat-reports`（`{ items: [...] }`）。
       // 以前は存在しない `/api/chat-reports` を叩いていて、未読報告が常に 0 件だった。
       const [mRes, rRes] = await Promise.allSettled([api('/api/memos'), api('/api/review/chat-reports?limit=20')])
+      let ok = true
       if (mRes.status === 'fulfilled' && Array.isArray(mRes.value?.memos)) {
         setMemos(mRes.value.memos)
+        setLoadError(null)
+      } else {
+        ok = false
+        const reason = mRes.status === 'rejected' ? mRes.reason?.message : null
+        setLoadError(reason || t('notes.loadFailed'))
       }
       if (rRes.status === 'fulfilled' && Array.isArray(rRes.value?.items)) {
         // カルテ側の形（`{ at, sessionId, taskId, label, text }`）をメモ化 UI の形へ寄せる
@@ -71,10 +78,14 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
           })),
         )
       }
+      return ok
+    } catch (e) {
+      setLoadError(e?.message || t('notes.loadFailed'))
+      return false
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     loadAll()
@@ -146,29 +157,43 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
   const togglePin = useCallback(async (memo, e) => {
     e?.stopPropagation?.()
     haptic('tap')
-    const nextPinned = !memo.pinned
+    const prevPinned = Boolean(memo.pinned)
+    const nextPinned = !prevPinned
     setMemos((prev) => prev.map((m) => (m.id === memo.id ? { ...m, pinned: nextPinned } : m)))
-    const res = await api(`/api/memos/${encodeURIComponent(memo.id)}`, {
-      method: 'PATCH',
-      body: { pinned: nextPinned },
-    })
-    if (res?.memo) loadAll()
-  }, [loadAll])
+    try {
+      const res = await api(`/api/memos/${encodeURIComponent(memo.id)}`, {
+        method: 'PATCH',
+        body: { pinned: nextPinned },
+      })
+      if (res?.memo) loadAll()
+    } catch (err) {
+      setMemos((prev) => prev.map((m) => (m.id === memo.id ? { ...m, pinned: prevPinned } : m)))
+      haptic('error')
+      notify?.(err?.message || t('common.error'))
+    }
+  }, [loadAll, notify, t])
 
   const toggleChecklistItem = useCallback(async (memo, itemId, e) => {
     e?.stopPropagation?.()
     haptic('tap')
-    const targetItem = (memo.checklist || []).find((c) => c.id === itemId)
+    const prevList = (memo.checklist || []).map((c) => ({ ...c }))
+    const targetItem = prevList.find((c) => c.id === itemId)
     if (targetItem && !targetItem.done) {
       celebrate('spark', { x: e?.clientX, y: e?.clientY, sound: false })
     }
-    const nextList = (memo.checklist || []).map((c) => (c.id === itemId ? { ...c, done: !c.done } : c))
+    const nextList = prevList.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c))
     setMemos((prev) => prev.map((m) => (m.id === memo.id ? { ...m, checklist: nextList } : m)))
-    await api(`/api/memos/${encodeURIComponent(memo.id)}`, {
-      method: 'PATCH',
-      body: { checklist: nextList },
-    })
-  }, [])
+    try {
+      await api(`/api/memos/${encodeURIComponent(memo.id)}`, {
+        method: 'PATCH',
+        body: { checklist: nextList },
+      })
+    } catch (err) {
+      setMemos((prev) => prev.map((m) => (m.id === memo.id ? { ...m, checklist: prevList } : m)))
+      haptic('error')
+      notify?.(err?.message || t('common.error'))
+    }
+  }, [notify, t])
 
   const saveReportAsMemo = useCallback(async (r) => {
     const key = r.key || `${r.at || ''}:${r.title || ''}`
@@ -512,7 +537,23 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
 
       {loading ? <Loader label={t('common.loading')} /> : null}
 
-      {!loading && !filteredMemos.length ? <div className="empty">{t('notes.empty')}</div> : null}
+      {!loading && loadError ? (
+        <div className="memos-load-error" role="alert">
+          <span className="memos-load-error-text">{loadError}</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              haptic('tap')
+              loadAll()
+            }}
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      ) : null}
+
+      {!loading && !loadError && !filteredMemos.length ? <div className="empty">{t('notes.empty')}</div> : null}
 
       {/* Keep 風カードグリッド（view-one / view-two / view-list） */}
       <div className={`memos-grid view-${view}`}>

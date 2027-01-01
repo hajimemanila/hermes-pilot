@@ -424,7 +424,7 @@ export function LiveStudioCard({
 
   const compare = stage?.compareItem
   const afterSrc = compare ? `/api/review/${encodeURIComponent(compare.id)}/image` : null
-  const queuedCount = (Array.isArray(nudges) ? nudges : []).filter((n) => n && n.status !== 'applied').length
+  const queuedCount = (Array.isArray(nudges) ? nudges : []).filter((n) => n && n.status === 'queued').length
   const fileChanges = stage?.live?.telemetry?.fileChanges || null
   const answeredReviews = (Array.isArray(reviewItems) ? reviewItems : []).filter(
     (r) => String(r?.status || '').toLowerCase() === 'done',
@@ -530,18 +530,26 @@ export function LiveStudioCard({
           previewShotUrl={afterSrc}
           onFocusReview={onFocusReview}
           nudges={nudges}
+          onSendNudge={onSendNudge}
         />
 
         {memoOpen ? (
           <form
             className="ap-remix-note-row"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault()
-              if (memoText.trim()) {
-                if (onSendNudge) onSendNudge(memoText.trim())
-                else onSaveMemo?.(memoText.trim())
+              const clean = memoText.trim()
+              if (!clean) return
+              if (onSendNudge) {
+                onSendNudge(clean)
                 setMemoText('')
                 setMemoOpen(false)
+              } else if (onSaveMemo) {
+                const ok = await onSaveMemo(clean)
+                if (ok !== false) {
+                  setMemoText('')
+                  setMemoOpen(false)
+                }
               }
             }}
           >

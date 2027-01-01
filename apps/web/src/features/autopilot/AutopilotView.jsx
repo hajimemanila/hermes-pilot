@@ -40,6 +40,7 @@ const EMPTY_NUDGES = []
 export function AutopilotView({ overview, notify, onSwitchCockpit }) {
   const { t, lang } = useI18n()
   const [boards, setBoards] = useState([])
+  const [boardsError, setBoardsError] = useState(null)
   const [board, setBoard] = useState(() => {
     try {
       return localStorage.getItem(AP_BOARD_KEY) || overview?.board || null
@@ -81,11 +82,14 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
       const res = await api('/api/boards')
       const list = Array.isArray(res?.boards) ? res.boards : []
       setBoards(list)
+      setBoardsError(null)
       if (!board && list[0]?.slug) selectBoard(list[0].slug)
-    } catch {
-      /* noop */
+      return true
+    } catch (e) {
+      setBoardsError(e?.message || t('autopilot.project.loadFailed'))
+      return false
     }
-  }, [board, selectBoard])
+  }, [board, selectBoard, t])
 
   useEffect(() => {
     loadBoards()
@@ -276,20 +280,23 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
   )
 
   const handleSendNudge = useCallback(
-    async (text) => {
+    async (text, retryId = null) => {
       const clean = String(text || '').trim()
-      if (!clean) return
+      if (!clean) return false
       const boardKey = board || overview?.board || 'default'
       const openTaskId =
         stage.activeTask?.id ||
         tasks.find((tk) => ['running', 'ready', 'blocked', 'in_progress'].includes(String(tk?.status || '').toLowerCase()))?.id ||
         null
 
+      let memoOk = false
+      let commentOk = false
       try {
         await api('/api/memos', {
           method: 'POST',
           body: { title: clean.slice(0, 48), body: clean, tags: ['autopilot', 'nudge'] },
         })
+        memoOk = true
         emitHmEvent(HM_EVENTS.MEMOS_CHANGED)
       } catch {
         /* best effort memo persistence */
@@ -300,16 +307,19 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
             method: 'POST',
             body: { body: `[LIVE NUDGE] ${clean}`, by: 'mobile' },
           })
+          commentOk = true
         } catch {
           /* task comment may fail if task just completed; memo still holds nudge */
         }
       }
+      const delivered = memoOk || commentOk
+      const status = delivered ? 'queued' : 'failed'
       const entry = {
-        id: `n-${Date.now()}`,
+        id: retryId || `n-${Date.now()}`,
         text: clean,
         at: Date.now(),
         taskId: openTaskId,
-        status: 'queued',
+        status,
       }
       setRunAnchor((prev) => {
         const base = prev || {
@@ -318,11 +328,22 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
           maxTokens: 0,
           nudges: [],
         }
-        const next = { ...base, nudges: [...(base.nudges || []).slice(-9), entry] }
+        const prevNudges = Array.isArray(base.nudges) ? base.nudges : []
+        const nextNudges =
+          retryId && prevNudges.some((n) => n.id === retryId)
+            ? prevNudges.map((n) => (n.id === retryId ? entry : n))
+            : [...prevNudges.slice(-9), entry]
+        const next = { ...base, nudges: nextNudges }
         writeAutopilotRunAnchor(boardKey, next)
         return next
       })
-      notify?.(t('autopilot.nudge.queuedToast'))
+      if (delivered) {
+        notify?.(t('autopilot.nudge.queuedToast'))
+      } else {
+        haptic('error')
+        notify?.(t('autopilot.nudge.failedToast'))
+      }
+      return delivered
     },
     [board, overview?.board, stage.activeTask?.id, stage.runKey, stage.runStartedAt, tasks, notify, t],
   )
@@ -367,7 +388,7 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
   }
 
   const handleSaveMemo = async (memoText) => {
-    if (!memoText) return
+    if (!memoText) return false
     try {
       await api('/api/memos', {
         method: 'POST',
@@ -375,8 +396,11 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
       })
       emitHmEvent(HM_EVENTS.MEMOS_CHANGED)
       notify?.(t('autopilot.memoSaved'))
-    } catch {
-      /* noop */
+      return true
+    } catch (e) {
+      haptic('error')
+      notify?.(e?.message || t('common.error'))
+      return false
     }
   }
 
@@ -421,6 +445,21 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
         preview={preview}
         onOpenPicker={() => setPickerOpen(true)}
       />
+      {boardsError && (
+        <div className="ap-boards-error" role="alert">
+          <span className="ap-boards-error-text">{boardsError}</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              haptic('tap')
+              loadBoards()
+            }}
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      )}
       {stage.act === 'deck' && (
         <AutopilotDeck
           cards={stage.cards}
