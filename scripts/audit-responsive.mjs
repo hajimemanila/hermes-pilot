@@ -480,13 +480,24 @@ async function measureInPage() {
     return `${el.tagName.toLowerCase()}${cls}${text ? ` "${text}"` : ''}`
   }
 
+  const isVisuallyHidden = (el, cs, r) => {
+    if (el.classList?.contains('sr-only')) return true
+    if (r.width <= 1 && r.height <= 1) {
+      if (cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)') return true
+    }
+    return false
+  }
+
   const visible = (el) => {
-    if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false
+    const cs = getComputedStyle(el)
+    if (el.offsetParent === null && cs.position !== 'fixed') return false
     const r = el.getBoundingClientRect()
     if (!(r.width > 0 && r.height > 0)) return false
     // タブを切り替えても React はペインをマウントしたまま `.pane-host.is-hidden`
     // （visibility: hidden）に退避させる。見えない・タップできない要素は数えない。
-    return getComputedStyle(el).visibility === 'visible'
+    if (cs.visibility !== 'visible') return false
+    if (isVisuallyHidden(el, cs, r)) return false
+    return true
   }
 
   // 文字切れ: 「テキストだけを持つ葉」の箱より中身（文字）が広い要素。
@@ -538,46 +549,7 @@ async function measureInPage() {
   const hitBox = (el, r) => {
     let width = r.width
     let height = r.height
-    for (const pseudo of ['::before', '::after']) {
-      const cs = getComputedStyle(el, pseudo)
-      if (!cs) continue
-      const content = cs.content
-      if (!content || content === 'none' || content === 'normal') continue
-      if (cs.display === 'none' || cs.pointerEvents === 'none') continue
-      const pw = Number.parseFloat(cs.width)
-      const ph = Number.parseFloat(cs.height)
-      if (Number.isFinite(pw) && pw > width) width = pw
-      if (Number.isFinite(ph) && ph > height) height = ph
-    }
-    if (width === r.width && height === r.height) return { width, height }
-
     const own = getComputedStyle(el)
-    if (own.overflowX !== 'visible') width = r.width
-    if (own.overflowY !== 'visible') height = r.height
-
-    // 祖先のクリップ領域（スクロール領域）を積む
-    let clipL = -Infinity
-    let clipT = -Infinity
-    let clipR = Infinity
-    let clipB = Infinity
-    for (let p = el.parentElement; p; p = p.parentElement) {
-      const cs = getComputedStyle(p)
-      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue
-      const pr = p.getBoundingClientRect()
-      if (cs.overflowX !== 'visible') {
-        clipL = Math.max(clipL, pr.left + p.clientLeft)
-        clipR = Math.min(clipR, pr.left + p.clientLeft + p.clientWidth)
-      }
-      if (cs.overflowY !== 'visible') {
-        clipT = Math.max(clipT, pr.top + p.clientTop)
-        clipB = Math.min(clipB, pr.top + p.clientTop + p.clientHeight)
-      }
-    }
-    const boxVisible = r.left >= clipL - 0.5 && r.right <= clipR + 0.5 && r.top >= clipT - 0.5 && r.bottom <= clipB + 0.5
-    if (!boxVisible) return { width, height }
-
-    const cx = r.left + r.width / 2
-    const cy = r.top + r.height / 2
     const onScreen = (x, y) => x >= 0 && y >= 0 && x <= window.innerWidth - 1 && y <= window.innerHeight - 1
     // 固定された下部ナビ等に覆われているだけなら、スクロールすれば当たるので違反にしない。
     // 隣のボタンが食っている（同じスクロール面の兄弟）場合は本当に押せないので違反にする。
@@ -594,14 +566,100 @@ async function measureInPage() {
       if (hit === el || el.contains(hit)) return true
       return underFixed(hit)
     }
-    const [left, right, top, bottom] = [
-      [cx - width / 2 + 1, cy],
-      [cx + width / 2 - 1, cy],
-      [cx, cy - height / 2 + 1],
-      [cx, cy + height / 2 - 1],
-    ]
-    if (onScreen(left[0], left[1]) && onScreen(right[0], right[1]) && !(taps(...left) && taps(...right))) width = r.width
-    if (onScreen(top[0], top[1]) && onScreen(bottom[0], bottom[1]) && !(taps(...top) && taps(...bottom))) height = r.height
+    const isClippedByAncestors = (startNode, box) => {
+      let clipL = -Infinity
+      let clipT = -Infinity
+      let clipR = Infinity
+      let clipB = Infinity
+      for (let p = startNode; p; p = p.parentElement) {
+        const cs = getComputedStyle(p)
+        if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue
+        const pr = p.getBoundingClientRect()
+        if (cs.overflowX !== 'visible') {
+          clipL = Math.max(clipL, pr.left + p.clientLeft)
+          clipR = Math.min(clipR, pr.left + p.clientLeft + p.clientWidth)
+        }
+        if (cs.overflowY !== 'visible') {
+          clipT = Math.max(clipT, pr.top + p.clientTop)
+          clipB = Math.min(clipB, pr.top + p.clientTop + p.clientHeight)
+        }
+      }
+      return !(box.left >= clipL - 0.5 && box.right <= clipR + 0.5 && box.top >= clipT - 0.5 && box.bottom <= clipB + 0.5)
+    }
+
+    for (const pseudo of ['::before', '::after']) {
+      const cs = getComputedStyle(el, pseudo)
+      if (!cs) continue
+      const content = cs.content
+      if (!content || content === 'none' || content === 'normal') continue
+      if (cs.display === 'none' || cs.pointerEvents === 'none') continue
+      const pw = Number.parseFloat(cs.width)
+      const ph = Number.parseFloat(cs.height)
+      let candW = Number.isFinite(pw) && pw > r.width ? pw : r.width
+      let candH = Number.isFinite(ph) && ph > r.height ? ph : r.height
+      if (candW === r.width && candH === r.height) continue
+
+      const isAbs = cs.position === 'absolute'
+      const cb = isAbs
+        ? own.position !== 'static'
+          ? el
+          : el.offsetParent || document.documentElement
+        : el
+      if (cb === el) {
+        if (own.overflowX !== 'visible') candW = r.width
+        if (own.overflowY !== 'visible') candH = r.height
+      }
+
+      // position: absolute な疑似要素は包含ブロック（cb）と計算済み top/left/right/bottom + transform から実矩形を算出する
+      const pseudoW = Number.isFinite(pw) && pw > 0 ? pw : candW
+      const pseudoH = Number.isFinite(ph) && ph > 0 ? ph : candH
+      let pLeft = r.left + r.width / 2 - pseudoW / 2
+      let pTop = r.top + r.height / 2 - pseudoH / 2
+      if (isAbs && cb) {
+        const cbRect = cb.getBoundingClientRect()
+        const cbLeft = cbRect.left + cb.clientLeft
+        const cbTop = cbRect.top + cb.clientTop
+        const cbW = cb.clientWidth
+        const cbH = cb.clientHeight
+        const leftPx = Number.parseFloat(cs.left)
+        const rightPx = Number.parseFloat(cs.right)
+        const topPx = Number.parseFloat(cs.top)
+        const bottomPx = Number.parseFloat(cs.bottom)
+        if (Number.isFinite(leftPx)) pLeft = cbLeft + leftPx
+        else if (Number.isFinite(rightPx)) pLeft = cbLeft + cbW - rightPx - pseudoW
+        if (Number.isFinite(topPx)) pTop = cbTop + topPx
+        else if (Number.isFinite(bottomPx)) pTop = cbTop + cbH - bottomPx - pseudoH
+        if (cs.transform && cs.transform !== 'none' && typeof window.DOMMatrixReadOnly === 'function') {
+          try {
+            const m = new window.DOMMatrixReadOnly(cs.transform)
+            pLeft += m.m41
+            pTop += m.m42
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+
+      const clipped = isClippedByAncestors(cb === el ? el.parentElement : cb.parentElement, r)
+      if (!clipped) {
+        const pCx = pLeft + pseudoW / 2
+        const pCy = pTop + pseudoH / 2
+        const [left, right, top, bottom] = [
+          [pLeft + 1, pCy],
+          [pLeft + pseudoW - 1, pCy],
+          [pCx, pTop + 1],
+          [pCx, pTop + pseudoH - 1],
+        ]
+        if (candW > r.width && onScreen(left[0], left[1]) && onScreen(right[0], right[1]) && !(taps(...left) && taps(...right))) {
+          candW = r.width
+        }
+        if (candH > r.height && onScreen(top[0], top[1]) && onScreen(bottom[0], bottom[1]) && !(taps(...top) && taps(...bottom))) {
+          candH = r.height
+        }
+      }
+      if (candW > width) width = candW
+      if (candH > height) height = candH
+    }
     return { width, height }
   }
 
@@ -616,6 +674,15 @@ async function measureInPage() {
     if (tapSeen.size >= 12) break
     if (!visible(el)) continue
     if (el.disabled) continue
+    const elCs = getComputedStyle(el)
+    if (elCs.pointerEvents === 'none' || Number.parseFloat(elCs.opacity) === 0) continue
+    const elRect = el.getBoundingClientRect()
+    if (
+      elCs.position === 'fixed' &&
+      (elRect.bottom <= 0 || elRect.right <= 0 || elRect.top >= window.innerHeight || elRect.left >= window.innerWidth)
+    ) {
+      continue
+    }
     // xterm が文字入力を受けるための不可視の textarea（見た目のタップ対象ではない）
     if (el.classList.contains('xterm-helper-textarea')) continue
     // チェックボックス・ラジオは <label> で行ごと包んで当たり判定にしている。
