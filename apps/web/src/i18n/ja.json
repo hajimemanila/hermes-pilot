@@ -159,6 +159,7 @@
   "chat.sessionCreateFailed": "セッションを作成できませんでした",
   "chat.sendFailed": "送信に失敗: {message}",
   "chat.interrupted": "中断しました",
+  "chat.interruptFailed": "中断に失敗: {message}",
   "chat.newChatWith": "{target} で新しい会話",
   "chat.cannotOpen": "この会話は開けません",
   "chat.openFailed": "開けませんでした: {message}",

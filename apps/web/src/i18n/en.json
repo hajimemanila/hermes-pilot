@@ -159,6 +159,7 @@
   "chat.sessionCreateFailed": "Could not create the session",
   "chat.sendFailed": "Send failed: {message}",
   "chat.interrupted": "Interrupted",
+  "chat.interruptFailed": "Interrupt failed: {message}",
   "chat.newChatWith": "{target} — new conversation",
   "chat.cannotOpen": "This conversation cannot be opened",
   "chat.openFailed": "Could not open: {message}",
