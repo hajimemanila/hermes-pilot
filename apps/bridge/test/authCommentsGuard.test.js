@@ -77,6 +77,24 @@ function extractJsDocBefore(content, markerRe) {
   return lines.slice(start, end + 1).join('\n')
 }
 
+/**
+ * Extract the first `console.log(...)` line following a marker line.
+ * @param {string} content
+ * @param {RegExp} markerRe
+ * @returns {string}
+ */
+function extractConsoleLogAfter(content, markerRe) {
+  const lines = content.split(/\r?\n/)
+  const idx = lines.findIndex((line) => markerRe.test(line))
+  if (idx === -1) return ''
+  for (let i = idx + 1; i < lines.length; i += 1) {
+    if (/^\s*console\.log\(/.test(lines[i])) {
+      return lines[i]
+    }
+  }
+  return ''
+}
+
 const TARGET_CHECKS = [
   {
     file: 'apps/bridge/src/auth.js',
@@ -126,29 +144,67 @@ const TARGET_CHECKS = [
     forbidden: [/\?pair=<one-time token>/, /\?pair=/],
     required: [/\?token=<code>/],
   },
+  {
+    id: 'scripts/revoke.mjs#jsdoc',
+    file: 'scripts/revoke.mjs',
+    extract: extractLeadingJsDoc,
+    forbidden: [/再起動は不要/],
+    required: [/メモリ/, /hermes-pilot service restart/, /停止・再起動/],
+  },
+  {
+    id: 'scripts/revoke.mjs#output',
+    file: 'scripts/revoke.mjs',
+    extract: (content) => extractConsoleLogAfter(content, /store\.sessions\s*=\s*\{\}/),
+    forbidden: [/再起動は不要/],
+    required: [/hermes-pilot service restart/, /停止・再起動/],
+  },
+  {
+    file: 'apps/bridge/src/hermes.js',
+    extract: extractLeadingJsDoc,
+    forbidden: [/2\.[^\n]*env\s*も(?:このファイル|`?hermes-token`?)も無い場合だけ/],
+    required: [
+      /2\.[^\n]*hermes-token[^\n]*HERMES_DASHBOARD_SESSION_TOKEN/,
+      /3\.[^\n]*SPA HTML[^\n]*env\s*も\s*`?hermes-token`?\s*も無い場合だけ/,
+    ],
+  },
+  {
+    id: 'apps/bridge/src/server/api-boards.js#feed',
+    file: 'apps/bridge/src/server/api-boards.js',
+    extract: (content) => extractCommentAbove(content, /b === 'feed' && req\.method === 'GET'/),
+    forbidden: [/監視\s*cron/],
+    required: [/review-watcher/],
+  },
+  {
+    id: 'apps/bridge/src/server/api-boards.js#chat-report',
+    file: 'apps/bridge/src/server/api-boards.js',
+    extract: (content) => extractCommentAbove(content, /b === 'chat-report' && req\.method === 'GET'/),
+    forbidden: [/監視\s*cron/],
+    required: [/review-watcher/],
+  },
 ]
 
 /**
  * Validate a single target spec against file content.
- * @param {{ file: string, extract: (c: string) => string, forbidden: RegExp[], required: RegExp[] }} spec
+ * @param {{ id?: string, file: string, extract: (c: string) => string, forbidden: RegExp[], required: RegExp[] }} spec
  * @param {string} content
  * @returns {string[]}
  */
 function checkCommentSpec(spec, content) {
   const violations = []
+  const label = spec.id ?? spec.file
   const block = spec.extract(content)
   if (!block) {
-    violations.push(`${spec.file}: target comment/docstring block not found`)
+    violations.push(`${label}: target comment/docstring block not found`)
     return violations
   }
   for (const re of spec.forbidden) {
     if (re.test(block)) {
-      violations.push(`${spec.file}: comment block matches forbidden pattern ${re}`)
+      violations.push(`${label}: comment block matches forbidden pattern ${re}`)
     }
   }
   for (const re of spec.required) {
     if (!re.test(block)) {
-      violations.push(`${spec.file}: comment block missing expected pattern ${re}`)
+      violations.push(`${label}: comment block missing expected pattern ${re}`)
     }
   }
   return violations
@@ -173,13 +229,30 @@ test('checkCommentSpec flags stale auth, pairing, and rate-limit comment regress
     ['apps/bridge/src/http/rate-limit.js', '/**\n * 混ぜると通常操作が 10 回で詰まる。\n */\nconst x = []\nexport function loginAllowed() {}'],
     ['apps/bridge/src/qr.js', '/**\n * `https://<host>/?token=<64hex>`\n */'],
     ['apps/bridge/src/pair-codes.js', '/**\n * SPEC §8.2 の `?pair=<one-time token>`\n */'],
+    ['scripts/revoke.mjs#jsdoc', '/**\n * 全端末をログアウト（ブリッジの再起動は不要）\n */'],
+    [
+      'scripts/revoke.mjs#output',
+      "store.sessions = {}\nfs.writeFileSync(file, '{}')\nconsole.log('[revoke] 1 台の端末セッションを失効させました（ブリッジの再起動は不要）')",
+    ],
+    [
+      'apps/bridge/src/hermes.js',
+      '/**\n * 2. plugin 所有の `hermes-token`（`hermes-pilot token set` が 0600 で書く。env もこのファイルも無い場合だけ）\n * 3. ダッシュボードの SPA HTML（フォールバック）\n */',
+    ],
+    [
+      'apps/bridge/src/server/api-boards.js#feed',
+      "// /api/review/feed … 作業フィード（監視 cron が書く 1 行ログ）\nif (b === 'feed' && req.method === 'GET') {",
+    ],
+    [
+      'apps/bridge/src/server/api-boards.js#chat-report',
+      "// /api/review/chat-report … 完了報告\n// （監視 cron が起票元の会話へ返す 1 行）\nif (b === 'chat-report' && req.method === 'GET') {",
+    ],
   ]
 
-  for (const [file, sample] of samples) {
-    const spec = TARGET_CHECKS.find((s) => s.file === file)
-    assert.ok(spec, `spec should exist for ${file}`)
+  for (const [key, sample] of samples) {
+    const spec = TARGET_CHECKS.find((s) => (s.id ?? s.file) === key)
+    assert.ok(spec, `spec should exist for ${key}`)
     const violations = checkCommentSpec(spec, sample)
-    assert.ok(violations.length > 0, `expected stale comment violation for ${file}`)
+    assert.ok(violations.length > 0, `expected stale comment violation for ${key}`)
   }
 })
 
@@ -200,4 +273,21 @@ test('checkCommentSpec ignores runtime code references outside comment blocks', 
     "export function pairingTargets({ token }) { return `?token=${token}` }",
   ].join('\n')
   assert.deepEqual(checkCommentSpec(qrSpec, qrSample), [])
+
+  const revokeOutSpec = TARGET_CHECKS.find((s) => s.id === 'scripts/revoke.mjs#output')
+  const revokeOutSample = [
+    "const unrelated = '再起動は不要'",
+    'store.sessions = {}',
+    'fs.writeFileSync(file, JSON.stringify(store))',
+    'console.log(`[revoke] 1 台の端末セッションを消去しました。反映するには \\`hermes-pilot service restart\\`（手動起動の場合はブリッジを停止・再起動）を実行してください`)',
+  ].join('\n')
+  assert.deepEqual(checkCommentSpec(revokeOutSpec, revokeOutSample), [])
+
+  const boardsFeedSpec = TARGET_CHECKS.find((s) => s.id === 'apps/bridge/src/server/api-boards.js#feed')
+  const boardsFeedSample = [
+    "const legacyNote = '監視 cron'",
+    '// /api/review/feed … 作業フィード（ブリッジ内蔵の review-watcher が書く 1 行ログ）',
+    "if (b === 'feed' && req.method === 'GET') { const x = '監視 cron' }",
+  ].join('\n')
+  assert.deepEqual(checkCommentSpec(boardsFeedSpec, boardsFeedSample), [])
 })
