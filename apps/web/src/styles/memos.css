@@ -695,6 +695,31 @@ button.memo-check-row {
   width: 100%;
 }
 
+.memos-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-line);
+  color: var(--danger-fg);
+  font-size: var(--fs-sm);
+}
+
+.memos-load-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memos-load-error > .btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
 /* チャットバブルのコンテキストメニューボタン（本文選択を邪魔しない独立ボタン） */
 .bubble {
   position: relative;

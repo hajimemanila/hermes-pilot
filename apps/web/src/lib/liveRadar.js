@@ -367,7 +367,7 @@ export function buildRadarSummary({
     : 0
 
   const nudgeList = Array.isArray(nudges) ? nudges : []
-  const queuedNudges = nudgeList.filter((n) => n && n.status !== 'applied')
+  const queuedNudges = nudgeList.filter((n) => n && n.status === 'queued')
 
   const turnTokenSum = Array.isArray(live?.turns)
     ? live.turns.reduce((acc, t) => acc + (Number(t?.tokens?.total ?? 0) || 0), 0)

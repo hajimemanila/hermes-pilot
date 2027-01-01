@@ -587,6 +587,33 @@ html[data-vibe='dopamine'] .ap-starter-hero {
   margin: 0 auto;
 }
 
+.ap-boards-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 460px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-line);
+  color: var(--danger-fg);
+  font-size: var(--fs-sm);
+}
+
+.ap-boards-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ap-boards-error > .btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
 .ap-project-btn {
   min-height: 44px;
   padding: 0 12px;

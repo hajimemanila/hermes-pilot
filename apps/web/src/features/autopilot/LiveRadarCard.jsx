@@ -36,6 +36,7 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
   previewShotUrl = null,
   onFocusReview = null,
   nudges = [],
+  onSendNudge = null,
 }) {
   const { t } = useI18n()
   const [live, setLive] = useState(initialLive)
@@ -417,14 +418,34 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
           {peekMode === 'nudge' && (
             <div className="ap-radar-peek nudge">
               <div className="ap-radar-peek-title">📌 {t('autopilot.radar.xrayNudgeTitle')}</div>
-              {(summary.nudges || []).slice(-3).reverse().map((n) => (
-                <div key={n.id} className="ap-xray-row">
-                  <span className="ap-xray-file">{n.text}</span>
-                  <span className={`ap-xray-badge ${n.status === 'applied' ? 'ok' : 'warn'}`}>
-                    {n.status === 'applied' ? t('autopilot.radar.xrayApplied') : t('autopilot.radar.xrayQueued')}
-                  </span>
-                </div>
-              ))}
+              {(summary.nudges || []).slice(-3).reverse().map((n) => {
+                const isFailed = n.status === 'failed'
+                const isApplied = n.status === 'applied'
+                const badgeClass = isApplied ? 'ok' : isFailed ? 'err' : 'warn'
+                const badgeLabel = isApplied
+                  ? t('autopilot.radar.xrayApplied')
+                  : isFailed
+                    ? t('autopilot.radar.xrayFailed')
+                    : t('autopilot.radar.xrayQueued')
+                return (
+                  <div key={n.id} className="ap-xray-row">
+                    <span className="ap-xray-file">{n.text}</span>
+                    <span className={`ap-xray-badge ${badgeClass}`}>{badgeLabel}</span>
+                    {isFailed && onSendNudge && (
+                      <button
+                        type="button"
+                        className="ap-xray-retry"
+                        onClick={() => {
+                          haptic('tap')
+                          onSendNudge(n.text, n.id)
+                        }}
+                      >
+                        {t('autopilot.nudge.retry')}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )}
 
