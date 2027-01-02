@@ -77,6 +77,8 @@ export function useChatSessions({ notify, isCurrentSession, listRef, stickRef, a
         message_count: x.messages ?? 0,
         is_active: x.active,
         started_at: x.lastActive ? Math.floor(x.lastActive / 1000) : null,
+        ...(x.fork ? { fork: x.fork } : {}),
+        ...(x.forkChildrenCount ? { forkChildrenCount: x.forkChildrenCount } : {}),
       }))
       if (Array.isArray(d.profiles) && d.profiles.length) setProfiles(d.profiles)
       if (list.length) {

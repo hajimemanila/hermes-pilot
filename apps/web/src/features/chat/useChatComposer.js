@@ -85,6 +85,7 @@ export function useChatComposer({
   repoRef,
   resumeInto,
   setSeedOpen,
+  consumePendingSeed,
 }) {
   const draftKey = draftKeyFor(storedSid, sid)
   const draftKeyRef = useRef(draftKey)
@@ -467,9 +468,12 @@ export function useChatComposer({
         setAttachBusy(false)
       }
 
+      const rawSubmitText = compose(refs)
+      const submitText = consumePendingSeed?.(target, rawSubmitText) || rawSubmitText
+
       // 1 送信 = 1 admission。再送でも同じ値を使う（gateway は request_id で重複を畳む）。
       const submissionId = newSubmissionId()
-      let result = await rpc('prompt.submit', { session_id: target, text: compose(refs), submission_id: submissionId })
+      let result = await rpc('prompt.submit', { session_id: target, text: submitText, submission_id: submissionId })
       /*
        * 再送の 1 度だけのやり直し:
        * - `session not found`  … 再接続で sid が無効 → stored から復元して送り直す
@@ -507,7 +511,7 @@ export function useChatComposer({
       haptic('action')
       celebrate('send', { sfx: t('fx.sfx.send') })
     },
-    [attached, streaming, sid, rpc, notify, stageAttachments, resumeInto, profile, pilotDefault, setText, flushDraft, resizeComposer],
+    [attached, streaming, sid, rpc, notify, stageAttachments, resumeInto, profile, pilotDefault, setText, flushDraft, resizeComposer, consumePendingSeed],
   )
 
   const send = useCallback(() => sendText(), [sendText])

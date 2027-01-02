@@ -14,6 +14,7 @@ import { HM_STORAGE } from '../contracts/storage.js'
 import { useWakeSync } from '../lib/useWakeSync.js'
 import { ChatSessionList, fitComposer } from './chat/ChatParts.jsx'
 import { useChatComposer } from './chat/useChatComposer.js'
+import { useChatFork } from './chat/useChatFork.js'
 import { useChatSession } from './chat/useChatSession.js'
 import { ChatAttachRail, ChatComposer } from './chat/ChatComposer.jsx'
 import { ChatReportBanner, ChatTimeline, scrollToMessage } from './chat/ChatTimeline.jsx'
@@ -303,6 +304,7 @@ export function ChatPane({
    * 入力欄まわり（添付・送信・定型スニペット）の state とハンドラ（境界: `chat/useChatComposer.js`）。
    * state の持ち主はこのフック 1 つだけ。`ChatPane` は戻り値をそのまま使う（開閉フラグを二重に持たない）。
    */
+  const consumePendingSeedRef = useRef(null)
   const composer = useChatComposer({
     notify,
     rpc,
@@ -323,6 +325,7 @@ export function ChatPane({
     repoRef,
     resumeInto,
     setSeedOpen,
+    consumePendingSeed: (s, text) => consumePendingSeedRef.current?.(s, text) ?? null,
   })
   const {
     getText,
@@ -530,6 +533,18 @@ export function ChatPane({
     />
   )
 
+  const fork = useChatFork({
+    notify, rpc, sid, storedSid, title, blocks, readonly, profile, pilotDefault, profiles,
+    streaming, isWorking, repoRef, taRef, setSid, setStoredSid, setTitle, setBlocks,
+    setTranscriptMeta, setUsage, setReadonly, setProfile, setStoredProfile, setStreaming,
+    setThinking, setProgress, loadSessions, flushPendingDeltas: conn.flushPendingDeltas,
+  })
+  consumePendingSeedRef.current = fork.consumePendingSeed
+  const activeFork = useMemo(() => {
+    const curId = activeDrawerSid
+    return curId ? sessions.find((s) => String(s.id) === String(curId))?.fork ?? null : null
+  }, [sessions, activeDrawerSid])
+
   /* オフライン・完了レポート・読み取り専用のバナー（Q1=A: 2 カラムでは左の下端へ）。中身は `chat/ChatTimeline.jsx` */
   const bannerNode = (
     <ChatReportBanner
@@ -546,6 +561,7 @@ export function ChatPane({
       openSessionSafe={openSessionSafe}
       profile={profile}
       pilotDefault={pilotDefault}
+      activeFork={activeFork}
     />
   )
 
@@ -765,6 +781,7 @@ export function ChatPane({
         sid={sid}
         title={title}
         readonly={readonly}
+        fork={{ ...fork, blocks, profile, pilotDefault, profiles }}
       />
 
       <ChatNewChatSheet

@@ -93,6 +93,7 @@ export function demoRoute(path) {
   if (p === '/api/search') return { name: 'search', params }
   if (p === '/api/audit') return { name: 'audit', params }
   if (p === '/api/sessions') return { name: 'sessions', params }
+  if (p === '/api/sessions/forks') return { name: 'sessions.forks', params }
   if (parts[1] === 'sessions' && parts[2] && parts[3] === 'transcript') {
     return { name: 'sessions.transcript', id: decodeURIComponent(parts[2]), params }
   }
