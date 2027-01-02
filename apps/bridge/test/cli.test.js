@@ -56,10 +56,19 @@ if (sub === 'profile' && action === 'create' && name) {
 `,
     { mode: 0o755 },
   )
+  const tsStub = path.join(stubDir, 'tailscale')
+  fs.writeFileSync(
+    tsStub,
+    `#!${process.execPath}
+console.log('{}')
+`,
+    { mode: 0o755 },
+  )
   const env = {
     ...process.env,
     HOME: home,
     HERMES_HOME: path.join(home, '.hermes'),
+    HP_TAILSCALE_BIN: tsStub,
     PATH: `${stubDir}:${process.env.PATH ?? ''}`,
   }
   // 開発用の上書きが残っていると一時 HOME を無視してしまうので落とす
