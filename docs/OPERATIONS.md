@@ -335,7 +335,7 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | メソッド | パス | 用途 |
 |---|---|---|
 | GET | `/api/specs?repo=<id>\|board=<slug>` | リポジトリの `docs/SPEC-*.md` とバッチ一覧 |
-| GET | `/api/specs/content?board=&repo=&path=` | SPEC 1 枚の全文（リポジトリ境界内・`.md` のみ・256KB 上限） |
+| GET / PUT | `/api/specs/content?board=&repo=&path=` | SPEC 1 枚の全文取得・アトミック保存（リポジトリ境界内・`SPEC*.md` のみ・256KB 上限・`expectedMtime` 楽観ロック） |
 | POST | `/api/specs/launch` | バッチを一括起票。同一ボードの未完了 `[ID]` はスキップ（冪等） |
 | POST | `/api/specs/archive` | SPEC をヘッダ追記でアーカイブ退避（ファイルは消さない） |
 | GET | `/api/specs/reports?board=&limit=` | 直近のパイプライン完走レポート |

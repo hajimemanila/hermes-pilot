@@ -91,14 +91,32 @@ function mountUseChatFork(overrides = {}) {
     throw new Error(`Unexpected require: ${id}`)
   }
 
+  const activeTimers = new Set()
+  const useRealTimers = Boolean(overrides.useRealTimers)
+
   vm.runInNewContext(transformed.code, {
     require: fakeRequire,
     module: mod,
     exports: mod.exports,
-    setTimeout: (fn) => {
-      fn()
-      return 1
-    },
+    setTimeout: useRealTimers
+      ? (fn, ms) => {
+          const handle = globalThis.setTimeout(() => {
+            activeTimers.delete(handle)
+            fn()
+          }, ms)
+          activeTimers.add(handle)
+          return handle
+        }
+      : (fn) => {
+          fn()
+          return 1
+        },
+    clearTimeout: useRealTimers
+      ? (handle) => {
+          activeTimers.delete(handle)
+          globalThis.clearTimeout(handle)
+        }
+      : () => {},
   })
 
   const render = () => {
@@ -119,7 +137,7 @@ function mountUseChatFork(overrides = {}) {
       isWorking: overrides.isWorking ?? streaming,
       repoRef: { current: overrides.repo ?? { id: 'repo1', path: '/work/repo1' } },
       taRef: { current: { focus: () => {} } },
-      setSid: (v) => { sid = v },
+      setSid: (v) => { sid = v; render() },
       setStoredSid: (v) => { storedSid = v },
       setTitle: (v) => { title = v },
       setBlocks: (fn) => { blocks = typeof fn === 'function' ? fn(blocks) : fn },
@@ -133,6 +151,7 @@ function mountUseChatFork(overrides = {}) {
       setProgress: () => {},
       loadSessions: () => loadSessionsCalls.push(1),
       flushPendingDeltas: () => {},
+      ...(overrides.interruptTimeoutMs !== undefined ? { interruptTimeoutMs: overrides.interruptTimeoutMs } : {}),
     })
   }
 
@@ -140,6 +159,7 @@ function mountUseChatFork(overrides = {}) {
   return {
     get hook() { return latest },
     get state() { return { sid, storedSid, title, blocks, readonly, profile, storedProfile, streaming, thinking } },
+    get activeTimerCount() { return activeTimers.size },
     rpcCalls,
     apiCalls,
     notifications,
@@ -245,4 +265,87 @@ test('Failure handling: preserves edited draft text and shows error notice if se
   assert.equal(h2.hook.editForkDraft.draftText, 'Another careful edit')
   assert.match(h2.hook.editForkDraft.error, /quota exceeded/)
   assert.ok(h2.notifications.some((m) => /quota exceeded/.test(m)))
+})
+
+test('Interrupt timeout: recovers via short timeout, continues fork, clears timer, and releases forkBusy', async () => {
+  const h = mountUseChatFork({
+    streaming: true,
+    useRealTimers: true,
+    interruptTimeoutMs: 25,
+    rpc: async (method) => {
+      if (method === 'session.interrupt') {
+        // Simulate an unresponsive gateway that never answers interrupt
+        return new Promise(() => {})
+      }
+      if (method === 'session.create') {
+        return { result: { session_id: 'sess-fork-timeout', stored_session_id: 'sess-fork-timeout' } }
+      }
+      if (method === 'prompt.submit') return { result: { ok: true } }
+      return { result: {} }
+    },
+  })
+
+  h.hook.openEditFork({ role: 'user', blockIndex: 2, text: 'Second prompt typo' })
+  h.hook.updateEditForkText('Recovered after interrupt timeout')
+  const res = await h.hook.submitEditFork()
+
+  assert.equal(res.ok, true)
+  assert.equal(res.sid, 'sess-fork-timeout')
+  assert.deepEqual(
+    h.rpcCalls.map((c) => c.method),
+    ['session.interrupt', 'session.create', 'prompt.submit'],
+  )
+  assert.equal(h.hook.forkBusy, false)
+  assert.equal(h.hook.editForkDraft, null)
+  assert.equal(h.activeTimerCount, 0)
+})
+
+test('Failed prompt.submit retry: reuses created fork session and original snapshot without duplicating session.create', async () => {
+  let submitAttempt = 0
+  let createCount = 0
+  const h = mountUseChatFork({
+    rpc: async (method) => {
+      if (method === 'session.create') {
+        createCount += 1
+        return { result: { session_id: `sess-fork-retry-${createCount}`, stored_session_id: `sess-fork-retry-${createCount}` } }
+      }
+      if (method === 'prompt.submit') {
+        submitAttempt += 1
+        if (submitAttempt === 1) return { error: { message: 'temporary overload' } }
+        return { result: { ok: true } }
+      }
+      return { result: {} }
+    },
+  })
+
+  h.hook.openEditFork({ role: 'user', blockIndex: 2, text: 'Second prompt typo' })
+  h.hook.updateEditForkText('First attempt edit')
+  const r1 = await h.hook.submitEditFork()
+
+  assert.equal(r1.ok, false)
+  assert.equal(createCount, 1)
+  assert.equal(h.state.sid, 'sess-fork-retry-1')
+  assert.equal(h.hook.forkBusy, false)
+  assert.equal(h.hook.editForkDraft.draftText, 'First attempt edit')
+
+  // Refine draft and retry from the open sheet: must reuse sess-fork-retry-1 and retained [First prompt, First reply]
+  h.hook.updateEditForkText('Second attempt refined edit')
+  const r2 = await h.hook.submitEditFork()
+
+  assert.equal(r2.ok, true)
+  assert.equal(r2.sid, 'sess-fork-retry-1')
+  assert.equal(createCount, 1)
+  assert.equal(h.apiCalls.length, 1)
+  assert.deepEqual(
+    h.rpcCalls.map((c) => c.method),
+    ['session.create', 'prompt.submit', 'prompt.submit'],
+  )
+  const retrySubmit = h.rpcCalls[2]
+  assert.equal(retrySubmit.params.session_id, 'sess-fork-retry-1')
+  assert.ok(retrySubmit.params.text.includes('First prompt'))
+  assert.ok(retrySubmit.params.text.includes('First reply'))
+  assert.ok(retrySubmit.params.text.includes('Second attempt refined edit'))
+  assert.ok(!retrySubmit.params.text.includes('First attempt edit'))
+  assert.equal(h.hook.editForkDraft, null)
+  assert.equal(h.hook.forkBusy, false)
 })

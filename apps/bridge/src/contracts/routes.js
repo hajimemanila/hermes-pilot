@@ -51,6 +51,7 @@ export const API_ROUTES = [
   // --- Spec Launchpad -------------------------------------------------------
   { method: 'GET', pattern: '/api/specs', demo: 'mocked' },
   { method: 'GET', pattern: '/api/specs/content', demo: 'mocked' },
+  { method: 'PUT', pattern: '/api/specs/content', demo: 'mocked', note: 'SPEC 本文のアトミック保存（mtime 楽観ロック）' },
   { method: 'GET', pattern: '/api/specs/reports', demo: 'mocked' },
   { method: 'POST', pattern: '/api/specs/launch', demo: 'mocked' },
 
