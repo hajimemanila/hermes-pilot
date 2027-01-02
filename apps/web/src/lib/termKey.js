@@ -61,3 +61,42 @@ export function termKeyBytes(event = {}) {
   if (!isEnterKey(event)) return null
   return TERM_ENTER_BYTES
 }
+
+/** タッチ補助キーバーの定義（モバイル端末から仮想キーボードを閉じずに制御キー・矢印を送る）。 */
+export const TERM_SOFT_KEYS = Object.freeze([
+  Object.freeze({ id: 'esc', label: 'Esc', i18nKey: 'term.key.esc', bytes: '\x1b' }),
+  Object.freeze({ id: 'tab', label: 'Tab', i18nKey: 'term.key.tab', bytes: '\t' }),
+  Object.freeze({ id: 'ctrl', label: 'Ctrl', i18nKey: 'term.key.ctrl', sticky: true }),
+  Object.freeze({ id: 'up', label: '↑', i18nKey: 'term.key.up', bytes: '\x1b[A' }),
+  Object.freeze({ id: 'down', label: '↓', i18nKey: 'term.key.down', bytes: '\x1b[B' }),
+  Object.freeze({ id: 'left', label: '←', i18nKey: 'term.key.left', bytes: '\x1b[D' }),
+  Object.freeze({ id: 'right', label: '→', i18nKey: 'term.key.right', bytes: '\x1b[C' }),
+])
+
+const SOFT_KEY_BYTES_BY_ID = Object.freeze(
+  Object.fromEntries(TERM_SOFT_KEYS.filter((k) => typeof k.bytes === 'string').map((k) => [k.id, k.bytes])),
+)
+
+/**
+ * ソフトキー ID を PTY へ送る ANSI バイト列へ変換する。`ctrl` や未知の ID は `null`。
+ * @param {string} [id]
+ * @returns {string|null}
+ */
+export function termSoftKeyBytes(id) {
+  if (typeof id !== 'string') return null
+  return SOFT_KEY_BYTES_BY_ID[id] ?? null
+}
+
+/**
+ * 粘着 Ctrl を次の 1 文字へ適用する。単一の ASCII 英字（a-z / A-Z）だけを制御バイト
+ * （例: `c` → `\x03`）へ変換し、それ以外の入力はそのまま返す。
+ * @param {string} data
+ * @returns {string}
+ */
+export function applyStickyCtrl(data) {
+  if (typeof data !== 'string' || data.length !== 1) return data
+  const code = data.charCodeAt(0)
+  if (code >= 0x41 && code <= 0x5a) return String.fromCharCode(code - 0x40)
+  if (code >= 0x61 && code <= 0x7a) return String.fromCharCode(code - 0x60)
+  return data
+}

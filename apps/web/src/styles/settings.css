@@ -33,6 +33,59 @@
   color: var(--accent-2, var(--muted));
 }
 
+.term-keybar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  background: var(--glass);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.term-keybar::-webkit-scrollbar {
+  display: none;
+}
+
+.term-key {
+  flex: 1 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.term-key:active {
+  background: var(--surface-2);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.term-key.is-active {
+  border-color: var(--accent);
+  background: var(--rec-bg);
+  color: var(--rec-fg);
+}
+
 .term-hint {
   flex: none;
   padding: 8px 12px calc(8px + var(--safe-b));

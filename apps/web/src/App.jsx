@@ -26,6 +26,7 @@ import { createSyncScheduler } from './lib/syncScheduler.js'
 import { createSyncSources, installSyncRuntime } from './lib/syncSources.js'
 import { stableState } from './lib/stableState.js'
 import { UNDO_EXTEND_MS, UNDO_MAX_EXTENSIONS, normalizeToast } from './lib/undoCommit.js'
+import { GLOBAL_SEARCH_SHORTCUT, isGlobalSearchShortcut } from './lib/shortcuts.js'
 
 const TasksPane = memo(TasksPaneBase)
 const FxLayer = memo(FxLayerBase)
@@ -230,6 +231,16 @@ function AppShell() {
   const [toast, setToast] = useState(null)
   const [booting, setBooting] = useState(true)
   const [searchOpen, setSearchOpen] = useState(false)
+  useEffect(() => {
+    if (booting || authNeeded) return undefined
+    const onKeyDown = (e) => {
+      if (!isGlobalSearchShortcut(e)) return
+      e.preventDefault()
+      setSearchOpen((open) => !open)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [booting, authNeeded])
   /*
    * チャットはタブを移っても畳まない（レビュー chat-keepalive-01: q1=A 画面を残す / q2=A 裏でも受ける）。
    * 一度開いたら「隠すだけ」にして、スクロール位置・ツール使用ログ・書きかけ・WS の受信をそのまま残す。
@@ -1142,7 +1153,18 @@ function AppShell() {
           >
             <Icon name={motionReduced ? 'play' : 'pause'} size={18} />
           </button>
-          <button className="icon-btn" aria-label={t('app.search')} onClick={() => { haptic('tap'); setSearchOpen(true) }}><Icon name="search" size={18} /></button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={t('app.search')}
+            aria-keyshortcuts={GLOBAL_SEARCH_SHORTCUT}
+            onClick={() => {
+              haptic('tap')
+              setSearchOpen(true)
+            }}
+          >
+            <Icon name="search" size={18} />
+          </button>
           <span
             className={`conn ${conn === 'ready' ? 'ok' : conn === 'offline' ? 'offline' : 'error'}`}
             title={connLabel}
@@ -1420,6 +1442,13 @@ function AppShell() {
             <SearchSheet
               notify={notify}
               onClose={() => setSearchOpen(false)}
+              tabs={TABS.map((item) => ({ id: item.id, label: t(item.key), icon: item.icon }))}
+              activeTab={lens === 'cockpit' ? tab : null}
+              onSelectTab={(tabId) => {
+                if (lensRef.current !== 'cockpit') switchLens('cockpit')
+                setTab(tabId)
+                setSearchOpen(false)
+              }}
               onOpenSession={(hit) => {
                 // チャットタブへ切り替え、開く会話は prop で渡す（`setTimeout` + イベントの橋は廃止）。
                 // ChatPane は未マウントでも `openRequest` を最初のレンダーで消費する。
