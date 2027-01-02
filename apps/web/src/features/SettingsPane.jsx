@@ -30,6 +30,7 @@ import {
   setUndoTiming,
 } from '../lib/undoCommit.js'
 import { SnippetsResetPanel } from './SnippetsResetPanel.jsx'
+import { PushAlertsSection } from './PushAlertsSection.jsx'
 
 /** 設定タブ（状態参照・ログ・監査・表示設定・SPEC §6.1）。破壊的操作はタスクタブに集約。 */
 
@@ -591,6 +592,7 @@ function SnippetsSection({ notify, lang, active = true }) {
 /** 設定タブのショートカットナビ（SPEC-PILOT-V3 §3.4）。並び順がカードの並び順。 */
 const SECTIONS = [
   { id: 'sec-appearance', icon: '🎨', key: 'settings.secAppearance' },
+  { id: 'sec-push', icon: '🔔', key: 'settings.secPush' },
   { id: 'sec-pairing', icon: '📱', key: 'settings.secPairing' },
   { id: 'sec-snippets', icon: '⚡', key: 'settings.secSnippets' },
   { id: 'sec-pipeline', icon: '🏗️', key: 'settings.secPipeline' },
@@ -1134,6 +1136,9 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
           {t('settings.barsHint')}
         </p>
       </section>
+
+      {/* Push alerts */}
+      <PushAlertsSection notify={notify} lang={lang} active={active} />
 
       {/* 2. ペアリング */}
       <section id="sec-pairing" className="card settings-card">

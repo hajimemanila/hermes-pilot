@@ -904,6 +904,75 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
     }
     case 'clientError':
       return { ok: true }
+    case 'push.config': {
+      state.demoPush ??= {
+        publicKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
+        preferences: { enabled: false, categories: { approvals: true, reviews: true, pipelines: true } },
+        subscriptionCount: 0,
+      }
+      return {
+        ok: true,
+        publicKey: state.demoPush.publicKey,
+        preferences: state.demoPush.preferences,
+        subscriptionCount: state.demoPush.subscriptionCount,
+        maxSubscriptions: 20,
+        demo: true,
+      }
+    }
+    case 'push.subscribe': {
+      state.demoPush ??= {
+        publicKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
+        preferences: { enabled: true, categories: { approvals: true, reviews: true, pipelines: true } },
+        subscriptionCount: 1,
+      }
+      state.demoPush.subscriptionCount = Math.max(1, state.demoPush.subscriptionCount)
+      if (payload?.preferences) {
+        state.demoPush.preferences = {
+          enabled: Boolean(payload.preferences.enabled ?? true),
+          categories: {
+            approvals: payload.preferences.categories?.approvals !== false,
+            reviews: payload.preferences.categories?.reviews !== false,
+            pipelines: payload.preferences.categories?.pipelines !== false,
+          },
+        }
+      } else {
+        state.demoPush.preferences.enabled = true
+      }
+      return {
+        ok: true,
+        id: 'demo-device-01',
+        preferences: state.demoPush.preferences,
+        subscriptionCount: state.demoPush.subscriptionCount,
+        demo: true,
+      }
+    }
+    case 'push.unsubscribe': {
+      if (state.demoPush) state.demoPush.subscriptionCount = 0
+      return { ok: true, removed: true, subscriptionCount: 0, demo: true }
+    }
+    case 'push.preferences': {
+      state.demoPush ??= {
+        publicKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
+        preferences: { enabled: false, categories: { approvals: true, reviews: true, pipelines: true } },
+        subscriptionCount: 0,
+      }
+      state.demoPush.preferences = {
+        enabled: typeof payload?.enabled === 'boolean' ? payload.enabled : state.demoPush.preferences.enabled,
+        categories: {
+          approvals: payload?.categories?.approvals ?? state.demoPush.preferences.categories.approvals,
+          reviews: payload?.categories?.reviews ?? state.demoPush.preferences.categories.reviews,
+          pipelines: payload?.categories?.pipelines ?? state.demoPush.preferences.categories.pipelines,
+        },
+      }
+      return {
+        ok: true,
+        preferences: state.demoPush.preferences,
+        subscriptionCount: state.demoPush.subscriptionCount,
+        demo: true,
+      }
+    }
+    case 'push.test':
+      return { ok: true, sent: 1, failed: 0, pruned: 0, demo: true }
     default:
       // 未知のパスでも画面を壊さない（空の入れ物を返す）
       return { ok: true, items: [], turns: [], sessions: [], boards: [], reports: [], specs: [], demo: true }

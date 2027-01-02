@@ -168,6 +168,13 @@ export const API_ROUTES = [
   { method: 'POST', pattern: '/api/client-error', demo: 'mocked' },
   { method: 'GET', pattern: '/api/logs', demo: 'mocked', note: 'デモは固定のログ行を返す' },
   { method: 'GET', pattern: '/api/audit', demo: 'mocked' },
+
+  // --- Web Push 通知 --------------------------------------------------------
+  { method: 'GET', pattern: '/api/push/config', demo: 'mocked', note: 'VAPID public key and push alert preferences' },
+  { method: 'POST', pattern: '/api/push/subscribe', demo: 'mocked', note: 'Register or update a Web Push subscription' },
+  { method: 'POST', pattern: '/api/push/unsubscribe', demo: 'mocked', note: 'Remove a Web Push subscription' },
+  { method: 'PUT', pattern: '/api/push/preferences', demo: 'mocked', note: 'Update push alert category preferences' },
+  { method: 'POST', pattern: '/api/push/test', demo: 'mocked', note: 'Send a test Web Push alert' },
 ]
 
 /** デモ対応の区分（3 値以外を書かないための一覧）。 */

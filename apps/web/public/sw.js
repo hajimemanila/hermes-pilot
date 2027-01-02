@@ -74,3 +74,102 @@ self.addEventListener('fetch', (e) => {
     })(),
   )
 })
+
+const ALLOWED_PUSH_HASH_RE = /^(?:|#chat|#inbox|#review|#(?:inbox|review):[A-Za-z0-9_-]{1,128})$/
+
+/** Sanitize a notification deep-link URL to an allowlisted same-origin hash route. */
+function normalizePushTargetUrl(raw) {
+  if (typeof raw !== 'string') return '/'
+  const s = raw.trim()
+  if (!s || /[\s\x00-\x1f\x7f\\]/.test(s) || /%5c/i.test(s)) return '/'
+  try {
+    const parsed = new URL(s, self.location.origin)
+    if (parsed.origin !== self.location.origin) return '/'
+    if (parsed.pathname !== '/' || parsed.search !== '') return '/'
+    if (!ALLOWED_PUSH_HASH_RE.test(parsed.hash)) return '/'
+    return `/${parsed.hash}`
+  } catch {
+    return '/'
+  }
+}
+
+self.addEventListener('push', (event) => {
+  let data = {}
+  if (event.data) {
+    try {
+      data = event.data.json()
+    } catch {
+      try {
+        data = { body: event.data.text() }
+      } catch {
+        data = {}
+      }
+    }
+  }
+
+  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : 'Hermes Pilot'
+  const body = typeof data.body === 'string' ? data.body.trim() : ''
+  const targetUrl = normalizePushTargetUrl(data.url)
+  const tag = typeof data.tag === 'string' && data.tag.trim() ? data.tag.trim() : 'hermes-pilot-alert'
+  const badgeCount = typeof data.badge === 'number' && Number.isFinite(data.badge) ? Math.max(0, Math.floor(data.badge)) : null
+
+  const options = {
+    body,
+    icon: '/icon-192-v6.png',
+    badge: '/icon-192-v6.png',
+    tag,
+    renotify: true,
+    data: {
+      url: targetUrl,
+      type: typeof data.type === 'string' ? data.type : 'alert',
+    },
+  }
+
+  event.waitUntil(
+    (async () => {
+      try {
+        if (badgeCount !== null && self.navigator) {
+          if (badgeCount > 0 && typeof self.navigator.setAppBadge === 'function') {
+            await self.navigator.setAppBadge(badgeCount)
+          } else if (badgeCount === 0 && typeof self.navigator.clearAppBadge === 'function') {
+            await self.navigator.clearAppBadge()
+          }
+        }
+      } catch {
+        /* OS app badge unsupported */
+      }
+      await self.registration.showNotification(title, options)
+    })(),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification?.close?.()
+  const targetPath = normalizePushTargetUrl(event.notification?.data?.url)
+  const targetUrl = new URL(targetPath, self.location.origin).href
+
+  event.waitUntil(
+    (async () => {
+      const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const client of clientsList) {
+        try {
+          const clientOrigin = new URL(client.url).origin
+          if (clientOrigin !== self.location.origin) continue
+          if (typeof client.postMessage === 'function') {
+            client.postMessage({ type: 'push-navigate', url: targetPath })
+          }
+          if (typeof client.focus === 'function') {
+            await client.focus()
+          }
+          return
+        } catch {
+          /* try next client */
+        }
+      }
+      if (typeof self.clients.openWindow === 'function') {
+        await self.clients.openWindow(targetUrl)
+      }
+    })(),
+  )
+})
+

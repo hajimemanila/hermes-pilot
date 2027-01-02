@@ -546,19 +546,66 @@ function AppShell() {
     requestInboxOpen(deepLink.task ?? null)
   }, [booting, deepLink, requestInboxOpen, switchLens])
 
-  // ハッシュでの要求（#inbox[:task]）は同一ドキュメント遷移なので取りこぼさない
+  // Handle initial #review[:task] and #chat deep links (e.g. from Web Push notification clicks)
+  useEffect(() => {
+    if (booting || !deepLink?.open) return
+    if (deepLink.open === 'review') {
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('review')
+      if (deepLink.task) setReviewFocus({ taskId: deepLink.task, nonce: Date.now() })
+    } else if (deepLink.open === 'chat') {
+      if (lensRef.current !== 'cockpit') switchLens('cockpit')
+      setTab('chat')
+    }
+  }, [booting, deepLink, switchLens])
+
+  // ハッシュでの要求（#inbox[:task], #review[:task], #chat）は同一ドキュメント遷移なので取りこぼさない
   useEffect(() => {
     const onHash = () => {
       const hash = window.location.hash.replace(/^#/, '')
-      if (!hash.startsWith('inbox')) return
-      const task = hash.includes(':') ? hash.split(':')[1] : null
-      if (lensRef.current !== 'cockpit') switchLens('cockpit')
-      setTab('tasks')
-      requestInboxOpen(task)
+      if (hash.startsWith('inbox')) {
+        const task = hash.includes(':') ? hash.split(':')[1] : null
+        if (lensRef.current !== 'cockpit') switchLens('cockpit')
+        setTab('tasks')
+        requestInboxOpen(task)
+        return
+      }
+      if (hash.startsWith('review')) {
+        const task = hash.includes(':') ? hash.split(':')[1] : null
+        if (lensRef.current !== 'cockpit') switchLens('cockpit')
+        setTab('review')
+        if (task) setReviewFocus({ taskId: task, nonce: Date.now() })
+        return
+      }
+      if (hash === 'chat' || hash.startsWith('chat:')) {
+        if (lensRef.current !== 'cockpit') switchLens('cockpit')
+        setTab('chat')
+      }
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [requestInboxOpen, switchLens])
+
+  // Handle Service Worker notificationclick navigation messages when an open PWA window is focused
+  useEffect(() => {
+    const sw = navigator?.serviceWorker
+    if (!sw || typeof sw.addEventListener !== 'function') return undefined
+    const onSwMessage = (event) => {
+      const msg = event?.data
+      if (msg?.type !== 'push-navigate' || typeof msg.url !== 'string') return
+      const hashIdx = msg.url.indexOf('#')
+      if (hashIdx >= 0) {
+        const nextHash = msg.url.slice(hashIdx)
+        if (window.location.hash === nextHash) {
+          window.dispatchEvent(new Event('hashchange'))
+        } else {
+          window.location.hash = nextHash
+        }
+      }
+    }
+    sw.addEventListener('message', onSwMessage)
+    return () => sw.removeEventListener('message', onSwMessage)
+  }, [])
 
   const toastTimer = useRef(null)
   const toastStateRef = useRef({

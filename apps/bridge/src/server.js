@@ -11,6 +11,8 @@ import { createReview, injectReviewBridge, reviewSheetHeaders, reviewViewHeaders
 import { createReviewWatcher } from './review-watcher.js'
 import { createPipelineWatcher, readPipelineReports } from './pipeline-watcher.js'
 import { createBoardTick } from './board-tick.js'
+import { createPushService } from './push.js'
+import { createPushWatcher } from './push-watcher.js'
 import { createOps } from './ops.js'
 import {
   CUSTOM_MAX,
@@ -56,6 +58,7 @@ import { readTailText } from './tail.js'
 import { collectPairing, qrPng, qrRows, qrSvg, tailscaleCommandCandidates } from './qr.js'
 import { createBoardsApi } from './server/api-boards.js'
 import { createSpecsApi } from './server/api-specs.js'
+import { createPushApi } from './server/api-push.js'
 import { createWsHandlers } from './server/ws-handlers.js'
 import { createServerHelpers } from './server/helpers.js'
 
@@ -117,6 +120,8 @@ const usage = createUsage(cfg)
 // パイプライン完走レポート（D20 / D21）。Spec ラン／ボードウェーブの収束を監視する。
 // `usage` を渡すと報告に Spec スコープの API コール数・トークン数が入る。
 const pipelineWatcher = createPipelineWatcher(cfg, { gitinfo, usage, boardTick })
+const pushService = createPushService(cfg)
+const pushWatcher = createPushWatcher(cfg, { push: pushService, boardTick })
 /*
  * 補助関数（ウォッチャー同期・プロファイル探索・スニペット保存・コヒーレンス解決・sendOutcome）は
  * `server/helpers.js` へ分割した。ここで 1 回だけ束ねて受け取る。
@@ -196,6 +201,8 @@ const apiCtx = {
   usage,
   boardTick,
   pipelineWatcher,
+  pushService,
+  pushWatcher,
   readPipelineReports,
   capabilities,
   getPilotProfile,
@@ -253,6 +260,7 @@ const apiCtx = {
 }
 const apiBoards = createBoardsApi(apiCtx)
 const apiSpecs = createSpecsApi(apiCtx)
+const apiPush = createPushApi(apiCtx)
 
 async function handleApi(req, res, url) {
   const seg = url.pathname.split('/').filter(Boolean) // ['api', ...]
@@ -327,6 +335,7 @@ async function handleApi(req, res, url) {
   if (a === 'architect') return apiSpecs.handleArchitect(req, res, url, seg)
   if (a === 'boards') return apiBoards.handleBoards(req, res, url, seg)
   if (a === 'review') return apiBoards.handleReview(req, res, url, seg)
+  if (a === 'push') return apiPush.handlePush(req, res, url, seg)
 
 
   // --- 読み取り専用トランスクリプト ------------------------------------------
