@@ -25,12 +25,30 @@ import { celebrate } from '../../lib/vibe.js'
 import { t } from '../../i18n/lang.js'
 import { fitComposer } from './ChatParts.jsx'
 import { nextClientBlockId } from '../../lib/streamBatch.js'
+import {
+  NEW_CHAT_DRAFT_KEY,
+  clearChatDraft,
+  draftKeyFor,
+  getChatDraft,
+  setChatDraft,
+} from '../../lib/chatDrafts.js'
+
+const DRAFT_SAVE_DEBOUNCE_MS = 250
+
+function getStorage() {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null
+  }
+}
 
 /**
  * @param {object} args
  * @param {(msg: string) => void} args.notify 失敗を利用者に伝える
  * @param {(method: string, params?: object) => Promise<any>} args.rpc ソケットの RPC
  * @param {string|null} args.sid いま開いている会話
+ * @param {string|null} [args.storedSid] 復元用の会話 id（下書きキーの正本）
  * @param {(v: string|null) => void} args.setSid 会話を差し替える
  * @param {(v: string|null) => void} args.setStoredSid 復元用の会話 id
  * @param {(v: string) => void} args.setStoredProfile 復元用のプロファイル
@@ -51,6 +69,7 @@ export function useChatComposer({
   notify,
   rpc,
   sid,
+  storedSid = null,
   setSid,
   setStoredSid,
   setStoredProfile,
@@ -67,9 +86,19 @@ export function useChatComposer({
   resumeInto,
   setSeedOpen,
 }) {
+  const draftKey = draftKeyFor(storedSid, sid)
+  const draftKeyRef = useRef(draftKey)
+  const pendingDraftRef = useRef(null)
+  const draftTimerRef = useRef(null)
+  const initialHydratedRef = useRef(false)
+
   // Store composer draft text in a ref-backed external store so keystrokes only
   // re-render ChatComposer (via useSyncExternalStore) instead of ChatPane/ChatTimeline.
   const textRef = useRef('')
+  if (!initialHydratedRef.current) {
+    initialHydratedRef.current = true
+    textRef.current = getChatDraft(getStorage(), draftKey)
+  }
   const textListenersRef = useRef(new Set())
   const subscribeText = useCallback((listener) => {
     textListenersRef.current.add(listener)
@@ -78,14 +107,62 @@ export function useChatComposer({
     }
   }, [])
   const getText = useCallback(() => textRef.current, [])
-  const setText = useCallback((nextOrUpdater) => {
-    const prev = textRef.current
-    const raw = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater
-    const next = String(raw ?? '')
-    if (next === prev) return
-    textRef.current = next
-    for (const fn of textListenersRef.current) fn()
+
+  const cancelDraftTimer = useCallback(() => {
+    if (draftTimerRef.current != null && typeof clearTimeout === 'function') {
+      clearTimeout(draftTimerRef.current)
+    }
+    draftTimerRef.current = null
   }, [])
+
+  const flushDraft = useCallback(
+    (explicitKey, explicitText) => {
+      cancelDraftTimer()
+      if (explicitKey !== undefined) {
+        pendingDraftRef.current = null
+        setChatDraft(getStorage(), explicitKey, explicitText ?? '')
+        return
+      }
+      const pending = pendingDraftRef.current
+      if (!pending) return
+      pendingDraftRef.current = null
+      setChatDraft(getStorage(), pending.key, pending.text)
+    },
+    [cancelDraftTimer],
+  )
+
+  const scheduleDraftSave = useCallback(
+    (key, value) => {
+      pendingDraftRef.current = { key, text: value }
+      cancelDraftTimer()
+      if (typeof setTimeout !== 'function') {
+        pendingDraftRef.current = null
+        setChatDraft(getStorage(), key, value)
+        return
+      }
+      draftTimerRef.current = setTimeout(() => {
+        draftTimerRef.current = null
+        const pending = pendingDraftRef.current
+        if (!pending) return
+        pendingDraftRef.current = null
+        setChatDraft(getStorage(), pending.key, pending.text)
+      }, DRAFT_SAVE_DEBOUNCE_MS)
+    },
+    [cancelDraftTimer],
+  )
+
+  const setText = useCallback(
+    (nextOrUpdater) => {
+      const prev = textRef.current
+      const raw = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater
+      const next = String(raw ?? '')
+      if (next === prev) return
+      textRef.current = next
+      scheduleDraftSave(draftKeyRef.current, next)
+      for (const fn of textListenersRef.current) fn()
+    },
+    [scheduleDraftSave],
+  )
 
   // 添付
   const [attached, setAttached] = useState([])
@@ -99,6 +176,65 @@ export function useChatComposer({
   const [snippetSheet, setSnippetSheet] = useState(false)
   const taRef = useRef(null)
   const objectUrlsRef = useRef(new Set())
+
+  const resizeComposer = useCallback(() => {
+    const run = () => {
+      const el = taRef.current
+      if (el) fitComposer(el)
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+    else run()
+  }, [])
+
+  // Hydrate composer draft on mount (sizing multi-line text) and when switching sessions.
+  useEffect(() => {
+    const prevKey = draftKeyRef.current
+    if (prevKey !== draftKey) {
+      flushDraft()
+      draftKeyRef.current = draftKey
+      const next = getChatDraft(getStorage(), draftKey)
+      if (next !== textRef.current) {
+        textRef.current = next
+        for (const fn of textListenersRef.current) fn()
+      }
+      if (next) {
+        resizeComposer()
+      } else if (taRef.current) {
+        taRef.current.style.height = ''
+      }
+      return
+    }
+    if (textRef.current) {
+      resizeComposer()
+    }
+  }, [draftKey, flushDraft, resizeComposer])
+
+  // Flush pending debounced writes before mobile tab suspension, pagehide, or unmount.
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        flushDraft()
+      }
+    }
+    const onPageHide = () => {
+      flushDraft()
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVisibilityChange)
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', onPageHide)
+    }
+    return () => {
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+      }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pagehide', onPageHide)
+      }
+      flushDraft()
+    }
+  }, [flushDraft])
 
   // プレビューの object URL は、この箱が消えるときにまとめて解放する
   useEffect(() => {
@@ -243,6 +379,7 @@ export function useChatComposer({
       // スニペットの長押し送信では、書きかけの下書きを消さない
       if (override == null) {
         setText('')
+        flushDraft(draftKeyRef.current, '')
         // 送信後に入力欄が伸びたまま残らないように高さを戻す（空なのに縦棒が出る原因）
         if (taRef.current) taRef.current.style.height = ''
       }
@@ -263,16 +400,15 @@ export function useChatComposer({
         { _cid: assistantCid, role: 'assistant', text: '', open: true, at: sentAt + 1 },
       ])
 
+      let createdDraftKey = null
       const failed = (msg) => {
         setStreaming(false)
         if (override == null && rawDraft && !textRef.current) {
+          const restoreKey = createdDraftKey ?? draftKeyRef.current
+          draftKeyRef.current = restoreKey
           setText(rawDraft)
-          const resize = () => {
-            const el = taRef.current
-            if (el) fitComposer(el)
-          }
-          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resize)
-          else resize()
+          flushDraft(restoreKey, rawDraft)
+          resizeComposer()
         }
         if (items.length) {
           setAttached((prev) => {
@@ -299,11 +435,16 @@ export function useChatComposer({
           ...(repoRef.current?.path ? { cwd: repoRef.current.path } : {}),
         })
         target = r?.result?.session_id
-        setStoredSid(r?.result?.stored_session_id ?? target ?? null)
+        const nextStoredSid = r?.result?.stored_session_id ?? target ?? null
+        setStoredSid(nextStoredSid)
         setStoredProfile(profile || pilotDefault)
         // この会話のプロファイルを覚える（rpc 層がセッション束縛 RPC に付ける・lib/chatRpcScope.js）
         bindSessionProfile(target, profile || pilotDefault)
         if (!target) return failed(t('chat.sessionCreateFailed'))
+        createdDraftKey = draftKeyFor(nextStoredSid, target)
+        if (override == null) {
+          clearChatDraft(getStorage(), NEW_CHAT_DRAFT_KEY)
+        }
         writePendingRepo(globalThis.localStorage, null)
         setSid(target)
         setTitle(shown.slice(0, 24))
@@ -360,10 +501,13 @@ export function useChatComposer({
         }
       }
       if (result?.error) return failed(t('chat.sendFailed', { message: result.error.message }))
+      if (override == null && !textRef.current) {
+        flushDraft(createdDraftKey ?? draftKeyRef.current, '')
+      }
       haptic('action')
       celebrate('send', { sfx: t('fx.sfx.send') })
     },
-    [attached, streaming, sid, rpc, notify, stageAttachments, resumeInto, profile, pilotDefault, setText],
+    [attached, streaming, sid, rpc, notify, stageAttachments, resumeInto, profile, pilotDefault, setText, flushDraft, resizeComposer],
   )
 
   const send = useCallback(() => sendText(), [sendText])

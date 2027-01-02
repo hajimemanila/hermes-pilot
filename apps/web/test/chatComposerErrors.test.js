@@ -18,6 +18,7 @@ import vm from 'node:vm'
 import { transformWithEsbuild } from 'vite'
 import { translate } from '../src/i18n/lang.js'
 import { needsResume } from '../src/lib/chatRpcScope.js'
+import * as chatDrafts from '../src/lib/chatDrafts.js'
 
 const here = import.meta.dirname
 const root = path.resolve(here, '../../..')
@@ -61,6 +62,56 @@ function mountComposer(overrides = {}) {
   let blocks = [...(overrides.initialBlocks ?? [])]
   let streaming = overrides.streaming ?? false
   let sid = 'sid' in overrides ? overrides.sid : 'sess-1'
+  let storedSid = 'storedSid' in overrides ? overrides.storedSid : null
+
+  const storageMap = new Map(Object.entries(overrides.initialStorage ?? {}))
+  const mockStorage =
+    overrides.localStorage !== undefined
+      ? overrides.localStorage
+      : {
+          getItem(k) {
+            return storageMap.has(k) ? storageMap.get(k) : null
+          },
+          setItem(k, v) {
+            storageMap.set(k, String(v))
+          },
+          removeItem(k) {
+            storageMap.delete(k)
+          },
+        }
+
+  const timers = new Map()
+  let nextTimerId = 1
+  const fakeSetTimeout = (fn) => {
+    const id = nextTimerId++
+    timers.set(id, fn)
+    return id
+  }
+  const fakeClearTimeout = (id) => {
+    timers.delete(id)
+  }
+
+  const docListeners = new Map()
+  const winListeners = new Map()
+  const fakeDocument = {
+    visibilityState: 'visible',
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set())
+      docListeners.get(type).add(fn)
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn)
+    },
+  }
+  const fakeWindow = {
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, new Set())
+      winListeners.get(type).add(fn)
+    },
+    removeEventListener(type, fn) {
+      winListeners.get(type)?.delete(fn)
+    },
+  }
 
   const setBlocks = (fn) => {
     blocks = typeof fn === 'function' ? fn(blocks) : fn
@@ -79,6 +130,7 @@ function mountComposer(overrides = {}) {
   const hooks = []
   let hookCursor = 0
   let lastResult = null
+  let pendingEffects = []
 
   const fakeReact = {
     useState(initial) {
@@ -111,10 +163,13 @@ function mountComposer(overrides = {}) {
       }
       return hooks[idx].value
     },
-    useEffect() {
+    useEffect(fn, deps) {
       const idx = hookCursor++
       if (hooks.length <= idx) {
-        hooks.push({ effect: true })
+        hooks.push({ effect: true, deps: undefined, cleanup: null })
+        pendingEffects.push({ idx, fn, deps })
+      } else if (deps === undefined || depsChanged(hooks[idx].deps, deps)) {
+        pendingEffects.push({ idx, fn, deps })
       }
     },
   }
@@ -159,6 +214,9 @@ function mountComposer(overrides = {}) {
     if (id === '../../lib/streamBatch.js') {
       return { nextClientBlockId: () => `cid-${++cidSeq}` }
     }
+    if (id === '../../lib/chatDrafts.js') {
+      return chatDrafts
+    }
     throw new Error(`Unexpected require in test: ${id}`)
   }
 
@@ -176,13 +234,17 @@ function mountComposer(overrides = {}) {
       spies.rafQueue.push(cb)
       return spies.rafQueue.length
     },
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    document: fakeDocument,
+    window: fakeWindow,
     Date,
     Set,
     Promise,
     Error,
     String,
     Math,
-    globalThis: {},
+    globalThis: { localStorage: mockStorage },
   }
   vm.runInNewContext(transformed.code, sandbox)
   const { useChatComposer } = module.exports
@@ -190,17 +252,34 @@ function mountComposer(overrides = {}) {
   const rpc = overrides.rpc ?? (async () => ({ result: { ok: true } }))
   const resumeInto = overrides.resumeInto ?? (async () => ({ ok: false }))
 
+  function flushEffects() {
+    const queue = pendingEffects
+    pendingEffects = []
+    for (const item of queue) {
+      if (typeof hooks[item.idx].cleanup === 'function') {
+        hooks[item.idx].cleanup()
+      }
+      hooks[item.idx].deps = item.deps
+      const cleanup = item.fn()
+      hooks[item.idx].cleanup = typeof cleanup === 'function' ? cleanup : null
+    }
+  }
+
   function rerender() {
     hookCursor = 0
     lastResult = useChatComposer({
       notify,
       rpc,
       sid,
+      storedSid,
       setSid: (v) => {
         sid = v
         spies.sidCalls.push(v)
       },
-      setStoredSid: (v) => spies.storedSidCalls.push(v),
+      setStoredSid: (v) => {
+        storedSid = v
+        spies.storedSidCalls.push(v)
+      },
       setStoredProfile: (v) => spies.storedProfileCalls.push(v),
       profile: overrides.profile ?? 'default',
       pilotDefault: overrides.pilotDefault ?? 'default',
@@ -209,12 +288,13 @@ function mountComposer(overrides = {}) {
       setThinking,
       setBlocks,
       setTitle: (v) => spies.titleCalls.push(v),
-      storedRef: { current: overrides.storedSid ?? null },
+      storedRef: { current: storedSid },
       storedProfileRef: { current: overrides.storedProfile ?? 'default' },
       repoRef: { current: overrides.repo ?? null },
       resumeInto,
       setSeedOpen: () => {},
     })
+    flushEffects()
   }
 
   rerender()
@@ -229,8 +309,34 @@ function mountComposer(overrides = {}) {
     get streaming() {
       return streaming
     },
+    storage: mockStorage,
     spies,
     setBlocks,
+    setSession({ sid: nextSid = sid, storedSid: nextStoredSid = storedSid } = {}) {
+      sid = nextSid
+      storedSid = nextStoredSid
+      rerender()
+    },
+    flushTimers() {
+      const fns = [...timers.values()]
+      timers.clear()
+      for (const fn of fns) fn()
+    },
+    triggerVisibility(state) {
+      fakeDocument.visibilityState = state
+      for (const fn of docListeners.get('visibilitychange') ?? []) fn()
+    },
+    triggerPageHide() {
+      for (const fn of winListeners.get('pagehide') ?? []) fn()
+    },
+    unmount() {
+      for (const h of hooks) {
+        if (h?.effect && typeof h.cleanup === 'function') {
+          h.cleanup()
+          h.cleanup = null
+        }
+      }
+    },
     flushRaf() {
       while (spies.rafQueue.length) {
         const fn = spies.rafQueue.shift()
@@ -451,4 +557,169 @@ test('interrupt clears streaming and thinking and notifies chat.interrupted on s
   assert.deepEqual(h.spies.streamingCalls, [false])
   assert.deepEqual(h.spies.thinkingCalls, [''])
   assert.deepEqual(h.spies.notifications, ['Interrupted'])
+})
+
+test('draft hydration on reload restores multi-line draft from localStorage and resizes textarea', () => {
+  const initialStorage = {
+    [chatDrafts.CHAT_DRAFTS_KEY]: JSON.stringify({
+      'stored-1': { text: 'line 1\nline 2\nline 3', at: 1000 },
+    }),
+  }
+  const h = mountComposer({ sid: null, storedSid: 'stored-1', initialStorage })
+  const fakeTa = { style: { height: '' } }
+  h.composer.taRef.current = fakeTa
+  h.flushRaf()
+
+  assert.equal(h.composer.getText(), 'line 1\nline 2\nline 3')
+  assert.deepEqual(h.spies.fitCalls, [fakeTa])
+})
+
+test('typing debounces localStorage writes and flushes on visibilitychange, pagehide, and unmount', () => {
+  const h = mountComposer({ sid: 'sess-1', storedSid: 'stored-1' })
+
+  h.composer.setText('typing...')
+  // Not written yet while debounce timer is pending
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), '')
+
+  // visibilitychange (hidden) flushes pending draft immediately
+  h.triggerVisibility('hidden')
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), 'typing...')
+
+  // pagehide flushes pending draft immediately
+  h.composer.setText('typing more')
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), 'typing...')
+  h.triggerPageHide()
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), 'typing more')
+
+  // unmount flushes pending draft immediately
+  h.composer.setText('final before unmount')
+  h.unmount()
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), 'final before unmount')
+})
+
+test('failed send persists restored draft in localStorage (socket.notConnected / prompt.submit error)', async () => {
+  const h = mountComposer({
+    sid: 'sess-1',
+    storedSid: 'stored-1',
+    rpc: async (method) => {
+      if (method === 'prompt.submit') return { error: { message: 'socket.notConnected' } }
+      return { result: {} }
+    },
+  })
+
+  h.composer.setText('unsent offline prompt')
+  h.flushTimers()
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), 'unsent offline prompt')
+
+  await h.composer.sendText()
+  assert.equal(h.composer.getText(), 'unsent offline prompt')
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), 'unsent offline prompt')
+})
+
+test('new chat send clears __new__ on session.create and clears active draft on accepted prompt.submit', async () => {
+  const h = mountComposer({
+    sid: null,
+    storedSid: null,
+    rpc: async (method) => {
+      if (method === 'session.create') {
+        return { result: { session_id: 'sid-new', stored_session_id: 'stored-new' } }
+      }
+      if (method === 'prompt.submit') return { result: { ok: true } }
+      return { result: {} }
+    },
+  })
+
+  h.composer.setText('hello brand new chat')
+  h.flushTimers()
+  assert.equal(chatDrafts.getChatDraft(h.storage, '__new__'), 'hello brand new chat')
+
+  await h.composer.sendText()
+  assert.equal(h.composer.getText(), '')
+  assert.equal(chatDrafts.getChatDraft(h.storage, '__new__'), '')
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-new'), '')
+})
+
+test('new chat session.create success followed by prompt.submit failure moves draft from __new__ to new session', async () => {
+  const h = mountComposer({
+    sid: null,
+    storedSid: null,
+    rpc: async (method) => {
+      if (method === 'session.create') {
+        return { result: { session_id: 'sid-new', stored_session_id: 'stored-new' } }
+      }
+      if (method === 'prompt.submit') return { error: { message: 'socket.notConnected' } }
+      return { result: {} }
+    },
+  })
+
+  h.composer.setText('keep me safe')
+  h.flushTimers()
+  await h.composer.sendText()
+
+  assert.equal(h.composer.getText(), 'keep me safe')
+  assert.equal(chatDrafts.getChatDraft(h.storage, '__new__'), '')
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-new'), 'keep me safe')
+})
+
+test('session switching flushes previous draft, hydrates target draft, notifies listeners, and resizes textarea', () => {
+  const initialStorage = {
+    [chatDrafts.CHAT_DRAFTS_KEY]: JSON.stringify({
+      'sess-B': { text: 'draft for B\nsecond line', at: 2000 },
+    }),
+  }
+  const h = mountComposer({ sid: 'sess-A', storedSid: 'sess-A', initialStorage })
+  const fakeTa = { style: { height: '80px' } }
+  h.composer.taRef.current = fakeTa
+
+  let listenerCalls = 0
+  const unsub = h.composer.subscribeText(() => {
+    listenerCalls += 1
+  })
+
+  // Type into session A without flushing timer yet
+  h.composer.setText('draft for A')
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'sess-A'), '')
+
+  // Switch to session B -> flushes A, hydrates B
+  h.setSession({ sid: 'sess-B', storedSid: 'sess-B' })
+  h.flushRaf()
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'sess-A'), 'draft for A')
+  assert.equal(h.composer.getText(), 'draft for B\nsecond line')
+  assert.ok(listenerCalls >= 2)
+  assert.deepEqual(h.spies.fitCalls, [fakeTa])
+
+  // Switch to session C (no draft) -> clears text and resets textarea height
+  h.setSession({ sid: 'sess-C', storedSid: 'sess-C' })
+  assert.equal(h.composer.getText(), '')
+  assert.equal(fakeTa.style.height, '')
+
+  // Switch back to session A -> restores draft A
+  h.setSession({ sid: 'sess-A', storedSid: 'sess-A' })
+  assert.equal(h.composer.getText(), 'draft for A')
+
+  unsub()
+})
+
+test('snippet override send preserves stored draft in localStorage on both success and failure', async () => {
+  let shouldFail = false
+  const h = mountComposer({
+    sid: 'sess-1',
+    storedSid: 'stored-1',
+    rpc: async () => (shouldFail ? { error: { message: 'offline' } } : { result: { ok: true } }),
+  })
+
+  h.composer.setText('my careful draft')
+  h.flushTimers()
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), 'my careful draft')
+
+  // Successful override send
+  await h.composer.sendText('/status')
+  assert.equal(h.composer.getText(), 'my careful draft')
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), 'my careful draft')
+
+  // Failed override send
+  shouldFail = true
+  await h.composer.sendText('/status')
+  assert.equal(h.composer.getText(), 'my careful draft')
+  assert.equal(chatDrafts.getChatDraft(h.storage, 'stored-1'), 'my careful draft')
 })
