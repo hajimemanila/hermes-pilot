@@ -17,13 +17,13 @@ Hermes ダッシュボードでは起きないのに、このアプリだけ白�
 DSH の SVG は `<rect width="512" height="512">` の全面ベタなので枠が出ない。
 
 **検出**: `npm run check:pwa` の
-- `icon /icon-v5.svg が全面ベタ`（`analyze_svg`）
+- `icon /icon-v6.svg が全面ベタ`（`analyze_svg`）
 - `icon *.png の外周が不透明`（`analyze_icon`）
 
 **対策**:
 - アイコンは**外周 1px まで不透明の全面ベタ**。透明マージン／内側角丸四角は禁止
 - manifest の `any` も透明にしない
-- favicon を差し替えるときは **URL を変える**（`/icon.svg` → `/icon-v5.svg`）。
+- favicon を差し替えるときは **URL を変える**（`/icon.svg` → `/icon-v6.svg`）。
   Chrome の favicon キャッシュは**サイトデータ削除では消えない**（グローバル DB）
 
 ---
@@ -81,7 +81,7 @@ WebAPK の生成/更新が一度も成功していない。端末内に残った
 
 **対策**:
 - manifest は `no-cache`、SW の SHELL に**入れない**
-- アイコンはファイル名にバージョンを入れる（`-v5`）＋ SW の `CACHE` を上げる
+- アイコンはファイル名にバージョンを入れる（`-v6`、例: `apps/web/public/icon-v6.svg`・`-v6.png`）＋ SW の `CACHE` を上げる
 - **`id` は変えない**（scope と揃えたまま）
 
 ---
@@ -269,7 +269,7 @@ blocked からの遷移判断が 5 か所に散っていた。正本を作って
 npm run check:pwa           # ローカルの public/ を検査（0.1秒・ネットワーク不要）
 npm run check:pwa:live      # 公開URLを未認証で取得して検査（デプロイ後）
 npm run check:pwa:selftest  # チェッカー自体が過去の不具合を検出できるか
-npm run verify              # test + check:pwa + build（デプロイ前の必須コマンド）
+npm run verify              # 12 ステップ一括検証（test / check:dashboard / check:sheet-template / check:pwa / check:oauth / build / audit:responsive / check:term-enter / check:coherence / check:cold-install / test:coverage / audit:deps）
 ```
 
 `check-pwa` は次を見る。**✗ が1つでもあればデプロイしない**。

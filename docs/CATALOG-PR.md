@@ -49,7 +49,7 @@
 
 ```bash
 cd ~/Projects/hermes-pilot
-npm run verify                      # 1275 pass / check:cold-install を含む
+npm run verify                      # 1,860 pass / check:cold-install を含む
 hermes plugins validate .           # security scan が safe
 git log --oneline origin/main..HEAD # 未 push のコミットを確認
 git push origin main
@@ -94,7 +94,7 @@ $PY -I scripts/ci/catalog_entry_fields.py \
 - 検証の実測値: `npm run verify` の内訳（テスト件数・cold install・audit）、
   `hermes plugins validate .` の `security scan — safe`
 - 既知の制約（`known_issues`）と、英語 UI の確認方法（設定 → Language → English で
-  chrome に CJK が出ないこと。i18n 辞書は ja/en 各 1230 キー一致）
+  chrome に CJK が出ないこと。i18n 辞書は ja/en 各 1,511 キー一致）
 
 ## 4. 出したあと
 

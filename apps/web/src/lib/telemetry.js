@@ -46,7 +46,7 @@ export function latestToolName(turns) {
 /**
  * 稼働中の合計（実行中タスク ＋ 実行中ターン ＋ 実行中の Architect ジョブ）。
  *
- * Architect（仕様策定）は カンバンタスクを持たない `agy` ジョブもあるので、
+ * Architect（仕様策定・Hermes Native）のボード横断ジョブも漏れなく数えるため、
  * `/api/live` の `counts.architect` を第 3 項として足す（SPEC-PILOT-V9 §3.2 / D43）。
  *
  * @param {{tasksRunning?: unknown, turns?: unknown, architectRunning?: unknown}} input 入力

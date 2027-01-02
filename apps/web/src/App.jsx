@@ -264,7 +264,7 @@ function AppShell() {
   const [otherChatUnread, setOtherChatUnread] = useState(0)
   const [liveTurns, setLiveTurns] = useState(0)
   const [liveTurnsList, setLiveTurnsList] = useState([])
-  // 稼働中の Architect（仕様策定）ジョブ数。カンバンタスクを持たない `agy` ジョブも
+  // 稼働中の Architect（仕様策定・Hermes Native）ジョブ数。ボード横断で
   // ⚡ 実行中 に数えるため `/api/live` の `counts.architect` を購読する（SPEC V9 §3.2 / D43）。
   const [liveArchitect, setLiveArchitect] = useState(0)
   const [reviewItems, setReviewItems] = useState([])

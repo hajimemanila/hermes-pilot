@@ -1,7 +1,7 @@
 /**
  * 定型スニペット（入力欄の上のチップ）。
  *
- * - `hot: true` をバーに出す（既定6個・`HOT_LIMIT` は 8）
+ * - `hot: true` をバーに出す（既定7個・`HOT_LIMIT` は 8）
  * - `trigger: true` は意思決定トリガー（赤ペン起票など）。UI がアクセント枠で描く
  * - 文言は**ユーザー発話として挿入**する（送信はしない。長押しで即送信）
  * - 組み込みは en / ja の両文面を持つ（`listSnippets(custom, lang, overrides)`・SPEC §3.2）

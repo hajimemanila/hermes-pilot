@@ -487,8 +487,8 @@ export function useTasksData({
   )
 
   /*
-   * 稼働中の Architect ジョブ件数（D43 後半）。`/api/live` の `counts.architect` と同じ規則
-   * （`running` / `awaiting_spec`）。カンバンタスクを持たない Agy Opt-in も数に入れる。
+   * 稼働中の Architect ジョブ件数（D43 後半・Hermes Native）。`/api/live` の `counts.architect` と同じ規則
+   * （`running` / `awaiting_spec`）でボード横断の進行中ジョブを数に入れる。
    */
   const architectRunning = useMemo(
     () => countRunningArchitect(architectJobs?.jobs ?? []),
