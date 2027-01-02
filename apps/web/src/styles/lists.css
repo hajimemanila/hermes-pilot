@@ -554,3 +554,90 @@ label.row-sub {
   border-color: var(--accent);
   color: var(--accent-2);
 }
+
+/* ---------- タスク一覧フィルタ・検索・並び替え ---------- */
+.task-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.task-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.task-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.task-filter-chip.on {
+  border-color: var(--accent);
+  background: var(--surface-2);
+  color: var(--accent-2);
+}
+
+.task-filter-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+.task-filter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.task-filter-search {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.task-filter-sort {
+  flex: 0 1 160px;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.task-filter-clear {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+.task-filter-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 12px;
+}
+
+/* ---------- タスク詳細インラインフォローアップ ---------- */
+.followup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.followup-actions .btn {
+  flex: 1 1 140px;
+  min-height: 44px;
+}

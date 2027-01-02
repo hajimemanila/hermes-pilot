@@ -244,8 +244,35 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
       publish('tasks')
       return { ok: true, board: route.id, id: task.id, status: 'ready', changed: true, demo: true }
     }
-    case 'board.taskComment':
+    case 'board.taskUnblock': {
+      const task = state.tasks.find((t) => t.id === route.taskId)
+      if (!task) return { ok: false, code: 'TASK_NOT_FOUND', error: 'task not found', id: route.taskId, demo: true }
+      if (task.status === 'ready' || task.status === 'running') {
+        return { ok: true, board: route.id, id: task.id, status: task.status, noop: true, demo: true }
+      }
+      if (task.status !== 'blocked') {
+        return { ok: false, code: 'TASK_STATE_LOCKED', status: task.status, demo: true }
+      }
+      const note = String(payload?.note ?? payload?.reason ?? '').trim().slice(0, 2000)
+      if (note) {
+        task.comments = [{ author: 'mobile', body: note, at: Date.now() }, ...(task.comments ?? [])]
+      }
+      task.status = 'ready'
+      task.updatedAt = Date.now()
+      publish('tasks')
+      return { ok: true, board: route.id, id: task.id, status: 'ready', changed: true, demo: true }
+    }
+    case 'board.taskComment': {
+      const task = state.tasks.find((t) => t.id === route.taskId)
+      if (!task) return { ok: false, code: 'TASK_NOT_FOUND', error: 'task not found', id: route.taskId, demo: true }
+      const bodyText = String(payload?.body ?? payload?.text ?? '').trim().slice(0, 2000)
+      if (bodyText) {
+        task.comments = [{ author: 'mobile', body: bodyText, at: Date.now() }, ...(task.comments ?? [])]
+        task.updatedAt = Date.now()
+        publish('tasks')
+      }
       return { ok: true, id: route.taskId, demo: true }
+    }
     case 'inbox':
       return { items: [] }
     case 'specs':

@@ -548,3 +548,27 @@ test('デモモードの /api/specs は軽量既定・includeArchived=1・includ
   assert.ok(typeof content.batches[0].section === 'string' && content.batches[0].section.length > 0)
 })
 
+test('デモモードの task comment と unblock はコメント追記と blocked→ready 遷移を反映する', async () => {
+  resetDemoState()
+  assert.equal(demoRoute('/api/boards/mobile/tasks/t_demo_arch_0/unblock').name, 'board.taskUnblock')
+  assert.equal(demoRoute('/api/boards/mobile/tasks/t_demo_arch_0/comment').name, 'board.taskComment')
+
+  const commented = await demoFetch('/api/boards/mobile/tasks/t_demo_arch_0/comment', {
+    method: 'POST',
+    body: { body: 'Please keep mobile width <= 390px' },
+  })
+  assert.equal(commented.ok, true)
+  const afterComment = await demoFetch('/api/boards/mobile/tasks/t_demo_arch_0')
+  assert.equal(afterComment.comments[0].body, 'Please keep mobile width <= 390px')
+
+  const unblocked = await demoFetch('/api/boards/mobile/tasks/t_demo_arch_0/unblock', {
+    method: 'POST',
+    body: { note: 'Proceed with option A' },
+  })
+  assert.equal(unblocked.ok, true)
+  assert.equal(unblocked.status, 'ready')
+  const afterUnblock = await demoFetch('/api/boards/mobile/tasks/t_demo_arch_0')
+  assert.equal(afterUnblock.status, 'ready')
+  assert.equal(afterUnblock.comments[0].body, 'Proceed with option A')
+})
+

@@ -346,3 +346,134 @@ export function organizeRowView(task, selected = []) {
   const reason = archivable ? null : isArchivedTask(task) ? 'archived' : 'running'
   return { archivable, selected: Boolean(task?.id) && set.has(task.id), reason }
 }
+
+/* ------------------------------------------------------------------------- */
+/* タスク一覧のクライアント側フィルタ・検索・並び替え                             */
+/* ------------------------------------------------------------------------- */
+
+/** ステータスフィルタチップの順序。 */
+export const TASK_STATUS_FILTERS = Object.freeze(['all', 'running', 'blocked', 'failed', 'ready', 'done'])
+
+/** 並び替えモード。 */
+export const TASK_SORT_MODES = Object.freeze(['recent', 'status', 'failures'])
+
+/** ステータス優先度（要対応を上へ寄せる）。 */
+const STATUS_SORT_RANK = Object.freeze({
+  running: 0,
+  blocked: 1,
+  failed: 2,
+  ready: 3,
+  todo: 4,
+  done: 5,
+  archived: 6,
+})
+
+/**
+ * タスクの最新アクティビティ時刻（ミリ秒または秒、降順比較用）。
+ *
+ * @param {object} task タスク
+ * @returns {number} 比較用の数値（無ければ 0）
+ */
+export function taskActivityAt(task) {
+  const raw = task?.completedAt ?? task?.startedAt ?? task?.updatedAt ?? task?.createdAt ?? 0
+  const n = Number(raw)
+  return Number.isFinite(n) ? n : 0
+}
+
+/**
+ * 表示対象タスク（アーカイブ表示設定を反映）に対するステータス別件数。
+ *
+ * @param {Array<object>} [tasks] タスク一覧
+ * @param {boolean} [showArchived] アーカイブを含めるか
+ * @returns {{all: number, running: number, blocked: number, failed: number, ready: number, done: number}} 件数
+ */
+export function taskStatusCounts(tasks = [], showArchived = false) {
+  const list = visibleTasks(tasks, showArchived)
+  const counts = { all: list.length, running: 0, blocked: 0, failed: 0, ready: 0, done: 0 }
+  for (const t of list) {
+    const s = String(t?.status ?? '')
+    if (s in counts && s !== 'all') counts[s] += 1
+  }
+  return counts
+}
+
+/**
+ * キーワード検索の一致判定（タイトル・ID・ブランチ・コミット件名）。
+ * 空白区切りの複数語は AND で判定する（大文字小文字は区別しない）。
+ *
+ * @param {object} task タスク
+ * @param {string} [query] 検索語
+ * @returns {boolean} 一致すれば true
+ */
+export function matchesTaskQuery(task, query = '') {
+  const terms = String(query ?? '')
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+  if (!terms.length) return true
+  if (!task || typeof task !== 'object') return false
+  const haystack = [
+    task.title,
+    task.id,
+    task.branch,
+    task.git?.branch,
+    task.git?.subject,
+  ]
+    .map((v) => String(v ?? '').toLowerCase())
+    .join('\n')
+  return terms.every((term) => haystack.includes(term))
+}
+
+/**
+ * フィルタ・検索・並び替えのいずれかが既定値から変わっているか。
+ *
+ * @param {{status?: string, query?: string, sortBy?: string}} [opts] 条件
+ * @returns {boolean} いずれかが有効なら true
+ */
+export function hasActiveTaskFilters(opts = {}) {
+  const status = String(opts?.status ?? 'all')
+  const query = String(opts?.query ?? '').trim()
+  const sortBy = String(opts?.sortBy ?? 'recent')
+  return status !== 'all' || query.length > 0 || sortBy !== 'recent'
+}
+
+/**
+ * タスク一覧をアーカイブ表示・ステータス・キーワードで絞り込み、指定順で並べる（純関数）。
+ *
+ * @param {Array<object>} [tasks] タスク一覧
+ * @param {{showArchived?: boolean, status?: string, query?: string, sortBy?: string}} [opts] 条件
+ * @returns {Array<object>} 絞り込み・並び替え後の配列（元配列は変更しない）
+ */
+export function filterAndSortTasks(tasks = [], opts = {}) {
+  const showArchived = Boolean(opts?.showArchived)
+  const status = TASK_STATUS_FILTERS.includes(opts?.status) ? opts.status : 'all'
+  const query = String(opts?.query ?? '')
+  const sortBy = TASK_SORT_MODES.includes(opts?.sortBy) ? opts.sortBy : 'recent'
+
+  let list = visibleTasks(tasks, showArchived)
+  if (status !== 'all') {
+    list = list.filter((t) => String(t?.status ?? '') === status)
+  }
+  if (query.trim()) {
+    list = list.filter((t) => matchesTaskQuery(t, query))
+  }
+
+  const copy = [...list]
+  if (sortBy === 'status') {
+    copy.sort((a, b) => {
+      const ra = STATUS_SORT_RANK[String(a?.status ?? '')] ?? 7
+      const rb = STATUS_SORT_RANK[String(b?.status ?? '')] ?? 7
+      return ra - rb || taskActivityAt(b) - taskActivityAt(a)
+    })
+  } else if (sortBy === 'failures') {
+    copy.sort((a, b) => {
+      const fa = Number(a?.failures ?? 0)
+      const fb = Number(b?.failures ?? 0)
+      return fb - fa || taskActivityAt(b) - taskActivityAt(a)
+    })
+  } else {
+    copy.sort((a, b) => taskActivityAt(b) - taskActivityAt(a))
+  }
+  return copy
+}
