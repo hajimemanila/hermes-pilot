@@ -394,7 +394,8 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 |---|---|---|
 | GET | `/api/live` | 5 秒ポーリング用。実行中ターンと実行中タスク／Architect の合成 |
 | GET | `/api/usage?hours=24` | 24h の使用量（合計・モデル別・上位セッション。全プロファイル合算） |
-| GET | `/api/sessions` | Hermes セッション一覧（整形） |
+| GET | `/api/sessions` | Hermes セッション一覧（整形・フォーク親子メタデータ付与） |
+| GET / POST | `/api/sessions/forks` | チャット分岐（Edit & fork / Regenerate / Fork from here）の親子メタデータの取得・保存（`~/.hermes/plugin-data/hermes-pilot/chat-forks.json`） |
 | GET | `/api/sessions/:id/transcript` | resume できない会話（カンバン作業ログ等）の読み取り専用トランスクリプト |
 | GET | `/api/search?q=&limit=&hours=` | 全プロファイル・全セッション横断の抜粋検索（読み取り専用） |
 | GET | `/api/discord/session?session_id=` | そのセッションの Discord スレッド |
