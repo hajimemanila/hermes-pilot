@@ -25,6 +25,7 @@ import { collapseTaskEvents } from '../../lib/tasksView.js'
 import { HM_EVENTS, emitHmEvent } from '../../contracts/events.js'
 import { WorkerFeed } from '../../components/WorkerFeed.jsx'
 import { refreshSync, setSyncParams, setSyncState, subscribeSync } from '../../lib/syncSources.js'
+import { TaskFollowUpComposer } from './TaskFollowUpComposer.jsx'
 
 /**
  * タスク状態 → 辞書キー（未知は生の値）。
@@ -66,6 +67,11 @@ function DetailBody({
   onChangeRetryNote,
   retrying,
   onRetry,
+  followUpNote,
+  onChangeFollowUpNote,
+  sendingFollowUp,
+  onSendFollowUp,
+  onUnblock,
   onToggleDiff,
   onPickPatch,
   onAbort,
@@ -75,6 +81,11 @@ function DetailBody({
   const { t } = useI18n()
   const diffPanelId = useId()
   const detailBoard = board
+  const canFollowUp =
+    detail.status === 'running' ||
+    detail.status === 'ready' ||
+    detail.status === 'blocked' ||
+    Boolean(detail.workerPid)
   return (
     <>
       <div className="kv">
@@ -202,6 +213,17 @@ function DetailBody({
         </button>
       ) : null}
 
+      {canFollowUp ? (
+        <TaskFollowUpComposer
+          status={detail.status}
+          value={followUpNote}
+          onChange={onChangeFollowUpNote}
+          busy={sendingFollowUp}
+          onSend={() => onSendFollowUp(detail)}
+          onResume={detail.status === 'blocked' ? () => onUnblock(detail) : undefined}
+        />
+      ) : null}
+
       {detail.status === 'running' || detail.workerPid ? (
         <div style={{ marginTop: 12 }}>
           <HoldButton
@@ -320,6 +342,8 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
   const [aborting, setAborting] = useState(false)
   const [retryNote, setRetryNote] = useState('')
   const [retrying, setRetrying] = useState(false)
+  const [followUpNote, setFollowUpNote] = useState('')
+  const [sendingFollowUp, setSendingFollowUp] = useState(false)
 
   const targetId = String(target?.id ?? '').trim()
   const targetBoard = String(target?.board ?? fallbackBoard ?? '').trim()
@@ -339,6 +363,7 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
       setDiff(null)
       setPatch(null)
       setRetryNote('')
+      setFollowUpNote('')
       return undefined
     }
     const myKey = `${targetBoard}|${targetId}|${targetSeq}`
@@ -346,6 +371,7 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
     setDiff(null)
     setPatch(null)
     setRetryNote('')
+    setFollowUpNote('')
     // 取得は表の `taskDetail`（1 トピック 1 取得）。ここは値を反映するだけ。
     const apply = (d, meta) => {
       if (meta?.error) {
@@ -465,6 +491,57 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
     }
   }
 
+  /** フォローアップコメントの送信（running / ready / blocked 向け）。 */
+  const sendFollowUp = async (task) => {
+    const bodyText = String(followUpNote ?? '').trim().slice(0, 2000)
+    if (!bodyText) return
+    setSendingFollowUp(true)
+    const commentBoard = String(task?.board ?? board).trim()
+    try {
+      await api(
+        `/api/boards/${encodeURIComponent(commentBoard)}/tasks/${encodeURIComponent(task.id)}/comment`,
+        {
+          method: 'POST',
+          body: { body: bodyText },
+        },
+      )
+      setFollowUpNote('')
+      notify?.(t('tasks.followUpSent'))
+      emitHmEvent(HM_EVENTS.WAKE_SYNC)
+      refreshSync('taskDetail')
+      onChanged?.(commentBoard)
+    } catch (e) {
+      notify?.(e.message)
+    } finally {
+      setSendingFollowUp(false)
+    }
+  }
+
+  /** 停止中（blocked）タスクのコメント付き再開（`POST .../unblock`）。 */
+  const unblockTask = async (task) => {
+    setSendingFollowUp(true)
+    const unblockBoard = String(task?.board ?? board).trim()
+    const note = String(followUpNote ?? '').trim().slice(0, 2000)
+    try {
+      const res = await api(
+        `/api/boards/${encodeURIComponent(unblockBoard)}/tasks/${encodeURIComponent(task.id)}/unblock`,
+        {
+          method: 'POST',
+          body: { note },
+        },
+      )
+      setFollowUpNote('')
+      notify?.(res?.noop ? t('tasks.followUpAlreadyActive') : t('tasks.followUpResumed'))
+      emitHmEvent(HM_EVENTS.WAKE_SYNC)
+      refreshSync('taskDetail')
+      onChanged?.(unblockBoard)
+    } catch (e) {
+      notify?.(e.message)
+    } finally {
+      setSendingFollowUp(false)
+    }
+  }
+
   /** 中断以外のクローズ（done / archived / 完了）。 */
   const closedTask = () => {
     emitHmEvent(HM_EVENTS.WAKE_SYNC)
@@ -483,6 +560,11 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
       onChangeRetryNote={setRetryNote}
       retrying={retrying}
       onRetry={retryTask}
+      followUpNote={followUpNote}
+      onChangeFollowUpNote={setFollowUpNote}
+      sendingFollowUp={sendingFollowUp}
+      onSendFollowUp={sendFollowUp}
+      onUnblock={unblockTask}
       onToggleDiff={toggleDiff}
       onPickPatch={loadPatch}
       onAbort={abortTask}

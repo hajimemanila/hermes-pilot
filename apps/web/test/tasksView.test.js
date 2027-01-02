@@ -9,6 +9,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {
+  TASK_SORT_MODES,
+  TASK_STATUS_FILTERS,
   archivedTaskCount,
   archivableTasks,
   bulkArchivePayload,
@@ -17,13 +19,18 @@ import {
   coherenceDismissRecord,
   coherenceSignature,
   eventKind,
+  filterAndSortTasks,
+  hasActiveTaskFilters,
   isArchivedTask,
+  matchesTaskQuery,
   normalizeCoherenceAlert,
   organizeRowView,
   parseCoherenceDismissed,
   selectableBrokenTasks,
   specPickerList,
   splitSpecsByArchive,
+  taskActivityAt,
+  taskStatusCounts,
   visibleTasks,
 } from '../src/lib/tasksView.js'
 
@@ -323,4 +330,153 @@ test('TasksPane は workActive 中に Coherence バナー抑止・停止→idle 
   assert.match(src, /workActiveRef\.current/)
   assert.match(src, /prevWorkActiveRef\.current/)
   assert.match(src, /wasActive\s*&&\s*!workActive/)
+})
+
+/* ------------------------------------------------------------------ *
+ * タスク一覧フィルタ・検索・並び替え・フォローアップコンポーザー
+ * ------------------------------------------------------------------ */
+
+const RICH_TASKS = [
+  {
+    id: 't_run',
+    title: 'Implement OAuth refresh flow',
+    status: 'running',
+    failures: 0,
+    startedAt: 5000,
+    branch: 'feat/oauth-refresh',
+    git: { head: 'abc1234', branch: 'feat/oauth-refresh', subject: 'Add token rotation' },
+  },
+  {
+    id: 't_blk',
+    title: 'Review API schema migration',
+    status: 'blocked',
+    failures: 1,
+    createdAt: 4000,
+    branch: 'chore/schema-v2',
+    git: { head: 'def5678', branch: 'chore/schema-v2', subject: 'Draft migration script' },
+  },
+  {
+    id: 't_fail',
+    title: 'Fix flaky websocket reconnect',
+    status: 'failed',
+    failures: 4,
+    startedAt: 2000,
+    branch: 'fix/ws-retry',
+    git: { head: '999aaaa', branch: 'fix/ws-retry', subject: 'Handle socket close 1006' },
+  },
+  {
+    id: 't_rdy',
+    title: 'Polish mobile header spacing',
+    status: 'ready',
+    failures: 2,
+    createdAt: 6000,
+    branch: 'ui/header-pad',
+  },
+  {
+    id: 't_done',
+    title: 'Ship dark mode tokens',
+    status: 'done',
+    failures: 0,
+    completedAt: 8000,
+    branch: 'ui/dark-tokens',
+    git: { head: 'fedcba0', branch: 'ui/dark-tokens', subject: 'Finalize CSS variables' },
+  },
+  {
+    id: 't_arch',
+    title: 'Legacy v1 cleanup',
+    status: 'archived',
+    failures: 3,
+    completedAt: 9000,
+    branch: 'chore/legacy-v1',
+  },
+]
+
+test('taskStatusCounts はアーカイブ表示設定に応じて各ステータスの件数を集計する', () => {
+  assert.deepEqual(TASK_STATUS_FILTERS, ['all', 'running', 'blocked', 'failed', 'ready', 'done'])
+  assert.deepEqual(TASK_SORT_MODES, ['recent', 'status', 'failures'])
+  assert.deepEqual(taskStatusCounts(RICH_TASKS, false), {
+    all: 5,
+    running: 1,
+    blocked: 1,
+    failed: 1,
+    ready: 1,
+    done: 1,
+  })
+  // showArchived=true のときは all にアーカイブも含まれる
+  assert.equal(taskStatusCounts(RICH_TASKS, true).all, 6)
+  assert.equal(taskStatusCounts(null).all, 0)
+})
+
+test('matchesTaskQuery はタイトル・ID・ブランチ・コミット件名を大文字小文字無視かつ複数語 AND で照合する', () => {
+  assert.equal(matchesTaskQuery(RICH_TASKS[0], ''), true)
+  assert.equal(matchesTaskQuery(RICH_TASKS[0], '   '), true)
+  assert.equal(matchesTaskQuery(RICH_TASKS[0], 'OAUTH'), true)
+  assert.equal(matchesTaskQuery(RICH_TASKS[0], 't_run'), true)
+  assert.equal(matchesTaskQuery(RICH_TASKS[0], 'feat/oauth-refresh'), true)
+  assert.equal(matchesTaskQuery(RICH_TASKS[0], 'token rotation'), true)
+  assert.equal(matchesTaskQuery(RICH_TASKS[2], 'ws-retry 1006'), true)
+  assert.equal(matchesTaskQuery(RICH_TASKS[2], 'ws-retry nonexistent'), false)
+  assert.equal(matchesTaskQuery(null, 'foo'), false)
+})
+
+test('filterAndSortTasks はステータス絞り込み・検索・並び替えを非破壊で適用する', () => {
+  // 既定: アーカイブ除外 + 最近のアクティビティ降順
+  assert.deepEqual(
+    filterAndSortTasks(RICH_TASKS).map((t) => t.id),
+    ['t_done', 't_rdy', 't_run', 't_blk', 't_fail'],
+  )
+  // ステータス優先順: running -> blocked -> failed -> ready -> done
+  assert.deepEqual(
+    filterAndSortTasks(RICH_TASKS, { sortBy: 'status' }).map((t) => t.id),
+    ['t_run', 't_blk', 't_fail', 't_rdy', 't_done'],
+  )
+  // 失敗回数降順（同数はアクティビティ降順）
+  assert.deepEqual(
+    filterAndSortTasks(RICH_TASKS, { sortBy: 'failures' }).map((t) => t.id),
+    ['t_fail', 't_rdy', 't_blk', 't_done', 't_run'],
+  )
+  // ステータス + キーワード複合
+  assert.deepEqual(
+    filterAndSortTasks(RICH_TASKS, { status: 'failed', query: '1006' }).map((t) => t.id),
+    ['t_fail'],
+  )
+  assert.deepEqual(
+    filterAndSortTasks(RICH_TASKS, { status: 'blocked', query: '1006' }),
+    [],
+  )
+  // showArchived=true でアーカイブも含められる
+  assert.equal(filterAndSortTasks(RICH_TASKS, { showArchived: true })[0].id, 't_arch')
+  // 元配列は変更しない
+  assert.equal(RICH_TASKS[0].id, 't_run')
+  assert.equal(taskActivityAt(RICH_TASKS[4]), 8000)
+  assert.equal(taskActivityAt(null), 0)
+})
+
+test('hasActiveTaskFilters は既定値からの変更有無を判定する', () => {
+  assert.equal(hasActiveTaskFilters(), false)
+  assert.equal(hasActiveTaskFilters({ status: 'all', query: '   ', sortBy: 'recent' }), false)
+  assert.equal(hasActiveTaskFilters({ status: 'blocked' }), true)
+  assert.equal(hasActiveTaskFilters({ query: 'oauth' }), true)
+  assert.equal(hasActiveTaskFilters({ sortBy: 'failures' }), true)
+})
+
+test('整理モードはフィルタ後の可視タスクと両立し、可視の失敗・停止だけを一括選択する', () => {
+  const onlyFailed = filterAndSortTasks(RICH_TASKS, { status: 'failed' })
+  assert.deepEqual(selectableBrokenTasks(onlyFailed), ['t_fail'])
+  const onlyRunning = filterAndSortTasks(RICH_TASKS, { status: 'running' })
+  assert.deepEqual(selectableBrokenTasks(onlyRunning), [])
+  // 明示的に選択したアーカイブ可能タスクはそのまま送れる
+  assert.deepEqual(bulkArchivePayload(['t_fail', 't_run', 't_blk'], RICH_TASKS), ['t_fail', 't_blk'])
+})
+
+test('TaskDetailSheet は comment / unblock エンドポイントと TaskFollowUpComposer を接続している', () => {
+  const detailSrc = fs.readFileSync(new URL('../src/features/tasks/TaskDetailSheet.jsx', import.meta.url), 'utf8')
+  assert.match(detailSrc, /import \{ TaskFollowUpComposer \} from ['"]\.\/TaskFollowUpComposer\.jsx['"]/)
+  assert.match(detailSrc, /\/tasks\/\$\{encodeURIComponent\(task\.id\)\}\/comment/)
+  assert.match(detailSrc, /\/tasks\/\$\{encodeURIComponent\(task\.id\)\}\/unblock/)
+  assert.match(detailSrc, /<TaskFollowUpComposer/)
+  const listSrc = fs.readFileSync(new URL('../src/features/tasks/TaskListView.jsx', import.meta.url), 'utf8')
+  assert.match(listSrc, /import \{ TaskFilterBar \} from ['"]\.\/TaskFilterBar\.jsx['"]/)
+  assert.match(listSrc, /<TaskFilterBar/)
+  assert.match(listSrc, /useEffect\([\s\S]*?\[board\]/)
 })

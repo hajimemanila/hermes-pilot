@@ -8,7 +8,7 @@
  *
  * 行の key（`task.id` / `b.id`）・空状態の文言・スクロール位置は変えない。
  */
-import React, { useMemo } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { DescribedButton, HoldButton, Icon, Loader, RefreshButton, SplitActionRow, relTime } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { ArchitectJobBar } from '../../components/ArchitectJobBar.jsx'
@@ -22,12 +22,15 @@ import { useI18n } from '../../i18n/index.js'
 import {
   archivedTaskCount,
   archivableTasks,
+  filterAndSortTasks,
+  hasActiveTaskFilters,
   isArchivedTask,
   organizeRowView,
   selectableBrokenTasks,
-  visibleTasks,
+  taskStatusCounts,
 } from '../../lib/tasksView.js'
 import { STATUS_KEY } from './TaskDetailSheet.jsx'
+import { TaskFilterBar } from './TaskFilterBar.jsx'
 
 export function TaskListView({
   tasks = [],
@@ -101,18 +104,45 @@ export function TaskListView({
   bulkArchiveSelected,
 }) {
   const { t } = useI18n()
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [sortBy, setSortBy] = useState('recent')
+
+  // ボード切替時にフィルタ・検索をリセットし、古い条件による空一覧を防ぐ
+  useEffect(() => {
+    setStatusFilter('all')
+    setSearchQuery('')
+    setSortBy('recent')
+  }, [board])
+
+  const clearFilters = () => {
+    setStatusFilter('all')
+    setSearchQuery('')
+    setSortBy('recent')
+  }
 
   // 一覧の表示（D92）: 既定はアーカイブを隠し、N はサーバの件数を優先する。
   const archivedShown = useMemo(
     () => archivedTaskCount(tasks, archivedTaskTotal),
     [tasks, archivedTaskTotal],
   )
-  const shownTasks = useMemo(
-    () => visibleTasks(tasks, showArchivedTasks),
+  const statusCounts = useMemo(
+    () => taskStatusCounts(tasks, showArchivedTasks),
     [tasks, showArchivedTasks],
   )
+  const shownTasks = useMemo(
+    () =>
+      filterAndSortTasks(tasks, {
+        showArchived: showArchivedTasks,
+        status: statusFilter,
+        query: searchQuery,
+        sortBy,
+      }),
+    [tasks, showArchivedTasks, statusFilter, searchQuery, sortBy],
+  )
+  const filtersActive = hasActiveTaskFilters({ status: statusFilter, query: searchQuery, sortBy })
   const organizeTargets = useMemo(() => archivableTasks(tasks), [tasks])
-  const brokenSelection = useMemo(() => selectableBrokenTasks(tasks), [tasks])
+  const brokenSelection = useMemo(() => selectableBrokenTasks(shownTasks), [shownTasks])
   const running = useMemo(
     () => tasks.filter((task) => task.status === 'running').length,
     [tasks],
@@ -367,6 +397,35 @@ export function TaskListView({
 
       {loading ? <Loader label={t('common.loading')} /> : null}
       {!loading && !tasks.length ? <div className="empty">{t('tasks.empty')}</div> : null}
+
+      {tasks.length > 0 ? (
+        <TaskFilterBar
+          status={statusFilter}
+          onStatusChange={setStatusFilter}
+          counts={statusCounts}
+          query={searchQuery}
+          onQueryChange={setSearchQuery}
+          sortBy={sortBy}
+          onSortChange={setSortBy}
+          onClear={clearFilters}
+        />
+      ) : null}
+
+      {!loading && tasks.length > 0 && !shownTasks.length && filtersActive ? (
+        <div className="empty task-filter-empty">
+          <span>{t('tasks.filterEmpty')}</span>
+          <button
+            type="button"
+            className="btn task-filter-clear"
+            onClick={() => {
+              haptic('tap')
+              clearFilters()
+            }}
+          >
+            {t('tasks.filterClear')}
+          </button>
+        </div>
+      ) : null}
 
       {/* 整理モードの操作帯: 失敗・停止の全選択 → 長押しで一括アーカイブ */}
       {organize ? (
