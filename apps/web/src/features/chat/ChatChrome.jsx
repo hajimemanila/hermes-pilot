@@ -115,7 +115,7 @@ export function useChatChrome({
    *
    * チャットにはタスク詳細も `LiveSheet` も無いので、`App` が受け取るイベントで振り分ける:
    * - `taskId` あり … `hm:open-task`（タスクタブへ切り替えてそのタスク詳細／WorkerFeed）
-   * - `taskId` なし … `hm:open-live`（カンバンタスクを持たない Agy Opt-in の全体監視）
+   * - `taskId` なし … `hm:open-live`（タスク ID 未確定の Architect ジョブを全体監視で開く）
    *
    * 送信名は条件式で組み立てず、契約ごとにリテラルで書く（`contracts.test.js` が
    * `required` と送信リテラルを突き合わせるため・SPEC D108）。

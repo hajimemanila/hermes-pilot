@@ -3,12 +3,12 @@
  * Wiki coherence checker for `docs/wiki/<lang>/` (SPEC-WIKI-JA 3.2 / decision D4).
  *
  * Verifies, for one language directory:
- *   1. the six required pages exist, are non-empty and carry a heading
+ *   1. the seven required pages exist, are non-empty and carry a heading
  *      (`_Sidebar.md` carries navigation links instead of a heading),
  *   2. every `![alt](path)` and `[text](path)` relative reference resolves to a
  *      real file, and every image is a valid PNG (`isValidPng`),
- *   3. all 48 shots of `WIKI_SHOTS` (`MN01`-`MN15` and `SC01`-`SC09`, each in
- *      `390` and `1180`) are referenced at least once across the pages.
+ *   3. all 60 PNGs of `WIKI_SHOTS` (30 shots: `MN01`-`MN15`, `SC01`-`SC09`, and
+ *      `AP01`-`AP06`, each in `390` and `1180`) are referenced at least once across the pages.
  *
  * Usage:
  *   node scripts/check-wiki.mjs [--lang ja|en] [--root <dir>] [--json]
@@ -18,8 +18,8 @@
  * Home / _Sidebar / the installation manual, WJA-2 the showcase, WJA-3 the two
  * remaining manuals). In that mode a page that has not been written yet, and a
  * shot that no page references yet, are reported as `pending` instead of a
- * failure; broken links and invalid PNGs still fail. The full contract (six
- * pages, 48/48 shots) is the default and is what CI runs.
+ * failure; broken links and invalid PNGs still fail. The full contract (seven
+ * pages, 60/60 PNGs) is the default and is what CI runs.
  *
  * Exit codes: 0 = OK, 1 = violation, 2 = usage error.
  * All output and all source text of this file are ASCII.
@@ -228,7 +228,7 @@ export async function checkWiki({ root = DEFAULT_ROOT, lang = 'ja', partial = fa
   return report
 }
 
-/** The one-line contract consumed by CI (`check-wiki: OK, 6 page(s), ...`). */
+/** The one-line contract consumed by CI (`check-wiki: OK, 7 page(s), ...`). */
 export function formatSummary(report) {
   const pages = report.partial
     ? `${report.pages.length}/${WIKI_PAGES.length} page(s)`

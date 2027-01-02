@@ -1127,7 +1127,7 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
       </section>
 
       {/* 4. パイプライン＆Architect（SPEC V5 §3.2・§3.3 / D25・D26①）
-          Architect のランナー（Hermes Native / Opt-in agy）と 1 タップ環境最適化。 */}
+          Architect のランナー（Hermes Native のみ）と 1 タップ環境最適化。 */}
       <section id="sec-pipeline" className="card settings-card">
         <CardHead icon="🏗️" title={t('settings.secPipeline')} />
         <PipelinePanel

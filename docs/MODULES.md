@@ -75,7 +75,8 @@
   （回答履歴・before/after・再オープン）。
 - `apps/web/src/features/review/AnnotationCreate.jsx`: 「＋ 注釈」シート `NewAnnotationSheet` と、
   開く前の先読み `prefetchAnnotationData`（キャッシュはこのモジュールが持つ）。
-- 一覧（`ItemRow`）・作業ログ（`WorkerFeed`）・タブ・選択状態・送信後の遷移（次の判断待ちを開く／
+- 作業ログ（`WorkerFeed`）は共有コンポーネント `apps/web/src/components/WorkerFeed.jsx` に置く。
+- 一覧（`ItemRow`）・タブ・選択状態・送信後の遷移（次の判断待ちを開く／
   全件完了バナー）は `apps/web/src/features/ReviewPane.jsx` に残す。
 
 ## Bridge の HTTP 層
@@ -132,8 +133,11 @@ scripts/
 skills/
   autopilot-fastlane/SKILL.md ← Autopilot Fast-Lane 汎用スキル（サンドボックス描画 / Promote 手順）
 
+apps/web/src/components/
+  WorkerFeed.jsx             ← WorkerFeed（ReviewPane / TaskDetailSheet が共有）
+
 apps/web/src/features/
-  ReviewPane.jsx             ← TABS / ItemRow / WorkerFeed / ReviewPane（約 748 行）
+  ReviewPane.jsx             ← TABS / ItemRow / ReviewPane（674 行）
   review/Chip.jsx            ← Chip（ReviewPane / ReviewForms / ReviewDetail が共有）
   review/ReviewForms.jsx     ← toZoom / StandardForm / IframeForm / SheetLink
   review/ReviewDetail.jsx    ← ReadOnlyDetail
@@ -154,9 +158,12 @@ apps/web/src/lib/autopilotDeck.js  ← 再エクスポート専用バレル（�
 apps/web/src/lib/autopilot/
   deck-core.js                     ← 定数・データ・ジェスチャ判定（13 export）
   deck-flow.js                     ← デッキ構築・カード切替・回答/undo/remix 進行（9 export）
-  studio.js                        ← 4 幕ステージ判定・成果物抽出・実況 i18n（5 export）
+  studio.js                        ← 4 幕ステージ判定・成果物抽出・実況 i18n（10 export）
+  sheetPrefetch.js                 ← Autopilot レビューシートの mount 単位プリフェッチ（`createSheetPrefetcher`）
 apps/web/src/lib/liveRadar.js      ← LiveRadarCard 座標投影・トークン集計純関数
-apps/web/src/styles/autopilot.css  ← Autopilot 専用スタイル（tokens.css トークンのみ使用）
+apps/web/src/styles/autopilot.css  ← Autopilot 入れ子 manifest（`autopilot-deck.css` / `autopilot-story.css` を import）
+apps/web/src/styles/autopilot-deck.css  ← Autopilot 基底デッキ CSS（tokens.css トークンのみ使用）
+apps/web/src/styles/autopilot-story.css ← Story Flick / Live Sandbox / Style Gacha 専用 CSS
 apps/web/src/styles/autopilot-radar.css ← LiveRadarCard SVG ＆ タイムラプス専用 CSS
 ```
 

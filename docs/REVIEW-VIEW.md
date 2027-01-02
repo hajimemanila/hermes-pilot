@@ -21,7 +21,7 @@
 
 ### 1. 既定は「判断待ち」だけ
 
-`判断待ち / 進行中 / 完了` の 3 チップで切り替える。既定タブは `waiting`。
+`生成中 (generating) / 判断待ち (waiting) / 反映中 (reflecting) / 完了 (done)` の 4 チップで切り替える。既定タブは `waiting`。
 チップの数字は実件数（`done` はタブ内見出しに `直近 N 件` とだけ出す）。
 
 - 「判断待ち」= `status === 'blocked'` かつ本文に `[review]` ラベルがある（`isWaiting()`）。

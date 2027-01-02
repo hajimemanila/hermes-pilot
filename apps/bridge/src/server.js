@@ -344,7 +344,7 @@ async function handleApi(req, res, url) {
     if (!readAllowed('live', cfg.rate.maxReads ?? 240, cfg.rate.windowMs)) {
       return sendError(res, 429, 'RATE_LIMITED')
     }
-    // Architect（仕様策定）は カンバンタスクを持たない Agy Opt-in ジョブも含めて
+    // Architect（仕様策定・ランナーは Hermes Native のみ）は進行中ジョブを
     // ボード横断で拾う（SPEC-PILOT-V9 §3.2）。取れなくても /api/live は返す。
     let archJobs = []
     try {
