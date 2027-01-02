@@ -138,3 +138,32 @@ test('push API enforces auth (cookie + X-Client: mobile) and handles config/subs
   assert.equal(resUnsub.result().json.removed, true)
   assert.equal(resUnsub.result().json.subscriptionCount, 0)
 })
+
+test('push service passes redirect: "error" and treats 302 responses as delivery failure without pruning', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-push-redir-'))
+  try {
+    const cfg = { dataDir: dir, pluginDataDir: dir }
+    const seenOpts = []
+    const pushService = createPushService(cfg, {
+      fetchImpl: async (_url, opts) => {
+        seenOpts.push(opts)
+        return { status: 302 }
+      },
+    })
+
+    const sub = makeSub('redir1')
+    pushService.subscribe(sub, { lang: 'en' })
+    const res = await pushService.notifyAll(
+      { type: 'approval', title: 'Test', body: 'Check', url: '/#inbox:t_1' },
+      { category: 'approvals' },
+    )
+    assert.equal(seenOpts.length, 1)
+    assert.equal(seenOpts[0].redirect, 'error')
+    assert.equal(res.sent, 0)
+    assert.equal(res.failed, 1)
+    assert.equal(res.pruned, 0)
+    assert.equal(pushService.getConfig().subscriptionCount, 1)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

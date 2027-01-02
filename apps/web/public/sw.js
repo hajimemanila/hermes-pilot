@@ -75,21 +75,22 @@ self.addEventListener('fetch', (e) => {
   )
 })
 
-/** Sanitize a notification deep-link URL to a same-origin path/hash. */
+const ALLOWED_PUSH_HASH_RE = /^(?:|#chat|#inbox|#review|#(?:inbox|review):[A-Za-z0-9_-]{1,128})$/
+
+/** Sanitize a notification deep-link URL to an allowlisted same-origin hash route. */
 function normalizePushTargetUrl(raw) {
-  const s = typeof raw === 'string' ? raw.trim() : ''
-  if (!s) return '/#inbox'
-  if (s.startsWith('#')) return `/${s}`
-  if (s.startsWith('/') && !s.startsWith('//')) return s
+  if (typeof raw !== 'string') return '/'
+  const s = raw.trim()
+  if (!s || /[\s\x00-\x1f\x7f\\]/.test(s) || /%5c/i.test(s)) return '/'
   try {
     const parsed = new URL(s, self.location.origin)
-    if (parsed.origin === self.location.origin) {
-      return `${parsed.pathname}${parsed.search}${parsed.hash}`
-    }
+    if (parsed.origin !== self.location.origin) return '/'
+    if (parsed.pathname !== '/' || parsed.search !== '') return '/'
+    if (!ALLOWED_PUSH_HASH_RE.test(parsed.hash)) return '/'
+    return `/${parsed.hash}`
   } catch {
-    /* fall back to inbox */
+    return '/'
   }
-  return '/#inbox'
 }
 
 self.addEventListener('push', (event) => {

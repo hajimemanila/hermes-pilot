@@ -308,13 +308,17 @@ export function createPushService(cfg = {}, opts = {}) {
     if (typeof fetchImpl !== 'function') {
       return { ok: false, status: 0, error: 'fetch unavailable' }
     }
+    const validSub = validateSubscription(sub)
+    if (!validSub) {
+      return { ok: false, status: 0, error: 'invalid subscription endpoint' }
+    }
     const body = encryptPushPayload({
       payload: JSON.stringify(payloadObj),
-      p256dh: sub.keys.p256dh,
-      auth: sub.keys.auth,
+      p256dh: validSub.keys.p256dh,
+      auth: validSub.keys.auth,
     })
     const authHeader = buildVapidAuthHeader({
-      endpoint: sub.endpoint,
+      endpoint: validSub.endpoint,
       publicKey: vapid.publicKey,
       privateKey: vapid.privateKey,
       subject: vapid.subject,
@@ -324,8 +328,9 @@ export function createPushService(cfg = {}, opts = {}) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
     const timer = controller ? setTimeout(() => controller.abort(), PUSH_TIMEOUT_MS) : null
     try {
-      const res = await fetchImpl(sub.endpoint, {
+      const res = await fetchImpl(validSub.endpoint, {
         method: 'POST',
+        redirect: 'error',
         signal: controller?.signal,
         headers: {
           authorization: authHeader,
@@ -339,6 +344,7 @@ export function createPushService(cfg = {}, opts = {}) {
       })
       const status = Number(res?.status ?? 0)
       if (status >= 200 && status < 300) return { ok: true, status }
+      if (status >= 300 && status < 400) return { ok: false, status, error: 'redirect blocked' }
       return { ok: false, status, expired: status === 404 || status === 410 }
     } catch (err) {
       return { ok: false, status: 0, error: String(err?.message ?? err) }

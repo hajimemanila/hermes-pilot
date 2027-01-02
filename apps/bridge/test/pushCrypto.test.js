@@ -139,3 +139,50 @@ test('validateSubscription enforces HTTPS endpoints and valid P-256/auth keys', 
     null,
   )
 })
+
+test('validateSubscription blocks SSRF targets (private/loopback/link-local/IPv6/credentials/non-443) and allows public HTTPS', () => {
+  const ua = makeUaKeys()
+  const keys = { p256dh: ua.p256dh, auth: ua.auth }
+
+  const blocked = [
+    'http://fcm.googleapis.com/fcm/send/1',
+    'https://user:pass@fcm.googleapis.com/fcm/send/1',
+    'https://fcm.googleapis.com:8443/fcm/send/1',
+    'https://localhost/push',
+    'https://sub.localhost/push',
+    'https://foo.local/push',
+    'https://bar.internal/push',
+    'https://router.home.arpa/push',
+    'https://intranet/push',
+    'https://127.0.0.1/push',
+    'https://10.0.0.1/push',
+    'https://172.16.0.1/push',
+    'https://192.168.1.1/push',
+    'https://169.254.169.254/latest/meta-data/',
+    'https://100.64.0.1/push',
+    'https://0.0.0.0/push',
+    'https://255.255.255.255/push',
+    'https://[::1]/push',
+    'https://[::ffff:127.0.0.1]/push',
+    'https://[::ffff:169.254.169.254]/push',
+    'https://[fc00::1]/push',
+    'https://[fe80::1]/push',
+    'https://[64:ff9b::127.0.0.1]/push',
+    'https://[2002:7f00:1::1]/push',
+    'https://[ff02::1]/push',
+  ]
+  for (const endpoint of blocked) {
+    assert.equal(validateSubscription({ endpoint, keys }), null, `expected SSRF endpoint to be rejected: ${endpoint}`)
+  }
+
+  const allowed = [
+    'https://fcm.googleapis.com/fcm/send/abc',
+    'https://web.push.apple.com/token123',
+    'https://updates.push.services.mozilla.com/wpush/v2/token',
+    'https://push.example.test:443/sub/1',
+  ]
+  for (const endpoint of allowed) {
+    const valid = validateSubscription({ endpoint, keys })
+    assert.ok(valid, `expected public HTTPS endpoint to be accepted: ${endpoint}`)
+  }
+})

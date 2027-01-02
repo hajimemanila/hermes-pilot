@@ -191,3 +191,78 @@ test('readDeepLink parses #inbox:<task>, #review:<task>, and #chat', () => {
     globalThis.window = prevWindow
   }
 })
+
+test('sw.js allowlists push target URLs and falls back to "/" on open-redirect or arbitrary paths', async () => {
+  const src = fs.readFileSync(SW_PATH, 'utf8')
+  const listeners = new Map()
+  const opened = []
+
+  const swContext = {
+    URL,
+    Response,
+    Promise,
+    setTimeout,
+    location: { origin: 'https://pilot.ts.net' },
+    caches: { open: async () => ({ addAll: async () => {}, put: async () => {} }), keys: async () => [], match: async () => null },
+    fetch: async () => new Response('ok'),
+    self: null,
+  }
+  swContext.self = {
+    location: swContext.location,
+    navigator: {},
+    registration: { showNotification: async () => {} },
+    clients: {
+      claim: async () => {},
+      matchAll: async () => [],
+      openWindow: async (url) => {
+        opened.push(url)
+      },
+    },
+    skipWaiting: async () => {},
+    addEventListener: (type, fn) => {
+      listeners.set(type, fn)
+    },
+  }
+  vm.runInNewContext(src, swContext)
+
+  const clickWith = async (url) => {
+    opened.length = 0
+    let p = null
+    listeners.get('notificationclick')({
+      notification: { data: { url }, close: () => {} },
+      waitUntil: (promise) => {
+        p = promise
+      },
+    })
+    await p
+    return opened[0]
+  }
+
+  const unsafe = [
+    '/\\evil.com',
+    '/%5cevil.com',
+    '/%5Cevil.com',
+    '//evil.com',
+    'https://evil.com/#chat',
+    '/api/push/config',
+    '/auth',
+    '/#inbox:bad/../../x',
+    'javascript:alert(1)',
+    '/#settings',
+  ]
+  for (const bad of unsafe) {
+    assert.equal(await clickWith(bad), 'https://pilot.ts.net/', `expected unsafe URL to fall back to "/": ${bad}`)
+  }
+
+  const safe = [
+    ['/', 'https://pilot.ts.net/'],
+    ['/#chat', 'https://pilot.ts.net/#chat'],
+    ['/#inbox', 'https://pilot.ts.net/#inbox'],
+    ['/#review', 'https://pilot.ts.net/#review'],
+    ['/#inbox:t_99', 'https://pilot.ts.net/#inbox:t_99'],
+    ['/#review:t_rev7', 'https://pilot.ts.net/#review:t_rev7'],
+  ]
+  for (const [input, expected] of safe) {
+    assert.equal(await clickWith(input), expected, `expected safe URL to be preserved: ${input}`)
+  }
+})
