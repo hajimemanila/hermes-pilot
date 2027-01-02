@@ -70,8 +70,13 @@ export const ERROR_MESSAGES = {
   SPEC_BATCH_HEADING_MISSING: 'No batch heading (### Batch <ID>: <Title>) was found',
   SPEC_BATCH_NOT_FOUND: 'The selected batch is not in the spec',
   SPEC_NOT_MARKDOWN: 'Only Markdown (.md) specs can be previewed: {path}',
-  SPEC_FILE_INVALID: 'Only SPEC*.md files can be archived: {path}',
+  SPEC_FILE_INVALID: 'Only SPEC*.md files can be modified: {path}',
   SPEC_ARCHIVE_FAILED: 'Could not write the archive header: {path}',
+  SPEC_CONTENT_REQUIRED: 'Spec markdown content is required',
+  SPEC_CONTENT_TOO_LARGE: 'The spec exceeds the {max} byte limit',
+  SPEC_TRUNCATED_READONLY: 'This spec exceeds 256 KB and cannot be edited inline',
+  SPEC_MTIME_CONFLICT: 'The spec was modified on disk. Reload the latest version before saving',
+  SPEC_WRITE_FAILED: 'Could not save the spec: {path}',
 
   // --- review / sheet / approval（review.js） ---
   NO_SHEET: 'This task has no sheet',

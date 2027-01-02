@@ -36,6 +36,7 @@ export function createSpecsApi(ctx = {}) {
     readRuns,
     attachRunTaskIds,
     readSpecContent,
+    writeSpecContent,
     runsPathFor,
     analyzeCoherence,
     resolveSpecRepo,
@@ -171,6 +172,29 @@ export function createSpecsApi(ctx = {}) {
       const content = readSpecContent(target.path, url.searchParams.get('path'))
       auth.audit({ kind: 'specs.content', repo: target.repo, path: content.path, bytes: content.bytes })
       return sendJson(res, 200, { ...content, repo: target.repo, label: target.label, board: target.board })
+    }
+    // PUT /api/specs/content { board?, repo?, path, markdown, expectedMtime }
+    //   … 1 枚の SPEC 本文をアトミック保存（SPEC*.md のみ・256KB 上限・expectedMtime 楽観ロック）。
+    if (b === 'content' && req.method === 'PUT') {
+      if (!writeAllowed(cfg.rate.maxWrites, cfg.rate.windowMs)) {
+        return sendError(res, 429, 'RATE_LIMITED')
+      }
+      const body = await readJson(req)
+      const target = resolveSpecRepo({ repoId: body?.repo, boardSlug: body?.board })
+      if (!target) return sendError(res, 404, 'NOT_FOUND', { resource: 'repo' })
+      const out = writeSpecContent(target.path, body?.path, {
+        markdown: body?.markdown,
+        expectedMtime: body?.expectedMtime,
+      })
+      auth.audit({
+        kind: 'specs.content.write',
+        repo: target.repo,
+        board: target.board ?? null,
+        path: out.path,
+        bytes: out.bytes,
+        batchCount: out.batchCount,
+      })
+      return sendJson(res, 200, { ...out, repo: target.repo, label: target.label, board: target.board })
     }
     // GET /api/specs/reports?board=<slug>&limit=<n>  … 直近のパイプライン完走レポート（D20 / D21）
     if (b === 'reports' && req.method === 'GET') {

@@ -32,6 +32,7 @@ import { DEMO_SNIPPETS, DEMO_TERM_SNIPPETS } from './snippets.js'
 import { demoDiffSummary, demoFilePatch, demoTaskDetail, demoWorkerFeed } from './gitFixtures.js'
 import {
   currentSpecs,
+  demoSaveSpecContent,
   demoSpecContent,
   demoSpecList,
   demoSpects,
@@ -313,9 +314,21 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
     // SPEC-COHERENCE §3.4 / D82: スイープシートのライブ診断（バッジ・推奨プリセットの材料）
     case 'coherence.report':
       return demoCoherenceReport()
-    // V6 §3.4: 仕様書の本文（MD プレビュー）
-    case 'specs.content':
+    // V6 §3.4: 仕様書の本文（MD プレビュー・インライン保存）
+    case 'specs.content': {
+      if (method === 'PUT') {
+        const wanted = String(payload?.path ?? route.params.get('path') ?? '').trim()
+        if (!wanted) return { ok: false, code: 'SPEC_PATH_REQUIRED', error: 'path is required', demo: true }
+        if (wanted.startsWith('/') || wanted.includes('..')) {
+          return { ok: false, code: 'SPEC_PATH_OUTSIDE', error: 'path must stay inside the repository', demo: true }
+        }
+        return demoSaveSpecContent(wanted, {
+          markdown: payload?.markdown,
+          expectedMtime: payload?.expectedMtime,
+        })
+      }
       return demoSpecContent(route.params.get('path'), state.now)
+    }
     // D92: SPEC をヘッダ追記でアーカイブ退避する（デモはメモリ上で同じ効果を出す）
     case 'specs.archive': {
       const wanted = String(payload?.path ?? route.params.get('path') ?? '').trim()
