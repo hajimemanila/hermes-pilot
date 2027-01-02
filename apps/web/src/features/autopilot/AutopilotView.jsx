@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js'
+import { AlertBanner } from '../../components/Ui.jsx'
 import { HM_EVENTS, emitHmEvent } from '../../contracts/events.js'
 import { HM_STORAGE } from '../../contracts/storage.js'
 import { useI18n } from '../../i18n/index.js'
@@ -489,21 +490,12 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
         preview={preview}
         onOpenPicker={() => setPickerOpen(true)}
       />
-      {boardsError && (
-        <div className="ap-boards-error" role="alert">
-          <span className="ap-boards-error-text">{boardsError}</span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              haptic('tap')
-              loadBoards()
-            }}
-          >
-            {t('common.retry')}
-          </button>
-        </div>
-      )}
+      <AlertBanner
+        message={boardsError}
+        className="ap-boards-error"
+        textClassName="ap-boards-error-text"
+        onRetry={loadBoards}
+      />
       {stage.act === 'deck' && (
         <AutopilotDeck
           cards={stage.cards}

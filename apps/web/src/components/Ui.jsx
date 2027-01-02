@@ -66,15 +66,17 @@ export function Spinner({ size = 16, className = '' }) {
 
 /**
  * 待機中のシンプルなローダー表示（画面・シート・一覧の初期ロード向け）。
- * @param {{label?: string, size?: number}} props
+ * `active={false}` のときは `.sr-only` の空 `role="status"` ライブリージョンとして DOM に残し、
+ * 非同期状態の遷移時にスクリーンリーダーの読み上げ落ちを防ぐ（WCAG 2.2 SC 4.1.3 / ARIA22）。
+ * @param {{label?: string, size?: number, active?: boolean}} props
  */
-export function Loader({ label, size = 18 }) {
+export function Loader({ label, size = 18, active = true }) {
   const { t } = useI18n()
   const text = label ?? t('common.loading')
   return (
-    <div className="hm-loader" role="status" aria-live="polite">
-      <Spinner size={size} />
-      {text ? <span>{text}</span> : null}
+    <div className={active ? 'hm-loader' : 'sr-only'} role="status" aria-live="polite">
+      {active ? <Spinner size={size} /> : null}
+      {active && text ? <span>{text}</span> : null}
     </div>
   )
 }
@@ -476,7 +478,7 @@ export function InlineError({ message, id, className = 'ak-error', style, polite
       role={polite ? 'status' : 'alert'}
       aria-live={polite ? 'polite' : 'assertive'}
       aria-atomic="true"
-      className={hasMessage ? className : 'sr-only'}
+      className={hasMessage ? (className || undefined) : 'sr-only'}
       style={hasMessage ? style : undefined}
     >
       {hasMessage ? message : null}
@@ -485,9 +487,66 @@ export function InlineError({ message, id, className = 'ak-error', style, polite
 }
 
 /**
+ * 画面上部のオフライン帯やペイン単位のロード失敗バナーを常時マウント型ライブリージョンで
+ * 描画する共通コンポーネント（WCAG 2.2 SC 4.1.3 / ARIA19, ARIA22）。
+ *
+ * `message` が空のときは外枠の装飾クラスを外して `.sr-only` に落とし、
+ * 内側の `InlineError` を同じ DOM 位置に残し続けることで VoiceOver / NVDA の
+ * 動的挿入時の初回読み上げ落ちを防ぐ。
+ * @param {{
+ *   message?: string|null,
+ *   onRetry?: Function,
+ *   retryLabel?: string,
+ *   retrying?: boolean,
+ *   polite?: boolean,
+ *   className?: string,
+ *   textClassName?: string,
+ *   buttonClassName?: string,
+ *   style?: React.CSSProperties,
+ * }} props
+ */
+export function AlertBanner({
+  message,
+  onRetry,
+  retryLabel,
+  retrying = false,
+  polite = false,
+  className = 'banner',
+  textClassName = '',
+  buttonClassName = 'btn',
+  style,
+}) {
+  const { t } = useI18n()
+  const hasMessage = Boolean(message)
+  return (
+    <div
+      className={hasMessage ? (className || undefined) : 'sr-only'}
+      style={hasMessage ? style : undefined}
+    >
+      <InlineError message={message} className={textClassName} polite={polite} />
+      {hasMessage && typeof onRetry === 'function' ? (
+        <button
+          type="button"
+          className={buttonClassName || undefined}
+          disabled={retrying}
+          aria-busy={retrying || undefined}
+          onClick={() => {
+            haptic('tap')
+            onRetry()
+          }}
+        >
+          {retryLabel ?? t('common.retry')}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/**
  * インラインエラーと再試行ボタンを組み合わせた共通プリミティブ。
  * `InlineError` のライブリージョン（`role="alert"` / `polite` 時は `role="status"`）を保ちつつ、
- * ワンタップで再取得できる回復導線を提供する。
+ * ワンタップで再取得できる回復導線を提供する。`message` が空のときは外枠を `.sr-only` に落として
+ * レイアウト余白を出さずにライブリージョンを常時マウントする。
  * @param {{
  *   message?: string|null,
  *   onRetry?: Function,
@@ -511,8 +570,11 @@ export function ErrorRetry({
 }) {
   const { t } = useI18n()
   const hasMessage = Boolean(message)
+  const wrapperClass = hasMessage
+    ? `hm-error-retry${className ? ` ${className}` : ''}`
+    : 'sr-only'
   return (
-    <div className={`hm-error-retry${className ? ` ${className}` : ''}`} style={style}>
+    <div className={wrapperClass} style={hasMessage ? style : undefined}>
       <InlineError message={message} className={errorClassName} polite={polite} />
       {hasMessage && typeof onRetry === 'function' ? (
         <button
@@ -535,8 +597,9 @@ export function ErrorRetry({
 
 /**
  * 非同期データ取得の loading / error / empty / success を一元描画する共通プリミティブ。
- * `Loader`（`role="status"`）と `ErrorRetry`（`InlineError` 経由で `role="alert"`）を合成し、
- * 読み込み中の誤った 0 件表示や再試行不能なエラー表示を防ぐ。
+ * `Loader`（`role="status"`）と `ErrorRetry`（`InlineError` 経由で `role="alert"`）を
+ * 全状態で常時マウントし（非アクティブ時は `.sr-only`）、読み込み中の誤った 0 件表示や
+ * 動的挿入によるスクリーンリーダー読み上げ落ちを防ぐ（WCAG 2.2 SC 4.1.3 / ARIA19, ARIA22）。
  * @param {{
  *   loading?: boolean,
  *   error?: string|null,
@@ -564,24 +627,26 @@ export function AsyncState({
   className = '',
   children,
 }) {
-  if (loading) {
-    return <Loader label={loadingLabel} />
-  }
-  if (error) {
-    return (
+  const isLoading = Boolean(loading)
+  const activeError = isLoading ? null : error
+  return (
+    <>
+      <Loader active={isLoading} label={loadingLabel} />
       <ErrorRetry
-        message={error}
+        message={activeError}
         onRetry={onRetry}
         retryLabel={retryLabel}
         polite={polite}
         className={className}
       />
-    )
-  }
-  if (empty) {
-    return emptyNode ?? (emptyLabel ? <div className="empty">{emptyLabel}</div> : null)
-  }
-  return typeof children === 'function' ? children() : children
+      {!isLoading && !error && empty
+        ? (emptyNode ?? (emptyLabel ? <div className="empty">{emptyLabel}</div> : null))
+        : null}
+      {!isLoading && !error && !empty
+        ? (typeof children === 'function' ? children() : children)
+        : null}
+    </>
+  )
 }
 
 /**

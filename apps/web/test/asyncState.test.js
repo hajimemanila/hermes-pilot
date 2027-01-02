@@ -85,10 +85,33 @@ test('ErrorRetry renders InlineError live region with accessible Retry button', 
   )
   assert.match(noRetryHtml, /role="alert"/)
   assert.ok(!noRetryHtml.includes('<button'), 'should omit Retry button when onRetry is not provided')
+
+  const emptyRetryHtml = renderToStaticMarkup(
+    React.createElement(ErrorRetry, { message: null, onRetry: () => {}, className: 'extra', style: { marginTop: 8 } }),
+  )
+  assert.match(emptyRetryHtml, /class="sr-only"/)
+  assert.match(emptyRetryHtml, /role="alert" aria-live="assertive" aria-atomic="true" class="sr-only"><\/div>/)
+  assert.ok(!emptyRetryHtml.includes('hm-error-retry'), 'inactive ErrorRetry must omit visual wrapper class')
+  assert.ok(!emptyRetryHtml.includes('margin-top'), 'inactive ErrorRetry must omit inline style')
+  assert.ok(!emptyRetryHtml.includes('<button'), 'inactive ErrorRetry must omit Retry button')
 })
 
-test('AsyncState renders loading, error-with-retry, empty, and success states cleanly', async () => {
+test('Loader keeps an empty .sr-only status live region mounted when inactive', async () => {
+  const { Loader } = await loadUiComponents()
+
+  const activeHtml = renderToStaticMarkup(React.createElement(Loader, { label: 'Loading items…' }))
+  assert.match(activeHtml, /class="hm-loader" role="status" aria-live="polite"/)
+  assert.match(activeHtml, /hm-spin/)
+  assert.match(activeHtml, />Loading items…<\/span>/)
+
+  const inactiveHtml = renderToStaticMarkup(React.createElement(Loader, { active: false, label: 'Loading items…' }))
+  assert.equal(inactiveHtml, '<div class="sr-only" role="status" aria-live="polite"></div>')
+})
+
+test('AsyncState renders loading, error-with-retry, empty, and success states with persistent live regions', async () => {
   const { AsyncState } = await loadUiComponents()
+  const emptyStatusPattern = /<div class="sr-only" role="status" aria-live="polite"><\/div>/
+  const emptyAlertPattern = /<div role="alert" aria-live="assertive" aria-atomic="true" class="sr-only"><\/div>/
 
   const loadingHtml = renderToStaticMarkup(
     React.createElement(
@@ -101,6 +124,8 @@ test('AsyncState renders loading, error-with-retry, empty, and success states cl
   assert.match(loadingHtml, /role="status"/)
   assert.match(loadingHtml, /aria-live="polite"/)
   assert.match(loadingHtml, /Loading…/)
+  assert.match(loadingHtml, emptyAlertPattern, 'loading state must keep empty alert live region mounted')
+  assert.ok(!loadingHtml.includes('hm-error-retry'), 'loading state must not render visible error wrapper')
   assert.ok(!loadingHtml.includes('Loaded content'), 'loading state must hide children')
   assert.ok(!loadingHtml.includes('ignored'), 'loading state must take precedence over error')
 
@@ -111,9 +136,11 @@ test('AsyncState renders loading, error-with-retry, empty, and success states cl
       React.createElement('div', null, 'Loaded content'),
     ),
   )
+  assert.match(errorHtml, emptyStatusPattern, 'error state must keep empty status live region mounted')
   assert.match(errorHtml, /role="alert"/)
   assert.match(errorHtml, /Fetch failed/)
   assert.match(errorHtml, />Retry<\/span>/)
+  assert.ok(!errorHtml.includes('hm-loader'), 'error state must not render visible loader')
   assert.ok(!errorHtml.includes('Loaded content'), 'error state must hide children')
 
   const emptyHtml = renderToStaticMarkup(
@@ -123,6 +150,8 @@ test('AsyncState renders loading, error-with-retry, empty, and success states cl
       React.createElement('div', null, 'Loaded content'),
     ),
   )
+  assert.match(emptyHtml, emptyStatusPattern, 'empty state must keep empty status live region mounted')
+  assert.match(emptyHtml, emptyAlertPattern, 'empty state must keep empty alert live region mounted')
   assert.match(emptyHtml, /<div class="empty">Nothing here<\/div>/)
   assert.ok(!emptyHtml.includes('Loaded content'), 'empty state must hide children')
 
@@ -133,7 +162,24 @@ test('AsyncState renders loading, error-with-retry, empty, and success states cl
       React.createElement('div', { className: 'ok-body' }, 'Loaded content'),
     ),
   )
-  assert.equal(successHtml, '<div class="ok-body">Loaded content</div>')
+  assert.match(successHtml, emptyStatusPattern, 'success state must keep empty status live region mounted')
+  assert.match(successHtml, emptyAlertPattern, 'success state must keep empty alert live region mounted')
+  assert.match(successHtml, /<div class="ok-body">Loaded content<\/div>/)
+  assert.ok(!successHtml.includes('hm-loader'), 'success state must omit visible loader class')
+  assert.ok(!successHtml.includes('hm-error-retry'), 'success state must omit visible error wrapper class')
+
+  const politeSuccessHtml = renderToStaticMarkup(
+    React.createElement(
+      AsyncState,
+      { loading: false, error: null, empty: false, polite: true },
+      React.createElement('div', { className: 'ok-body' }, 'Loaded content'),
+    ),
+  )
+  assert.match(
+    politeSuccessHtml,
+    /<div role="status" aria-live="polite" aria-atomic="true" class="sr-only"><\/div>/,
+    'polite AsyncState must keep empty polite status error region mounted',
+  )
 })
 
 test('LiveSheet renders Loader on initial mount instead of zero counts and empty banners', async () => {
