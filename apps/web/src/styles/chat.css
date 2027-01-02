@@ -309,6 +309,11 @@
   word-break: normal;
 }
 
+.code-block pre:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 /* アシスタント本文の Markdown（SPEC V3-3 / §3.3 ③）。
    気泡は `white-space: pre-wrap`（素のテキスト用）なので、ブロックを並べる本文側で normal に戻す。
    長い URL・コードは 390px 幅で気泡の外へ横溢れさせず、折り返す／枠内スクロールに閉じ込める。 */

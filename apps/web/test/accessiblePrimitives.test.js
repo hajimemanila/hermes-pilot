@@ -296,3 +296,75 @@ test('all migrated feature views adopt shared primitives and eliminate WCAG Leve
     assert.doesNotMatch(src, /<span className="pick-meta">\{[^}]*\?\s*'✓'/, `${file} must not render unhidden checkmark spans`)
   }
 })
+
+test('ScrollRegion supports as prop, ref forwarding, tabIndex=0, role="region", and aria-label/aria-labelledby', async () => {
+  const ui = read('apps/web/src/components/Ui.jsx')
+  assert.match(ui, /export const ScrollRegion\s*=\s*React\.forwardRef/)
+
+  const { ScrollRegion, Sheet } = await loadUiComponents()
+
+  const divHtml = renderToStaticMarkup(
+    React.createElement(
+      ScrollRegion,
+      { className: 'body-text result', 'aria-label': 'Task result' },
+      'Long result text',
+    ),
+  )
+  assert.match(divHtml, /^<div tabindex="0" role="region" aria-label="Task result" class="scroll-region body-text result">Long result text<\/div>$/)
+
+  const preHtml = renderToStaticMarkup(
+    React.createElement(
+      ScrollRegion,
+      { as: 'pre', className: 'patch', 'aria-label': 'Diff patch: src/app.js' },
+      '+ added line',
+    ),
+  )
+  assert.match(preHtml, /^<pre tabindex="0" role="region" aria-label="Diff patch: src\/app\.js" class="scroll-region patch">\+ added line<\/pre>$/)
+
+  const labelledHtml = renderToStaticMarkup(
+    React.createElement(
+      ScrollRegion,
+      { className: 'sheet-body', 'aria-labelledby': 'sheet-title-1', 'aria-label': 'Ignored fallback' },
+      'Sheet content',
+    ),
+  )
+  assert.match(labelledHtml, /role="region"/)
+  assert.match(labelledHtml, /tabindex="0"/)
+  assert.match(labelledHtml, /aria-labelledby="sheet-title-1"/)
+  assert.ok(!labelledHtml.includes('aria-label='), 'aria-labelledby should take precedence over aria-label')
+
+  const sheetHtml = renderToStaticMarkup(
+    React.createElement(
+      Sheet,
+      { title: 'Bridge Log', onClose: () => {} },
+      React.createElement('pre', { className: 'logbox' }, 'log line 1'),
+    ),
+  )
+  const headingMatch = sheetHtml.match(/<h2 id="([^"]+)" class="sheet-title">Bridge Log<\/h2>/)
+  assert.ok(headingMatch, 'Sheet must render heading with id')
+  const titleId = headingMatch[1]
+  assert.match(
+    sheetHtml,
+    new RegExp(`<div tabindex="0" role="region" aria-labelledby="${titleId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" class="scroll-region sheet-body">`),
+  )
+})
+
+test('read-only scroll containers adopt ScrollRegion across task detail, worker feed, history, and report cards', () => {
+  const detail = read('apps/web/src/features/tasks/TaskDetailSheet.jsx')
+  assert.match(detail, /<ScrollRegion\s+className="body-text result"\s+aria-label=\{t\('tasks\.resultRegion'\)\}/)
+  assert.match(detail, /<ScrollRegion\s+as="pre"\s+className="patch"\s+aria-label=\{t\('tasks\.patchRegion',/)
+  assert.doesNotMatch(detail, /<div className="body-text result">/)
+  assert.doesNotMatch(detail, /<pre className="patch">/)
+
+  const workerFeed = read('apps/web/src/components/WorkerFeed.jsx')
+  assert.match(workerFeed, /<ScrollRegion\s+className="ak-worker-log"\s+ref=\{boxRef\}\s+aria-label=\{t\('review\.workerLogRegion'\)\}/)
+  assert.doesNotMatch(workerFeed, /<div className="ak-worker-log"/)
+
+  const tasksPane = read('apps/web/src/features/TasksPane.jsx')
+  assert.match(tasksPane, /<ScrollRegion\s+className="history-result"\s+aria-label=\{t\('tasks\.resultRegion'\)\}/)
+  assert.doesNotMatch(tasksPane, /<div className="history-result">/)
+
+  const chatParts = read('apps/web/src/features/chat/ChatParts.jsx')
+  assert.match(chatParts, /<ScrollRegion\s+className="report-card-body"\s+aria-label=/)
+  assert.doesNotMatch(chatParts, /<div className="report-card-body">/)
+})

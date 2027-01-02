@@ -162,6 +162,14 @@ html[data-theme='light'] {
   outline-offset: var(--focus-ring-offset);
 }
 
+/* スクロール可能領域は親の overflow: hidden 等で外側アウトラインが欠けないよう内側オフセットにする（WCAG 2.2 SC 2.4.7 / 2.4.11） */
+.scroll-region:focus-visible,
+.md-table-wrap:focus-visible,
+.sheet-body:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 /* カード主アクションボタン（Ui.jsx の CardPrimaryAction）。低詳細度リセット + ::after でカード全体のヒット領域を張る */
 :where(.card-primary-action) {
   border: none;

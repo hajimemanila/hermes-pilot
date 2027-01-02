@@ -151,6 +151,9 @@ export function SpecMarkdownSheet({ board = null, repo = null, path, title = nul
           ? renderMarkdown(data.markdown, {
               onCopyCode: copyText,
               copyLabel: t('tasks.specMdCopyCode'),
+              codeLabel: t('markdown.codeBlock'),
+              codeLangLabel: t('markdown.codeBlockLang'),
+              tableLabel: t('markdown.table'),
             })
           : null}
       </div>

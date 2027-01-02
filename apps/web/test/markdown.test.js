@@ -427,3 +427,88 @@ test('createIncrementalMarkdown: caches committed leading block elements and han
     serializeElement(renderMarkdown('## Replaced\n\nFresh body', { onCopyCode: onCopy2, copyLabel: 'コピー' })),
   )
 })
+
+test('renderMarkdown: code block <pre> and .md-table-wrap expose tabIndex=0, role="region", and localized aria-label', () => {
+  const sample = [
+    '```js',
+    'const x = 1',
+    '```',
+    '',
+    '```',
+    'plain block',
+    '```',
+    '',
+    '| Col A | Col B |',
+    '| --- | --- |',
+    '| 1 | 2 |',
+  ].join('\n')
+
+  const enEl = renderMarkdown(sample, {
+    codeLabel: 'Code block',
+    codeLangLabel: '{lang} code block',
+    tableLabel: 'Table',
+  })
+  const enPres = findAll(enEl, 'pre')
+  assert.equal(enPres.length, 2)
+  assert.equal(enPres[0].tabIndex, 0)
+  assert.equal(enPres[0].role, 'region')
+  assert.equal(enPres[0]['aria-label'], 'js code block')
+  assert.equal(enPres[1].tabIndex, 0)
+  assert.equal(enPres[1].role, 'region')
+  assert.equal(enPres[1]['aria-label'], 'Code block')
+
+  const enTables = findAll(enEl, 'div').filter((p) => p.className === 'md-table-wrap')
+  assert.equal(enTables.length, 1)
+  assert.equal(enTables[0].tabIndex, 0)
+  assert.equal(enTables[0].role, 'region')
+  assert.equal(enTables[0]['aria-label'], 'Table')
+
+  const jaEl = renderMarkdown(sample, {
+    codeLabel: 'コードブロック',
+    codeLangLabel: '{lang} のコードブロック',
+    tableLabel: '表',
+  })
+  const jaPres = findAll(jaEl, 'pre')
+  assert.equal(jaPres[0]['aria-label'], 'js のコードブロック')
+  assert.equal(jaPres[1]['aria-label'], 'コードブロック')
+  const jaTables = findAll(jaEl, 'div').filter((p) => p.className === 'md-table-wrap')
+  assert.equal(jaTables[0]['aria-label'], '表')
+})
+
+test('createIncrementalMarkdown: invalidates cached blocks when code/table region label options change', () => {
+  const inc = createIncrementalMarkdown()
+  const raw = '```py\nprint(1)\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\ntail'
+
+  const enEl = inc.render(raw, {
+    codeLabel: 'Code block',
+    codeLangLabel: '{lang} code block',
+    tableLabel: 'Table',
+  })
+  const cachedCode = enEl.props.children[0]
+  const cachedTable = enEl.props.children[1]
+
+  // Same label options preserve reference identity of committed blocks
+  const enEl2 = inc.render(`${raw} more`, {
+    codeLabel: 'Code block',
+    codeLangLabel: '{lang} code block',
+    tableLabel: 'Table',
+  })
+  assert.equal(enEl2.props.children[0], cachedCode)
+  assert.equal(enEl2.props.children[1], cachedTable)
+
+  // Changing region labels invalidates cache and matches full renderMarkdown
+  const jaOpts = {
+    codeLabel: 'コードブロック',
+    codeLangLabel: '{lang} のコードブロック',
+    tableLabel: '表',
+  }
+  const jaEl = inc.render(`${raw} more`, jaOpts)
+  assert.notEqual(jaEl.props.children[0], cachedCode)
+  assert.notEqual(jaEl.props.children[1], cachedTable)
+  assert.deepEqual(
+    serializeElement(jaEl),
+    serializeElement(renderMarkdown(`${raw} more`, jaOpts)),
+  )
+  assert.equal(findAll(jaEl, 'pre')[0]['aria-label'], 'py のコードブロック')
+  assert.equal(findAll(jaEl, 'div').filter((p) => p.className === 'md-table-wrap')[0]['aria-label'], '表')
+})

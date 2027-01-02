@@ -305,13 +305,23 @@ export function renderInline(tokens, keyPrefix = 'i') {
  * ブロック token を React 要素へ変換する。
  * @param {object} block ブロック token
  * @param {number} idx 位置（React key 用）
- * @param {{onCopyCode?: ((code:string)=>void)|null, copyLabel?: string}} opts コピー処理
+ * @param {{
+ *   onCopyCode?: ((code:string)=>void)|null,
+ *   copyLabel?: string,
+ *   codeLabel?: string,
+ *   codeLangLabel?: string,
+ *   tableLabel?: string,
+ * }} opts コピー処理・リージョンラベル
  * @returns {React.ReactNode} 要素
  */
 function renderBlock(block, idx, opts) {
   const key = `b-${idx}`
-  const { onCopyCode, copyLabel } = opts
+  const { onCopyCode, copyLabel, codeLabel, codeLangLabel, tableLabel } = opts
   if (block.type === 'code') {
+    const hasLang = Boolean(block.lang && block.lang !== 'code')
+    const codeAriaLabel = hasLang
+      ? codeLangLabel.replace('{lang}', () => block.lang)
+      : codeLabel
     const head = React.createElement(
       'div',
       { className: 'code-head' },
@@ -335,7 +345,11 @@ function renderBlock(block, idx, opts) {
       'div',
       { key, className: 'code-block' },
       head,
-      React.createElement('pre', null, React.createElement('code', null, block.value)),
+      React.createElement(
+        'pre',
+        { tabIndex: 0, role: 'region', 'aria-label': codeAriaLabel },
+        React.createElement('code', null, block.value),
+      ),
     )
   }
   if (block.type === 'heading') {
@@ -346,7 +360,7 @@ function renderBlock(block, idx, opts) {
     const alignStyle = (idx) => (block.aligns?.[idx] ? { textAlign: block.aligns[idx] } : undefined)
     return React.createElement(
       'div',
-      { key, className: 'md-table-wrap' },
+      { key, className: 'md-table-wrap', tabIndex: 0, role: 'region', 'aria-label': tableLabel },
       React.createElement(
         'table',
         // 列数は CSS 側で幅の計算に使う（`--md-cols` × 160px を最小幅にして
@@ -405,15 +419,33 @@ function renderBlock(block, idx, opts) {
   return React.createElement('p', { key, className: 'md-p' }, renderInline(block.children, key))
 }
 
+function normalizeRenderOpts(opts = {}) {
+  const codeLabel = opts.codeLabel ?? 'Code block'
+  const codeLangLabel = opts.codeLangLabel ?? (opts.codeLabel ? `{lang} ${opts.codeLabel}` : '{lang} code block')
+  return {
+    onCopyCode: opts.onCopyCode ?? null,
+    copyLabel: opts.copyLabel ?? 'Copy',
+    codeLabel,
+    codeLangLabel,
+    tableLabel: opts.tableLabel ?? 'Table',
+  }
+}
+
 /**
  * Markdown を React 要素として描画する（アシスタント気泡用）。
  * @param {unknown} raw 本文
- * @param {{onCopyCode?: ((code:string)=>void)|null, copyLabel?: string}} [opts] コードブロックのコピー処理
+ * @param {{
+ *   onCopyCode?: ((code:string)=>void)|null,
+ *   copyLabel?: string,
+ *   codeLabel?: string,
+ *   codeLangLabel?: string,
+ *   tableLabel?: string,
+ * }} [opts] コードブロックのコピー処理・リージョンラベル
  * @returns {React.ReactElement} `<div class="md-body">`
  */
 export function renderMarkdown(raw, opts = {}) {
   const blocks = parseBlocks(raw)
-  const o = { onCopyCode: opts.onCopyCode ?? null, copyLabel: opts.copyLabel ?? 'Copy' }
+  const o = normalizeRenderOpts(opts)
   return React.createElement(
     'div',
     { className: 'md-body' },
@@ -472,6 +504,9 @@ export function createIncrementalMarkdown() {
   /** @type {((code: string) => void) | null} */
   let cachedOnCopyCode = null
   let cachedCopyLabel = 'Copy'
+  let cachedCodeLabel = 'Code block'
+  let cachedCodeLangLabel = '{lang} code block'
+  let cachedTableLabel = 'Table'
   let nodesReady = false
 
   const reset = () => {
@@ -484,23 +519,38 @@ export function createIncrementalMarkdown() {
   /**
    * Advances the committed prefix using only the newly appended suffix.
    * @param {unknown} raw
-   * @param {{onCopyCode?: ((code:string)=>void)|null, copyLabel?: string}} [opts]
+   * @param {{
+   *   onCopyCode?: ((code:string)=>void)|null,
+   *   copyLabel?: string,
+   *   codeLabel?: string,
+   *   codeLangLabel?: string,
+   *   tableLabel?: string,
+   * }} [opts]
    * @param {boolean} [buildNodes]
    */
   const advance = (raw, opts = {}, buildNodes = false) => {
     const normalized = String(raw ?? '').replace(/\r\n?/g, '\n')
-    const o = { onCopyCode: opts.onCopyCode ?? null, copyLabel: opts.copyLabel ?? 'Copy' }
+    const o = normalizeRenderOpts(opts)
 
     if (committedText && !normalized.startsWith(committedText)) {
       reset()
     }
 
     if (buildNodes) {
-      const optsChanged = !nodesReady || cachedOnCopyCode !== o.onCopyCode || cachedCopyLabel !== o.copyLabel
+      const optsChanged =
+        !nodesReady ||
+        cachedOnCopyCode !== o.onCopyCode ||
+        cachedCopyLabel !== o.copyLabel ||
+        cachedCodeLabel !== o.codeLabel ||
+        cachedCodeLangLabel !== o.codeLangLabel ||
+        cachedTableLabel !== o.tableLabel
       if (optsChanged) {
         committedNodes = committedBlocks.map((b, i) => renderBlock(b, i, o))
         cachedOnCopyCode = o.onCopyCode
         cachedCopyLabel = o.copyLabel
+        cachedCodeLabel = o.codeLabel
+        cachedCodeLangLabel = o.codeLangLabel
+        cachedTableLabel = o.tableLabel
         nodesReady = true
       }
     }

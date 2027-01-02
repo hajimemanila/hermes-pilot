@@ -15,7 +15,7 @@
  */
 import React, { useEffect, useId, useState } from 'react'
 import { api } from '../../api.js'
-import { DisclosureButton, HoldButton, Icon, Loader, Sheet, Spinner, relTime } from '../../components/Ui.jsx'
+import { DisclosureButton, HoldButton, Icon, Loader, ScrollRegion, Sheet, Spinner, relTime } from '../../components/Ui.jsx'
 import { CloseActions } from '../../components/CloseActions.jsx'
 import { localizeError } from '../../i18n/lang.js'
 import { useI18n } from '../../i18n/index.js'
@@ -79,7 +79,11 @@ function DetailBody({ detail, board, diff, patch, aborting, onToggleDiff, onPick
         </div>
       ) : null}
       {detail.body ? <div className="body-text">{detail.body}</div> : null}
-      {detail.result ? <div className="body-text result">{detail.result}</div> : null}
+      {detail.result ? (
+        <ScrollRegion className="body-text result" aria-label={t('tasks.resultRegion')}>
+          {detail.result}
+        </ScrollRegion>
+      ) : null}
 
       {detail.git?.head ? (
         <>
@@ -149,7 +153,9 @@ function DetailBody({ detail, board, diff, patch, aborting, onToggleDiff, onPick
                                 <span>{t('common.loading')}</span>
                               </div>
                             ) : patch.ok ? (
-                              <pre className="patch">{patch.text}</pre>
+                              <ScrollRegion as="pre" className="patch" aria-label={t('tasks.patchRegion', { file: f.path })}>
+                                {patch.text}
+                              </ScrollRegion>
                             ) : (
                               <div className="row-sub" style={{ padding: '6px 10px' }}>
                                 {localizeError(patch)}

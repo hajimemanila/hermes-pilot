@@ -1487,5 +1487,11 @@
   "autopilot.announce.readyToSubmit": "All cards decided. Activate Submit answers to send, or Undo to revise the last card.",
   "autopilot.flick.peekEnd": "Back to option {id}",
   "autopilot.radar.inspectorAria": "Radar station inspector: {station}",
-  "autopilot.live.stepDrawerAria": "Step details: {step}"
+  "autopilot.live.stepDrawerAria": "Step details: {step}",
+  "tasks.resultRegion": "Task result",
+  "tasks.patchRegion": "Diff patch: {file}",
+  "review.workerLogRegion": "Worker log",
+  "markdown.codeBlock": "Code block",
+  "markdown.codeBlockLang": "{lang} code block",
+  "markdown.table": "Table"
 }

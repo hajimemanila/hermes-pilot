@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useRef, useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { CheckItem, HoldButton, Icon, Loader, Sheet, relTime } from '../components/Ui.jsx'
+import { CheckItem, HoldButton, Icon, Loader, ScrollRegion, Sheet, relTime } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { retryImport } from '../lib/lazyRetry.js'
 import { BoardPickerSheet } from './tasks/BoardPickerSheet.jsx'
@@ -41,6 +41,11 @@ const InboxSheet = lazySheet(() => import('./InboxSheet.jsx'), 'InboxSheet')
  */
 export function TasksPane({ overview, refresh, notify, initialInbox = null, pendingInboxOpen = null, onConsumedPendingInboxOpen, focusBoard = null, onConsumedFocusBoard, taskToolRequest = null, onConsumedTaskTool, active = true }) {
   const { t } = useI18n()
+  const markdownOpts = {
+    codeLabel: t('markdown.codeBlock'),
+    codeLangLabel: t('markdown.codeBlockLang'),
+    tableLabel: t('markdown.table'),
+  }
 
   const data = useTasksData({ notify, refresh, active, initialInbox, pendingInboxOpen, onConsumedPendingInboxOpen })
   const {
@@ -434,7 +439,7 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
                     const sec = batchSectionFor(currentSpec, b)
                     return (
                       <div className="spec-batch-detail">
-                        {sec.loading ? <Loader label={t('common.loading')} /> : renderMarkdown(sec.section || b.title || '')}
+                        {sec.loading ? <Loader label={t('common.loading')} /> : renderMarkdown(sec.section || b.title || '', markdownOpts)}
                       </div>
                     )
                   })() : null}
@@ -543,7 +548,9 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
                     {task?.result ? (
                       <>
                         <div className="history-label">{t('tasks.specResult')}</div>
-                        <div className="history-result">{task.result}</div>
+                        <ScrollRegion className="history-result" aria-label={t('tasks.resultRegion')}>
+                          {task.result}
+                        </ScrollRegion>
                       </>
                     ) : null}
                     {task?.git?.head ? (
@@ -577,7 +584,7 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
                           const sec = batchSectionFor(historySpec, b)
                           return sec.loading
                             ? <Loader label={t('common.loading')} />
-                            : renderMarkdown(sec.section || b.title || '')
+                            : renderMarkdown(sec.section || b.title || '', markdownOpts)
                         })()}
                       </div>
                     </details>

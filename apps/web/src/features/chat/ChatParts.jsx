@@ -14,7 +14,7 @@ import { api } from '../../api.js'
 import { composerHeight } from '../../lib/composerSize.js'
 import { reportBodyFor, reportSummaryLine } from '../../lib/chatReports.js'
 import { unreadRepliesLabel } from '../../lib/sessionUnread.js'
-import { DisclosureButton, Icon, RefreshButton, Sheet, fmtDateTime, relTime } from '../../components/Ui.jsx'
+import { DisclosureButton, Icon, RefreshButton, ScrollRegion, Sheet, fmtDateTime, relTime } from '../../components/Ui.jsx'
 import { haptic } from '../../lib/haptic.js'
 import { t } from '../../i18n/lang.js'
 import { sep } from '../../lib/format.js'
@@ -47,16 +47,34 @@ export function commitProgressToBlocks(prev, toolRows) {
  * ストリーミング中（`open === true`）は完了済み先頭ブロックをキャッシュする増分パーサを使い、
  * 完了時（`open === false`）は通常の `renderMarkdown` で全体を確定描画する。
  */
-export const MarkdownBody = React.memo(function MarkdownBody({ text, open = false, onCopyCode, copyLabel }) {
+export const MarkdownBody = React.memo(function MarkdownBody({
+  text,
+  open = false,
+  onCopyCode,
+  copyLabel,
+  codeLabel,
+  codeLangLabel,
+  tableLabel,
+}) {
   const streamRef = useRef(null)
+  const resolvedCodeLabel = codeLabel ?? t('markdown.codeBlock')
+  const resolvedCodeLangLabel = codeLangLabel ?? t('markdown.codeBlockLang')
+  const resolvedTableLabel = tableLabel ?? t('markdown.table')
   const node = useMemo(() => {
+    const opts = {
+      onCopyCode,
+      copyLabel,
+      codeLabel: resolvedCodeLabel,
+      codeLangLabel: resolvedCodeLangLabel,
+      tableLabel: resolvedTableLabel,
+    }
     if (open) {
       if (!streamRef.current) streamRef.current = createIncrementalMarkdown()
-      return streamRef.current.render(text, { onCopyCode, copyLabel })
+      return streamRef.current.render(text, opts)
     }
     streamRef.current = null
-    return renderMarkdown(text, { onCopyCode, copyLabel })
-  }, [text, open, onCopyCode, copyLabel])
+    return renderMarkdown(text, opts)
+  }, [text, open, onCopyCode, copyLabel, resolvedCodeLabel, resolvedCodeLangLabel, resolvedTableLabel])
   return node
 })
 
@@ -100,9 +118,16 @@ export const PipelineReportCard = React.memo(function PipelineReportCard({
         </span>
       </button>
       {open ? (
-        <div className="report-card-body">
-          <MarkdownBody text={body} onCopyCode={onCopyCode} copyLabel={t('chat.copy')} />
-        </div>
+        <ScrollRegion className="report-card-body" aria-label={report?.label || t('chat.pipelineReport')}>
+          <MarkdownBody
+            text={body}
+            onCopyCode={onCopyCode}
+            copyLabel={t('chat.copy')}
+            codeLabel={t('markdown.codeBlock')}
+            codeLangLabel={t('markdown.codeBlockLang')}
+            tableLabel={t('markdown.table')}
+          />
+        </ScrollRegion>
       ) : (
         <div className="report-card-summary">{reportSummaryLine(report)}</div>
       )}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { InlineError, fmtTime } from './Ui.jsx'
+import { InlineError, ScrollRegion, fmtTime } from './Ui.jsx'
 import { REVIEW_STATUS_KEY } from '../lib/reviewView.js'
 import { useI18n } from '../i18n/index.js'
 import { refreshSync, setSyncParams, subscribeSync } from '../lib/syncSources.js'
@@ -75,7 +75,7 @@ export function WorkerFeed({ taskId, open = false, topic = 'reviewDetail' }) {
       {!error && !msgs.length ? (
         <div className="ak-worker-empty">{waitingStart ? t('review.workerWaitingStart') : t('review.workerEmpty')}</div>
       ) : null}
-      <div className="ak-worker-log" ref={boxRef}>
+      <ScrollRegion className="ak-worker-log" ref={boxRef} aria-label={t('review.workerLogRegion')}>
         {msgs.map((m) => {
           const time = fmtTime(m.at)
           const label = m.role === 'tool' ? m.toolName || 'tool' : 'agent'
@@ -88,7 +88,7 @@ export function WorkerFeed({ taskId, open = false, topic = 'reviewDetail' }) {
             </div>
           )
         })}
-      </div>
+      </ScrollRegion>
     </details>
   )
 }
