@@ -22,6 +22,39 @@ import { haptic } from '../../lib/haptic.js'
 import { celebrate } from '../../lib/vibe.js'
 import { t } from '../../i18n/lang.js'
 
+const INTERRUPT_TIMEOUT_MS = 4_000
+
+/**
+ * Bound `session.interrupt` with a short timeout and always clear the timer so
+ * unresponsive gateways never wedge `forkBusy` or leave dangling timers.
+ *
+ * @param {Function} rpc
+ * @param {string} sessionId
+ * @param {number} timeoutMs
+ * @returns {Promise<{ timedOut: boolean, value?: unknown, err?: unknown }>}
+ */
+async function interruptWithTimeout(rpc, sessionId, timeoutMs) {
+  let timer = null
+  let req
+  try {
+    req = Promise.resolve(rpc('session.interrupt', { session_id: sessionId }))
+      .then((value) => ({ timedOut: false, value }))
+      .catch((err) => ({ timedOut: false, err }))
+  } catch (err) {
+    return { timedOut: false, err }
+  }
+  try {
+    const timeoutPromise = new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs)
+    })
+    return await Promise.race([req, timeoutPromise])
+  } finally {
+    if (timer !== null && typeof clearTimeout === 'function') {
+      clearTimeout(timer)
+    }
+  }
+}
+
 /**
  * @param {object} args
  */
@@ -55,10 +88,12 @@ export function useChatFork({
   loadSessions,
   flushPendingDeltas,
   maxChars = DEFAULT_REPLAY_CHAR_BUDGET,
+  interruptTimeoutMs = INTERRUPT_TIMEOUT_MS,
 }) {
   const [editForkDraft, setEditForkDraft] = useState(null)
   const [forkBusy, setForkBusy] = useState(false)
   const pendingSeedRef = useRef(new Map())
+  const failedEditRetryRef = useRef(null)
 
   const consumePendingSeed = useCallback(
     (sessionId, userPrompt) => {
@@ -78,6 +113,7 @@ export function useChatFork({
   const openEditFork = useCallback(
     (menu) => {
       if (!menu) return
+      failedEditRetryRef.current = null
       const blockIndex = findBlockIndex(blocks, menu)
       setEditForkDraft({
         menu: { ...menu, blockIndex },
@@ -91,6 +127,7 @@ export function useChatFork({
   )
 
   const closeEditFork = useCallback(() => {
+    failedEditRetryRef.current = null
     setEditForkDraft(null)
   }, [])
 
@@ -101,6 +138,75 @@ export function useChatFork({
   const executeFork = useCallback(
     async ({ mode, menu, editedText }) => {
       if (forkBusy) return { ok: false, reason: 'busy' }
+
+      // Retry path: if `session.create` already succeeded for this edit-fork draft and only
+      // `prompt.submit` failed, reuse the created session and pre-switch retained snapshot
+      // instead of re-slicing mutated blocks or spawning a duplicate orphan session.
+      const pendingRetry =
+        mode === 'edit' && failedEditRetryRef.current && failedEditRetryRef.current.sid === sid
+          ? failedEditRetryRef.current
+          : null
+      if (!pendingRetry) {
+        failedEditRetryRef.current = null
+      }
+
+      if (pendingRetry) {
+        const promptToSend = String(editedText ?? '').trim()
+        if (!promptToSend) {
+          const msg = t('chat.forkPromptEmpty')
+          notify(msg)
+          return { ok: false, error: msg }
+        }
+        setForkBusy(true)
+        setEditForkDraft((prev) => (prev ? { ...prev, busy: true, error: '' } : prev))
+        const sentAt = Date.now()
+        const assistantCid = nextClientBlockId()
+        const replayText = buildForkReplayPrompt({
+          retainedBlocks: pendingRetry.retained,
+          nextPrompt: promptToSend,
+          maxChars,
+        })
+        try {
+          setStreaming(true)
+          setBlocks([
+            ...pendingRetry.retained,
+            { _cid: nextClientBlockId(), role: 'user', text: promptToSend, at: sentAt },
+            { _cid: assistantCid, role: 'assistant', text: '', open: true, at: sentAt + 1 },
+          ])
+          const submitted = await rpc('prompt.submit', {
+            session_id: pendingRetry.sid,
+            text: replayText,
+            submission_id: newSubmissionId(),
+          })
+          if (submitted?.error) {
+            const msg = t('chat.sendFailed', { message: submitted.error.message ?? '' })
+            setStreaming(false)
+            setBlocks((prev) => [
+              ...prev.filter((b) => !(b._cid === assistantCid && b.role === 'assistant' && b.open && !b.text)),
+              { _cid: nextClientBlockId(), role: 'notice', text: msg, at: Date.now() },
+            ])
+            notify(msg)
+            setEditForkDraft((prev) => (prev ? { ...prev, busy: false, error: msg } : prev))
+            loadSessions?.(rpc)
+            return { ok: false, sid: pendingRetry.sid, error: msg }
+          }
+          failedEditRetryRef.current = null
+          setEditForkDraft(null)
+          haptic('action')
+          celebrate('send', { sfx: t('fx.sfx.send') })
+          loadSessions?.(rpc)
+          return { ok: true, sid: pendingRetry.sid }
+        } catch (e) {
+          const msg = e?.message || t('chat.sendFailed', { message: '' })
+          setStreaming(false)
+          notify(msg)
+          setEditForkDraft((prev) => (prev ? { ...prev, busy: false, error: msg } : prev))
+          return { ok: false, sid: pendingRetry.sid, error: msg }
+        } finally {
+          setForkBusy(false)
+        }
+      }
+
       const blockIndex = findBlockIndex(blocks, menu)
       const sliced = sliceRetainedBlocks(blocks, blockIndex, mode)
       if (!sliced.ok) {
@@ -140,8 +246,9 @@ export function useChatFork({
 
       try {
         // Requirement 3: Interrupt active stream before creating the forked session.
+        // Bound with a short timeout so an unresponsive gateway cannot wedge `forkBusy`.
         if ((streaming || isWorking) && sid) {
-          await rpc('session.interrupt', { session_id: sid })
+          await interruptWithTimeout(rpc, sid, interruptTimeoutMs)
           flushPendingDeltas?.()
           setStreaming(false)
           setThinking('')
@@ -227,6 +334,10 @@ export function useChatFork({
           maxChars,
         })
 
+        if (mode === 'edit') {
+          failedEditRetryRef.current = { sid: newSid, retained: sliced.retained }
+        }
+
         setStreaming(true)
         setBlocks([
           ...sliced.retained,
@@ -255,6 +366,7 @@ export function useChatFork({
         }
 
         if (mode === 'edit') {
+          failedEditRetryRef.current = null
           setEditForkDraft(null)
         }
         haptic('action')
@@ -263,6 +375,7 @@ export function useChatFork({
         return { ok: true, sid: newSid }
       } catch (e) {
         const msg = e?.message || t('chat.sessionCreateFailed')
+        setStreaming(false)
         notify(msg)
         if (mode === 'edit') {
           setEditForkDraft((prev) => (prev ? { ...prev, busy: false, error: msg } : prev))
@@ -291,6 +404,7 @@ export function useChatFork({
       loadSessions,
       taRef,
       maxChars,
+      interruptTimeoutMs,
     ],
   )
 
