@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { DescribedButton, FormField, PickListItem, Sheet } from '../../components/Ui.jsx'
+import { DescribedButton, FormField, PickListItem, Sheet, StatusRegion, useAnnounce } from '../../components/Ui.jsx'
 import { useI18n } from '../../i18n/index.js'
 import { haptic } from '../../lib/haptic.js'
 import { formatElapsedClock } from '../../lib/autopilot/studio.js'
@@ -380,6 +380,7 @@ export function LiveStudioCard({
   onSaveMemo,
 }) {
   const { t } = useI18n()
+  const announce = useAnnounce()
   const [memoOpen, setMemoOpen] = useState(false)
   const [memoText, setMemoText] = useState('')
   const [inspectedStep, setInspectedStep] = useState(null)
@@ -486,7 +487,11 @@ export function LiveStudioCard({
                   aria-expanded={inspectedStep === idx}
                   onClick={() => {
                     haptic('tap')
-                    setInspectedStep((cur) => (cur === idx ? null : idx))
+                    const nextStep = inspectedStep === idx ? null : idx
+                    setInspectedStep(nextStep)
+                    if (nextStep !== null) {
+                      announce(renderStepDrawerText(nextStep))
+                    }
                   }}
                 >
                   <span className="ap-step-dot" aria-hidden="true" />
@@ -502,7 +507,11 @@ export function LiveStudioCard({
         </div>
 
         {inspectedStep !== null && (
-          <div className="ap-step-drawer" role="region" aria-live="polite">
+          <div
+            className="ap-step-drawer"
+            role="region"
+            aria-label={t('autopilot.live.stepDrawerAria', { step: t(LIVE_STEPS[inspectedStep]) })}
+          >
             <span className="ap-step-drawer-text">{renderStepDrawerText(inspectedStep)}</span>
             {inspectedStep === 1 && fileChanges?.items?.length > 0 && (
               <div className="ap-step-file-chips">
@@ -516,9 +525,9 @@ export function LiveStudioCard({
           </div>
         )}
 
-        <div className="ap-ticker-compact" role="status">
+        <StatusRegion className="ap-ticker-compact">
           <span className="ap-ticker-text">{t(stage?.activityKey || 'autopilot.live.actWorking')}</span>
-        </div>
+        </StatusRegion>
 
         <LiveRadarCard
           initialLive={stage?.live || null}

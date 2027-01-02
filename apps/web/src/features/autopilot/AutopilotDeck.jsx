@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js'
+import { useAnnounce } from '../../components/Ui.jsx'
 import { useI18n } from '../../i18n/index.js'
 import {
   buildRemixPayload,
@@ -35,6 +36,7 @@ export function AutopilotDeck({
   notify,
 }) {
   const { t } = useI18n()
+  const announce = useAnnounce()
   const remixBarId = useId()
   const [index, setIndex] = useState(0)
   const [optIndex, setOptIndex] = useState(0)
@@ -62,6 +64,9 @@ export function AutopilotDeck({
   const dragRef = useRef({ active: false, dx: 0, dy: 0, gx: 50, gy: 35, swipe: EMPTY_SWIPE })
   const rafIdRef = useRef(null)
   const frontCardRef = useRef(null)
+  const remixBarRef = useRef(null)
+  const emptyStateRef = useRef(null)
+  const pendingFocusRef = useRef(null)
   const stackBackRef = useRef(null)
   const stampRef = useRef(null)
   const flyTimerRef = useRef(null)
@@ -185,6 +190,26 @@ export function AutopilotDeck({
   }, [clearDragStyles])
 
   useEffect(() => {
+    const target = pendingFocusRef.current
+    if (!target) return
+    if (target === 'card' && frontCardRef.current) {
+      pendingFocusRef.current = null
+      frontCardRef.current.focus?.({ preventScroll: true })
+      return
+    }
+    if (target === 'remix' && remixBarRef.current) {
+      pendingFocusRef.current = null
+      const firstControl = remixBarRef.current.querySelector?.('button:not([disabled]), input:not([disabled])')
+      ;(firstControl || remixBarRef.current).focus?.({ preventScroll: true })
+      return
+    }
+    if (target === 'empty' && emptyStateRef.current) {
+      pendingFocusRef.current = null
+      emptyStateRef.current.focus?.({ preventScroll: true })
+    }
+  }, [question?.key, optIndex, remixPending, cardView])
+
+  useEffect(() => {
     if (!undo) return undefined
     const ms = Math.max(0, undo.expiresAt - Date.now())
     const id = setTimeout(() => setUndo(null), ms)
@@ -220,6 +245,28 @@ export function AutopilotDeck({
   const shotUrlFor = (shot, taskId) =>
     shot && taskId ? `/api/review/${encodeURIComponent(taskId)}/thumb/${shot}` : null
 
+  const announceCardTransition = useCallback(
+    (actionName, nextCardIndex) => {
+      const actionMsg = actionName ? t('autopilot.undoPrompt', { action: actionName.toUpperCase() }) : ''
+      const nextCard = cards[nextCardIndex] || null
+      if (nextCard) {
+        const nextOpt = nextCard.options?.[0]
+        const cardMsg = t('autopilot.announce.nextCard', {
+          index: nextCardIndex + 1,
+          total: cards.length,
+          id: nextOpt?.id || '',
+          label: nextOpt?.label || nextCard.text || '',
+        })
+        announce(actionMsg ? `${actionMsg}. ${cardMsg}` : cardMsg)
+        return true
+      }
+      const emptyMsg = t('autopilot.announce.deckEmpty')
+      announce(actionMsg ? `${actionMsg}. ${emptyMsg}` : emptyMsg)
+      return false
+    },
+    [announce, cards, t],
+  )
+
   const applyOutcome = useCallback((direction, rect) => {
     if (!question || !cardView) return
     const res = resolveOptionSwipe(question, optIndex, direction)
@@ -231,12 +278,30 @@ export function AutopilotDeck({
       return
     }
 
+    if (flyTimerRef.current) {
+      clearTimeout(flyTimerRef.current)
+      flyTimerRef.current = null
+    }
+
     if (res.type === 'next-option') {
       haptic('tap')
       setFlying('left')
       flyTimerRef.current = setTimeout(() => {
+        flyTimerRef.current = null
         setFlying(null)
+        pendingFocusRef.current = 'card'
         setOptIndex(res.nextOptionIndex)
+        const nextOpt = question.options?.[res.nextOptionIndex]
+        if (nextOpt) {
+          announce(
+            t('autopilot.announce.option', {
+              index: effectiveIndex + 1,
+              total: cards.length,
+              id: nextOpt.id,
+              label: nextOpt.label || question.text,
+            }),
+          )
+        }
       }, FLY_MS)
       return
     }
@@ -245,10 +310,13 @@ export function AutopilotDeck({
       haptic('action')
       setFlying('left')
       flyTimerRef.current = setTimeout(() => {
+        flyTimerRef.current = null
         setFlying(null)
+        pendingFocusRef.current = 'remix'
         setRemixPending(createRemixPending(question))
         setRemixNoteMode(false)
         setRemixNoteText('')
+        announce(t('autopilot.announce.remixOpened'))
       }, FLY_MS)
       return
     }
@@ -257,10 +325,14 @@ export function AutopilotDeck({
       haptic('action')
       setFlying('down')
       flyTimerRef.current = setTimeout(() => {
+        flyTimerRef.current = null
         setFlying(null)
         committedKeysRef.current.add(question.key)
         if (res.outcome.kind === 'memo') onSaveMemo?.(res.outcome.memoText, question)
         setUndo(createUndoEntry(question, 'hold', Date.now(), 3000, optIndex))
+        const nextIdx = effectiveIndex + 1
+        const hasNext = announceCardTransition('hold', nextIdx)
+        pendingFocusRef.current = hasNext ? 'card' : 'empty'
         setIndex((i) => i + 1)
         setOptIndex(0)
         onCommitAction?.(question, 'hold', res.outcome)
@@ -279,9 +351,13 @@ export function AutopilotDeck({
     })
     setFlying('right')
     flyTimerRef.current = setTimeout(() => {
+      flyTimerRef.current = null
       setFlying(null)
       committedKeysRef.current.add(question.key)
       setUndo(createUndoEntry(question, 'go', Date.now(), 3000, optIndex))
+      const nextIdx = effectiveIndex + 1
+      const hasNext = announceCardTransition('go', nextIdx)
+      pendingFocusRef.current = hasNext ? 'card' : 'empty'
       setIndex((i) => i + 1)
       setOptIndex(0)
       onCommitAction?.(question, savedAnnotation ? 'annotate' : 'go', {
@@ -290,7 +366,7 @@ export function AutopilotDeck({
         ...(savedAnnotation ? { annotation: savedAnnotation } : {}),
       })
     }, FLY_MS)
-  }, [annotationsByVariant, cardView, onCommitAction, onSaveMemo, optIndex, question])
+  }, [announce, announceCardTransition, annotationsByVariant, cardView, cards.length, effectiveIndex, onCommitAction, onSaveMemo, optIndex, question, t])
 
   const handlePointerDown = useCallback((e) => {
     if (!cardView || flying || e.button > 0) return
@@ -384,10 +460,25 @@ export function AutopilotDeck({
     const prev = undo
     setUndo(null)
     if (prev?.cardKey) committedKeysRef.current.delete(prev.cardKey)
+    const restoredIdx = Math.max(0, effectiveIndex - 1)
+    const restoredOptIdx = prev.prevOptionIndex || 0
+    const restoredCard = cards[restoredIdx] || null
+    const restoredOpt = restoredCard?.options?.[restoredOptIdx] || restoredCard?.options?.[0] || null
+    pendingFocusRef.current = 'card'
     setIndex((i) => Math.max(0, i - 1))
-    setOptIndex(prev.prevOptionIndex || 0)
+    setOptIndex(restoredOptIdx)
+    if (restoredCard) {
+      announce(
+        t('autopilot.announce.undone', {
+          index: restoredIdx + 1,
+          total: cards.length,
+          id: restoredOpt?.id || '',
+          label: restoredOpt?.label || restoredCard.text || '',
+        }),
+      )
+    }
     onUndoAction?.(prev)
-  }, [onUndoAction, undo])
+  }, [announce, cards, effectiveIndex, onUndoAction, t, undo])
 
   const handlePickVariant = useCallback((idx) => {
     haptic('tap')
@@ -410,8 +501,20 @@ export function AutopilotDeck({
   const handleBackToFirst = useCallback(() => {
     haptic('tap')
     setRemixPending(null)
+    pendingFocusRef.current = 'card'
     setOptIndex(0)
-  }, [])
+    const firstOpt = question?.options?.[0]
+    if (firstOpt) {
+      announce(
+        t('autopilot.announce.option', {
+          index: effectiveIndex + 1,
+          total: cards.length,
+          id: firstOpt.id,
+          label: firstOpt.label || question.text,
+        }),
+      )
+    }
+  }, [announce, cards.length, effectiveIndex, question, t])
 
   const handleRemixChip = useCallback((chipId) => {
     if (chipId === 'note') setRemixNoteMode(true)
@@ -441,7 +544,12 @@ export function AutopilotDeck({
 
   if (!cardView) {
     return (
-      <section className="ap-stage-panel ap-live-studio" aria-label={t('autopilot.live.aria')}>
+      <section
+        ref={emptyStateRef}
+        tabIndex={-1}
+        className="ap-stage-panel ap-live-studio"
+        aria-label={t('autopilot.live.aria')}
+      >
         <div className="ap-studio-card">
           <header className="ap-studio-head">
             <span className="ap-live-pill">
@@ -449,7 +557,7 @@ export function AutopilotDeck({
               {t('autopilot.live.badge')}
             </span>
           </header>
-          <div className="ap-ticker-compact" role="status">
+          <div className="ap-ticker-compact">
             <span className="ap-ticker-text">{t('autopilot.live.actWorking')}</span>
           </div>
         </div>
@@ -501,6 +609,7 @@ export function AutopilotDeck({
 
       <DeckRemixBar
         id={remixBarId}
+        barRef={remixBarRef}
         pending={remixPending}
         noteMode={remixNoteMode}
         noteText={remixNoteText}
@@ -536,6 +645,9 @@ export function AutopilotDeck({
             setAnnotating(null)
             celebrateAction('approve', { sfx: true })
             setUndo(createUndoEntry(target.question, 'annotate', Date.now(), 3000, optIndex))
+            const nextIdx = effectiveIndex + 1
+            const hasNext = announceCardTransition('annotate', nextIdx)
+            pendingFocusRef.current = hasNext ? 'card' : 'empty'
             setIndex((i) => i + 1)
             setOptIndex(0)
             onCommitAction?.(target.question, 'annotate', {

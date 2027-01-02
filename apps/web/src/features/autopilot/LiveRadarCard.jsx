@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useAnnounce } from '../../components/Ui.jsx'
 import { useI18n } from '../../i18n/index.js'
 import {
   RADAR_CENTER,
@@ -39,6 +40,7 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
   onSendNudge = null,
 }) {
   const { t } = useI18n()
+  const announce = useAnnounce()
   const [live, setLive] = useState(initialLive)
   const [usage, setUsage] = useState(null)
   const [reviewItems, setReviewItems] = useState([])
@@ -133,9 +135,16 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
     return next
   }
 
+  const announceStation = (st) => {
+    if (!st) return
+    const detail = st.latestTool?.name || t(st.stageKey)
+    announce(`${st.code}: ${detail}`)
+  }
+
   const handleStationActivate = (st) => {
     haptic('tap')
     setSelectedStationId(st.id)
+    announceStation(st)
     if (st.id === 'you' && summary.waitingCount > 0) {
       setPeekMode('none')
       onFocusReview?.()
@@ -146,7 +155,9 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
 
   const toggleCoreMode = () => {
     haptic('tap')
-    setCoreMode((m) => (m === 'context' ? 'cache' : 'context'))
+    const nextMode = coreMode === 'context' ? 'cache' : 'context'
+    setCoreMode(nextMode)
+    announce(buildEyeAriaLabel(summary.eye, nextMode, { t }))
   }
 
   const filesPreview = (() => {
@@ -336,7 +347,11 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
       )}
 
       {selectedStation && (
-        <div className="ap-radar-inspector" role="status">
+        <div
+          className="ap-radar-inspector"
+          role="region"
+          aria-label={t('autopilot.radar.inspectorAria', { station: selectedStation.code })}
+        >
           <div className="ap-radar-insp-top">
             <span className={`ap-radar-dot${selectedStation.hasError ? ' error' : selectedStation.active ? ' core' : ' explore'}`} aria-hidden="true" />
             <span className="ap-radar-insp-ring">{selectedStation.code}</span>
@@ -360,7 +375,9 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
 
           {peekMode === 'browser' && (
             <div className="ap-radar-peek">
-              <div className="ap-radar-peek-title">🖼 {t('autopilot.radar.browserPeekTitle')}</div>
+              <div className="ap-radar-peek-title">
+                <span aria-hidden="true">🖼</span> {t('autopilot.radar.browserPeekTitle')}
+              </div>
               {previewShotUrl ? (
                 <img src={previewShotUrl} alt={t('autopilot.radar.browserPeekTitle')} className="ap-radar-peek-img" />
               ) : (
@@ -377,7 +394,9 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
                   const addPct = Math.round(((fc.added || 0) / total) * 100)
                   return (
                     <div key={fc.file} className="ap-xray-row">
-                      <span className="ap-xray-file">📄 {fc.file}</span>
+                      <span className="ap-xray-file">
+                        <span aria-hidden="true">📄</span> {fc.file}
+                      </span>
                       <span className="ap-xray-diff">
                         <span className="add">+{fc.added || 0}</span>
                         <span className="del">-{fc.removed || 0}</span>
@@ -401,7 +420,15 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
                   {t(selectedStation.latestTool?.commandIntentKey || 'autopilot.radar.cmdIntentGeneric')}
                 </span>
                 <span className={`ap-xray-badge ${selectedStation.hasError ? 'err' : 'ok'}`}>
-                  {selectedStation.hasError ? `✕ ${t('autopilot.radar.xrayFail')}` : `✓ ${t('autopilot.radar.xrayPass')}`}
+                  {selectedStation.hasError ? (
+                    <>
+                      <span aria-hidden="true">✕</span> {t('autopilot.radar.xrayFail')}
+                    </>
+                  ) : (
+                    <>
+                      <span aria-hidden="true">✓</span> {t('autopilot.radar.xrayPass')}
+                    </>
+                  )}
                 </span>
               </div>
               {selectedStation.latestTool?.command ? (
@@ -417,7 +444,9 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
 
           {peekMode === 'nudge' && (
             <div className="ap-radar-peek nudge">
-              <div className="ap-radar-peek-title">📌 {t('autopilot.radar.xrayNudgeTitle')}</div>
+              <div className="ap-radar-peek-title">
+                <span aria-hidden="true">📌</span> {t('autopilot.radar.xrayNudgeTitle')}
+              </div>
               {(summary.nudges || []).slice(-3).reverse().map((n) => {
                 const isFailed = n.status === 'failed'
                 const isApplied = n.status === 'applied'
@@ -452,7 +481,7 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
           {peekMode === 'error' && selectedStation.latestError?.errorTail && (
             <div className="ap-radar-peek error">
               <div className="ap-radar-peek-title">
-                ⚠ {t('autopilot.radar.errorTitle')}: {selectedStation.latestError.name}
+                <span aria-hidden="true">⚠</span> {t('autopilot.radar.errorTitle')}: {selectedStation.latestError.name}
               </div>
               <pre className="ap-radar-err-tail">{selectedStation.latestError.errorTail}</pre>
             </div>
@@ -462,15 +491,17 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
 
       <div className="ap-radar-metrics">
         <span className="ap-radar-stat">
+          <span aria-hidden="true">⚡</span>{' '}
           {summary.activeWorkers > 1
-            ? `⚡ ${t('autopilot.radar.parallelBadge', { n: summary.activeWorkers })}`
-            : `⚡ ${t('autopilot.radar.workers')}: ${summary.activeWorkers}`}
+            ? t('autopilot.radar.parallelBadge', { n: summary.activeWorkers })
+            : `${t('autopilot.radar.workers')}: ${summary.activeWorkers}`}
         </span>
         <span className="ap-radar-stat">
-          🛠 {t('autopilot.radar.tools')}: {summary.toolCount}
+          <span aria-hidden="true">🛠</span> {t('autopilot.radar.tools')}: {summary.toolCount}
         </span>
         <span className="ap-radar-stat">
-          🪙 {summary.tokenMode === 'run' ? t('autopilot.radar.runTokens') : t('autopilot.radar.tokens')}:{' '}
+          <span aria-hidden="true">🪙</span>{' '}
+          {summary.tokenMode === 'run' ? t('autopilot.radar.runTokens') : t('autopilot.radar.tokens')}:{' '}
           {summary.tokenLabel}
         </span>
         {summary.waitingCount > 0 && (
@@ -482,7 +513,7 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
               onFocusReview?.()
             }}
           >
-            🔔 {t('autopilot.radar.waiting', { n: summary.waitingCount })}
+            <span aria-hidden="true">🔔</span> {t('autopilot.radar.waiting', { n: summary.waitingCount })}
           </button>
         )}
       </div>
@@ -497,7 +528,9 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
                 onClick={() => {
                   haptic('tap')
                   setSelectedStationId(entry.stationId)
-                  setPeekMode(peekForStation(stationById[entry.stationId], false))
+                  const st = stationById[entry.stationId]
+                  announceStation(st)
+                  setPeekMode(peekForStation(st, false))
                 }}
               >
                 <span className="ap-radar-feed-main">

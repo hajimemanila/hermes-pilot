@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { FormField, Sheet, Spinner, relTime } from '../components/Ui.jsx'
+import { FormField, Sheet, Spinner, StatusRegion, relTime, useAnnounce } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { localizeError } from '../i18n/lang.js'
 import { useI18n } from '../i18n/index.js'
@@ -13,6 +13,7 @@ import { sep } from '../lib/format.js'
  */
 export function SearchSheet({ onClose, onOpenSession, notify }) {
   const { t } = useI18n()
+  const announce = useAnnounce()
   const [q, setQ] = useState('')
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -35,17 +36,25 @@ export function SearchSheet({ onClose, onOpenSession, notify }) {
       setBusy(true)
       try {
         const d = await api(`/api/search?q=${encodeURIComponent(query)}&limit=30`)
-        if (seq === seqRef.current) setRes(d)
+        if (seq === seqRef.current) {
+          setRes(d)
+          if (d && d.ok === false) {
+            const errMsg = localizeError(d)
+            if (errMsg) announce(errMsg, { politeness: 'assertive' })
+          }
+        }
       } catch (e) {
         if (seq === seqRef.current) {
-          setRes({ ok: false, reason: e.message, hits: [] })
+          const errRes = { ok: false, reason: e.message, hits: [] }
+          setRes(errRes)
+          announce(localizeError(errRes) || e.message, { politeness: 'assertive' })
           notify?.(e.message)
         }
       } finally {
         if (seq === seqRef.current) setBusy(false)
       }
     },
-    [notify],
+    [announce, notify],
   )
 
   // 入力のたびに 280ms 待ってから投げる
@@ -55,6 +64,7 @@ export function SearchSheet({ onClose, onOpenSession, notify }) {
   }, [q, run])
 
   const hits = res?.hits ?? []
+  const errorText = res && !res.ok ? localizeError(res) : ''
 
   return (
     <Sheet title={t('search.title')} onClose={onClose}>
@@ -73,18 +83,24 @@ export function SearchSheet({ onClose, onOpenSession, notify }) {
         />
       </FormField>
 
-      <div className="row-sub" style={{ padding: '8px 4px 4px', display: 'flex', alignItems: 'center', gap: 6 }}>
+      <StatusRegion
+        className="row-sub"
+        style={{ padding: '8px 4px 4px', display: 'flex', alignItems: 'center', gap: 6 }}
+      >
         {busy ? (
           <>
             <Spinner size={12} />
             <span>{t('search.searching')}</span>
           </>
         ) : res?.ok ? (
-          t('search.resultCount', { count: hits.length, ms: Math.round(res.tookMs) })
+          <>
+            <span>{t('search.resultCount', { count: hits.length, ms: Math.round(res.tookMs) })}</span>
+            {!hits.length ? <span className="sr-only">{` ${t('search.none')}`}</span> : null}
+          </>
         ) : (
-          localizeError(res) || t('search.hint')
+          errorText || t('search.hint')
         )}
-      </div>
+      </StatusRegion>
 
       <div className="list">
         {hits.map((h) => (

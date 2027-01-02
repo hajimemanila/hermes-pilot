@@ -470,6 +470,7 @@ async function createDeckTestHarness() {
   const { AutopilotDeck } = await compileModule('apps/web/src/features/autopilot/AutopilotDeck.jsx', (id) => {
     if (id === 'react') return fakeReact
     if (id === '../../api.js') return { api: async () => ({}) }
+    if (id === '../../components/Ui.jsx') return { useAnnounce: () => () => {} }
     if (id === '../../i18n/index.js') return { useI18n: () => ({ t: stableT }) }
     if (id === '../../lib/autopilotDeck.js') return autopilotDeckLib
     if (id === '../../lib/haptic.js') return { haptic: () => {} }

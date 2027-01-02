@@ -9,6 +9,7 @@ import { StyleGachaBar } from './StyleGachaBar.jsx'
  */
 export const DeckRemixBar = React.memo(function DeckRemixBar({
   id,
+  barRef = null,
   pending = null,
   noteMode = false,
   noteText = '',
@@ -22,7 +23,14 @@ export const DeckRemixBar = React.memo(function DeckRemixBar({
 }) {
   if (!pending) return null
   return (
-    <div id={id} className="ap-remix-bar" role="region" aria-label={t('autopilot.btn.remix')}>
+    <div
+      id={id}
+      className="ap-remix-bar"
+      ref={barRef}
+      tabIndex={-1}
+      role="region"
+      aria-label={t('autopilot.btn.remix')}
+    >
       {noteMode ? (
         <form
           className="ap-remix-note-row"

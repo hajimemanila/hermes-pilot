@@ -8,7 +8,7 @@ import { switchLensWithTransition } from './lib/modeTransition.js'
 import { rememberLens, resolveInitialLens } from './lib/lens.js'
 import { TasksPane as TasksPaneBase } from './features/TasksPane.jsx'
 import { AutopilotLensToggle } from './components/AutopilotControls.jsx'
-import { DescribedButton, FormField, Icon, LiveAnnouncer, Loader, SkipLink } from './components/Ui.jsx'
+import { DescribedButton, FormField, Icon, LiveAnnouncerProvider, Loader, SkipLink, useAnnounce } from './components/Ui.jsx'
 import { FxLayer as FxLayerBase } from './components/FxLayer.jsx'
 import { haptic } from './lib/haptic.js'
 import { getActiveMotion, initMotion, onMotionChange, toggleMotion } from './lib/motion.js'
@@ -166,7 +166,16 @@ class ErrorBoundary extends React.Component {
 const httpSnapshot = () => transport.sourceState('http')
 
 export function App() {
+  return (
+    <LiveAnnouncerProvider>
+      <AppShell />
+    </LiveAnnouncerProvider>
+  )
+}
+
+function AppShell() {
   const { t } = useI18n()
+  const announce = useAnnounce()
   const [deepLink] = useState(() => readDeepLink())
 
   /* テーマ初期化と `prefers-color-scheme` 監視の再購読（SPEC §7.1・`initTheme` は冪等）。 */
@@ -554,12 +563,16 @@ export function App() {
     }
   }, [tab, lens])
 
-  const notify = useCallback((msg, opts) => {
-    const next = normalizeToast(msg, opts)
-    setToast(next)
-    clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(null), next.durationMs)
-  }, [])
+  const notify = useCallback(
+    (msg, opts) => {
+      const next = normalizeToast(msg, opts)
+      setToast(next)
+      if (next?.msg) announce(next.msg, { politeness: 'polite' })
+      clearTimeout(toastTimer.current)
+      toastTimer.current = setTimeout(() => setToast(null), next.durationMs)
+    },
+    [announce],
+  )
 
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
@@ -1230,7 +1243,6 @@ export function App() {
           ) : null}
         </div>
       ) : null}
-      <LiveAnnouncer polite={toast?.msg ?? ''} />
 
       {searchOpen ? (
         <ErrorBoundary tab="search">
