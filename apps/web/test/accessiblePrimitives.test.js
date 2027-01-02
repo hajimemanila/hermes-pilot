@@ -352,9 +352,10 @@ test('ScrollRegion supports as prop, ref forwarding, tabIndex=0, role="region", 
 test('read-only scroll containers adopt ScrollRegion across task detail, worker feed, history, and report cards', () => {
   const detail = read('apps/web/src/features/tasks/TaskDetailSheet.jsx')
   assert.match(detail, /<ScrollRegion\s+className="body-text result"\s+aria-label=\{t\('tasks\.resultRegion'\)\}/)
-  assert.match(detail, /<ScrollRegion\s+as="pre"\s+className="patch"\s+aria-label=\{t\('tasks\.patchRegion',/)
   assert.doesNotMatch(detail, /<div className="body-text result">/)
   assert.doesNotMatch(detail, /<pre className="patch">/)
+  const diffViewer = read('apps/web/src/features/tasks/DiffViewer.jsx')
+  assert.match(diffViewer, /<ScrollRegion\s+className="patch diff-viewer"\s+aria-label=\{t\('tasks\.patchRegion',/)
 
   const workerFeed = read('apps/web/src/components/WorkerFeed.jsx')
   assert.match(workerFeed, /<ScrollRegion\s+className="ak-worker-log"\s+ref=\{boxRef\}\s+aria-label=\{t\('review\.workerLogRegion'\)\}/)

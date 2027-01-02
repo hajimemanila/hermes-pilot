@@ -154,6 +154,257 @@
   white-space: pre;
 }
 
+.diff-viewer-wrap {
+  margin: 4px 0 10px;
+}
+
+.diff-trunc-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-xs);
+}
+
+.diff-trunc-text {
+  color: var(--warn);
+}
+
+.btn.diff-load-full-btn {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  min-height: var(--target-min);
+  font-size: var(--fs-xs);
+}
+
+.diff-viewer {
+  margin: 0;
+  padding: 4px 0;
+  max-height: 420px;
+}
+
+.diff-table {
+  display: flex;
+  flex-direction: column;
+  min-width: max-content;
+}
+
+.diff-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.diff-line {
+  display: grid;
+  grid-template-columns: 3.1em 3.1em 1.6em 1fr;
+  align-items: baseline;
+  width: 100%;
+  padding: 1px 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: pre;
+}
+
+button.diff-line {
+  cursor: pointer;
+}
+
+button.diff-line:hover {
+  background: var(--surface);
+}
+
+button.diff-line.is-selected {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.diff-line-add {
+  background: var(--good-bg);
+  color: var(--good-fg);
+}
+
+.diff-line-del {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+.diff-line-hunk {
+  background: var(--rec-bg);
+  color: var(--rec-fg);
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.diff-line-meta {
+  color: var(--muted);
+}
+
+.diff-ln {
+  padding-right: 8px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.diff-sign {
+  text-align: center;
+  user-select: none;
+  font-weight: 600;
+}
+
+.diff-line-add .diff-sign {
+  color: var(--good);
+}
+
+.diff-line-del .diff-sign {
+  color: var(--bad);
+}
+
+.diff-code {
+  white-space: pre;
+}
+
+.diff-tok-keyword {
+  color: var(--accent-2);
+  font-weight: 600;
+}
+
+.diff-tok-string {
+  color: var(--good);
+}
+
+.diff-tok-number {
+  color: var(--warn);
+}
+
+.diff-tok-comment {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.diff-inline-composer {
+  margin: 4px 8px 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
+  font-size: var(--fs-sm);
+  white-space: normal;
+  max-width: 100%;
+  position: sticky;
+  left: 8px;
+}
+
+.diff-inline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.diff-inline-ref {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--accent-2);
+  overflow-wrap: anywhere;
+}
+
+.btn.diff-inline-cancel {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  min-height: var(--target-min);
+  font-size: var(--fs-xs);
+}
+
+.diff-inline-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.diff-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.diff-inline-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.pr-actions {
+  margin-top: 12px;
+}
+
+.pr-toggle-btn {
+  width: 100%;
+}
+
+.pr-panel {
+  margin-top: 8px;
+  display: grid;
+  gap: 10px;
+}
+
+.pr-warning {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.pr-warning p {
+  margin: 4px 0 0;
+}
+
+.pr-result {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--good-line);
+  background: var(--good-bg);
+  color: var(--good-fg);
+  font-size: var(--fs-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pr-link {
+  color: var(--accent-2);
+  overflow-wrap: anywhere;
+}
+
+.pr-hold-wrap {
+  margin-top: 4px;
+}
+
 .dc-btn {
   margin-top: 12px;
   width: 100%;

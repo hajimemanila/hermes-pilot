@@ -26,6 +26,8 @@ import { HM_EVENTS, emitHmEvent } from '../../contracts/events.js'
 import { WorkerFeed } from '../../components/WorkerFeed.jsx'
 import { refreshSync, setSyncParams, setSyncState, subscribeSync } from '../../lib/syncSources.js'
 import { TaskFollowUpComposer } from './TaskFollowUpComposer.jsx'
+import { DiffViewer } from './DiffViewer.jsx'
+import { TaskPrActions } from './TaskPrActions.jsx'
 
 /**
  * タスク状態 → 辞書キー（未知は生の値）。
@@ -62,6 +64,7 @@ function DetailBody({
   board,
   diff,
   patch,
+  capabilities,
   aborting,
   retryNote,
   onChangeRetryNote,
@@ -70,10 +73,13 @@ function DetailBody({
   followUpNote,
   onChangeFollowUpNote,
   sendingFollowUp,
+  submittingInlineComment,
   onSendFollowUp,
   onUnblock,
   onToggleDiff,
   onPickPatch,
+  onLoadFullPatch,
+  onSubmitInlineComment,
   onAbort,
   onClosed,
   notify,
@@ -180,9 +186,14 @@ function DetailBody({
                                 <span>{t('common.loading')}</span>
                               </div>
                             ) : patch.ok ? (
-                              <ScrollRegion as="pre" className="patch" aria-label={t('tasks.patchRegion', { file: f.path })}>
-                                {patch.text}
-                              </ScrollRegion>
+                              <DiffViewer
+                                file={f.path}
+                                patch={patch}
+                                taskStatus={detail.status}
+                                submittingComment={submittingInlineComment}
+                                onLoadFull={() => onLoadFullPatch(detail.id, f.path)}
+                                onSubmitComment={(payload) => onSubmitInlineComment(detail, payload)}
+                              />
                             ) : (
                               <div className="row-sub" style={{ padding: '6px 10px' }}>
                                 {localizeError(patch)}
@@ -205,6 +216,10 @@ function DetailBody({
             ) : null}
           </div>
         </>
+      ) : null}
+
+      {detail.git?.head || detail.branch ? (
+        <TaskPrActions board={detailBoard} detail={detail} capabilities={capabilities} notify={notify} />
       ) : null}
 
       {detail.discord?.url ? (
@@ -344,6 +359,22 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
   const [retrying, setRetrying] = useState(false)
   const [followUpNote, setFollowUpNote] = useState('')
   const [sendingFollowUp, setSendingFollowUp] = useState(false)
+  const [submittingInlineComment, setSubmittingInlineComment] = useState(false)
+  const [capabilities, setCapabilities] = useState(null)
+
+  useEffect(() => {
+    let alive = true
+    api('/api/capabilities')
+      .then((res) => {
+        if (alive && res && typeof res === 'object') setCapabilities(res)
+      })
+      .catch(() => {
+        /* capabilities is optional; keep null */
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const targetId = String(target?.id ?? '').trim()
   const targetBoard = String(target?.board ?? fallbackBoard ?? '').trim()
@@ -436,6 +467,72 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
       setPatch({ ...d, path: file })
     } catch (e) {
       setPatch({ path: file, ok: false, reason: e.message })
+    }
+  }
+
+  /** 省略されたパッチの全文を読み込む（`full=1`）。 */
+  const loadFullPatch = async (id, file) => {
+    setPatch((prev) => (prev?.path === file ? { ...prev, loadingFull: true } : prev))
+    try {
+      const d = await api(
+        `/api/boards/${encodeURIComponent(board)}/tasks/${encodeURIComponent(id)}/diff?file=${encodeURIComponent(file)}&full=1`,
+      )
+      setPatch({ ...d, path: file, loadingFull: false })
+    } catch (e) {
+      setPatch((prev) => (prev?.path === file ? { ...prev, loadingFull: false } : prev))
+      notify?.(e.message)
+    }
+  }
+
+  /** 差分の行に紐づくインラインコメント送信（任意でフォローアップ起票／unblock）。 */
+  const submitInlineComment = async (task, payload) => {
+    const commentBoard = String(task?.board ?? board).trim()
+    setSubmittingInlineComment(true)
+    try {
+      await api(
+        `/api/boards/${encodeURIComponent(commentBoard)}/tasks/${encodeURIComponent(task.id)}/comment`,
+        {
+          method: 'POST',
+          body: { body: payload.formatted },
+        },
+      )
+      if (payload.createFollowUp) {
+        const ref = payload.lineNumber != null ? `${payload.file}:${payload.lineNumber}` : payload.file
+        const followTitle = `Follow-up (${ref}): ${payload.note}`.slice(0, 140)
+        await api(`/api/boards/${encodeURIComponent(commentBoard)}/tasks`, {
+          method: 'POST',
+          body: {
+            title: followTitle,
+            body: `From task ${task.id}\n\n${payload.formatted}`,
+            priority: 1,
+          },
+        })
+      }
+      if (payload.unblockTask && task.status === 'blocked') {
+        await api(
+          `/api/boards/${encodeURIComponent(commentBoard)}/tasks/${encodeURIComponent(task.id)}/unblock`,
+          {
+            method: 'POST',
+            body: { note: '' },
+          },
+        )
+      }
+      notify?.(
+        payload.createFollowUp
+          ? t('tasks.inlineCommentWithFollowUpSent')
+          : payload.unblockTask
+            ? t('tasks.inlineCommentUnblocked')
+            : t('tasks.inlineCommentSent'),
+      )
+      emitHmEvent(HM_EVENTS.WAKE_SYNC)
+      refreshSync('taskDetail')
+      onChanged?.(commentBoard)
+      return true
+    } catch (e) {
+      notify?.(e.message)
+      return false
+    } finally {
+      setSubmittingInlineComment(false)
     }
   }
 
@@ -555,6 +652,7 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
       board={board}
       diff={diff}
       patch={patch}
+      capabilities={capabilities}
       aborting={aborting}
       retryNote={retryNote}
       onChangeRetryNote={setRetryNote}
@@ -563,10 +661,13 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
       followUpNote={followUpNote}
       onChangeFollowUpNote={setFollowUpNote}
       sendingFollowUp={sendingFollowUp}
+      submittingInlineComment={submittingInlineComment}
       onSendFollowUp={sendFollowUp}
       onUnblock={unblockTask}
       onToggleDiff={toggleDiff}
       onPickPatch={loadPatch}
+      onLoadFullPatch={loadFullPatch}
+      onSubmitInlineComment={submitInlineComment}
       onAbort={abortTask}
       onClosed={closedTask}
       notify={notify}

@@ -452,3 +452,107 @@ test('forTasks はバッチ git log 失敗時に単発 grep へフォールバ�
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('filePatch は既定 200 行で切り詰め、full: true で全文展開する', async () => {
+  const { root, repo, history } = fixture()
+  try {
+    const runGit = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
+    const big = Array.from({ length: 260 }, (_, i) => `const line_${i + 1} = ${i + 1}`).join('\n') + '\n'
+    fs.writeFileSync(path.join(repo, 'large.js'), big)
+    runGit('add', '-A')
+    runGit('commit', '-q', '-m', 'feat: add large file')
+    const head = runGit('rev-parse', '--short', 'HEAD').trim()
+    fs.appendFileSync(
+      history,
+      JSON.stringify({
+        event: 'done',
+        task_id: 't_large',
+        metadata: {
+          git: { repo, branch: 'feat/large-diff', head, dirty: false, changed_count: 0 },
+          changed_files: ['large.js'],
+        },
+      }) + '\n',
+    )
+
+    const gi = createGitInfo({ home: '/nonexistent', sopHistory: history })
+    const clipped = await gi.filePatch('t_large', 'large.js')
+    assert.equal(clipped.ok, true)
+    assert.equal(clipped.truncated, true)
+    assert.equal(clipped.full, false)
+    assert.equal(clipped.text.split('\n').length <= 200, true)
+
+    const expanded = await gi.filePatch('t_large', 'large.js', { full: true })
+    assert.equal(expanded.ok, true)
+    assert.equal(expanded.truncated, false)
+    assert.equal(expanded.full, true)
+    assert.match(expanded.text, /const line_260 = 260/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('createPullRequest は配列引数で git push と gh pr create を実行し、PR URL と各種エラーを返す', async () => {
+  const { root, repo, history } = fixture()
+  try {
+    const calls = []
+    let ghResponse = { ok: true, code: 0, stdout: 'https://github.com/org/repo/pull/99\n', stderr: '', timedOut: false, bin: 'gh', args: [] }
+    let pushResponse = { ok: true, code: 0, stdout: '', stderr: '', timedOut: false, bin: 'git', args: [] }
+
+    const gi = createGitInfo(
+      { home: '/nonexistent', sopHistory: history },
+      {
+        run: async (bin, args, opts) => {
+          calls.push({ bin, args, opts })
+          if (bin === 'git' && args.includes('push')) return pushResponse
+          if (bin === 'gh') return ghResponse
+          return cliRun(bin, args, opts)
+        },
+      },
+    )
+
+    const ok = await gi.createPullRequest('t_1', {
+      branch: 'feat/diff-pr',
+      title: 'Add diff viewer',
+      body: 'Implements colored diffs and PR actions',
+    })
+    assert.equal(ok.ok, true)
+    assert.equal(ok.url, 'https://github.com/org/repo/pull/99')
+    assert.equal(ok.branch, 'feat/diff-pr')
+    const pushCall = calls.find((c) => c.bin === 'git' && c.args.includes('push'))
+    assert.deepEqual(pushCall.args, ['-C', repo, 'push', '-u', 'origin', '--', 'refs/heads/feat/diff-pr'])
+    const ghCall = calls.find((c) => c.bin === 'gh')
+    assert.deepEqual(ghCall.args, [
+      'pr',
+      'create',
+      '--head=feat/diff-pr',
+      '--title=Add diff viewer',
+      '--body=Implements colored diffs and PR actions',
+    ])
+
+    // 不正ブランチ名は拒否
+    const badBranch = await gi.createPullRequest('t_1', { branch: '--upload-pack=evil' })
+    assert.equal(badBranch.ok, false)
+    assert.equal(badBranch.code, 'PR_BRANCH_REQUIRED')
+
+    // gh 未インストール
+    ghResponse = { ok: false, code: null, stdout: '', stderr: 'spawn gh ENOENT', timedOut: false, bin: 'gh', args: [] }
+    const missing = await gi.createPullRequest('t_1', { branch: 'feat/diff-pr', title: 'Test' })
+    assert.equal(missing.ok, false)
+    assert.equal(missing.code, 'GH_CLI_MISSING')
+
+    // gh 未認証
+    ghResponse = { ok: false, code: 1, stdout: '', stderr: 'To get started with GitHub CLI, please run: gh auth login', timedOut: false, bin: 'gh', args: [] }
+    const unauth = await gi.createPullRequest('t_1', { branch: 'feat/diff-pr', title: 'Test' })
+    assert.equal(unauth.ok, false)
+    assert.equal(unauth.code, 'GH_AUTH_REQUIRED')
+
+    // git push 失敗
+    pushResponse = { ok: false, code: 1, stdout: '', stderr: 'rejected non-fast-forward', timedOut: false, bin: 'git', args: [] }
+    const pushErr = await gi.createPullRequest('t_1', { branch: 'feat/diff-pr', title: 'Test' })
+    assert.equal(pushErr.ok, false)
+    assert.equal(pushErr.code, 'GIT_PUSH_FAILED')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+

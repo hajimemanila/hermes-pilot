@@ -223,11 +223,55 @@ export function createBoardsApi(ctx = {}) {
     if (b && c === 'tasks' && d && e === 'diff' && req.method === 'GET') {
       const file = url.searchParams.get('file')
       if (file) {
-        const patch = await gitinfo.filePatch(d, String(file).slice(0, 400), { board: b })
+        const fullParam = String(url.searchParams.get('full') ?? '').trim().toLowerCase()
+        const full = fullParam === '1' || fullParam === 'true'
+        const patch = await gitinfo.filePatch(d, String(file).slice(0, 400), { board: b, full })
         return sendJson(res, patch.ok ? 200 : 404, patch)
       }
       const summary = await gitinfo.diffSummary(d, { board: b })
       return sendJson(res, summary.ok ? 200 : 404, summary)
+    }
+    if (b && c === 'tasks' && d && e === 'pr' && req.method === 'POST') {
+      if (!writeAllowed(cfg.rate.maxWrites, cfg.rate.windowMs)) {
+        return sendError(res, 429, 'RATE_LIMITED')
+      }
+      const body = await readJson(req)
+      let task = null
+      if (typeof kanban?.task === 'function') {
+        try {
+          task = kanban.task(b, d)
+        } catch {
+          task = null
+        }
+      }
+      const out = await gitinfo.createPullRequest(d, {
+        board: b,
+        task,
+        branch: body?.branch,
+        title: body?.title,
+        body: body?.body,
+        base: body?.base,
+        draft: Boolean(body?.draft),
+      })
+      auth.audit({
+        kind: 'kanban.pr',
+        board: b,
+        task: d,
+        branch: out?.branch ?? (body?.branch ? String(body.branch).slice(0, 120) : null),
+        ok: Boolean(out?.ok),
+        url: out?.url ?? null,
+        code: out?.ok ? null : (out?.code ?? null),
+      })
+      if (out?.ok) return sendJson(res, 200, out)
+      const status =
+        out?.code === 'PR_BRANCH_REQUIRED' || out?.code === 'NO_GIT_RECORD' || out?.code === 'GIT_REPO_MISSING'
+          ? 400
+          : out?.code === 'GH_AUTH_REQUIRED'
+            ? 401
+            : out?.code === 'GH_CLI_MISSING'
+              ? 503
+              : 502
+      return sendFailure(res, status, out)
     }
     if (b && c === 'tasks' && d && e === 'comment' && req.method === 'POST') {
       if (!writeAllowed(cfg.rate.maxWrites, cfg.rate.windowMs)) {

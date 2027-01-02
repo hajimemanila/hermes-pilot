@@ -87,6 +87,7 @@ export const API_ROUTES = [
   { method: 'POST', pattern: '/api/boards/:board/tasks/:id/unblock', demo: 'mocked' },
   { method: 'POST', pattern: '/api/boards/:board/tasks/:id/retry', demo: 'mocked' },
   { method: 'POST', pattern: '/api/boards/:board/tasks/:id/abort', demo: 'mocked' },
+  { method: 'POST', pattern: '/api/boards/:board/tasks/:id/pr', demo: 'mocked', note: 'Push task branch and open a GitHub PR' },
 
   // --- レビュー（赤ペン）----------------------------------------------------
   { method: 'GET', pattern: '/api/review', demo: 'mocked' },

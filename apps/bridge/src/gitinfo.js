@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { run } from './lib/cli.js'
+import { runPullRequestFlow } from './git-pr.js'
 import { safeList } from './lib/safe.js'
 import { expandHome } from './lib/homePath.js'
 
@@ -18,6 +19,8 @@ import { expandHome } from './lib/homePath.js'
 
 const MAX_PATCH_LINES = 200
 const MAX_PATCH_BYTES = 60_000
+const FULL_PATCH_LINES = 5_000
+const FULL_PATCH_BYTES = 512_000
 const RESOLVED_TTL_MS = 30_000
 const REPO_STATE_TTL_MS = 5_000
 const GREP_BATCH_SIZE = 100
@@ -717,7 +720,7 @@ export function createGitInfo(cfg = {}, deps = {}) {
    * 1ファイルのパッチ（そのコミットに含まれるファイルだけ許可）。
    * @param {string} taskId タスクID
    * @param {string} file パス
-   * @param {{board?: string|null, task?: object|null, boardWorkdir?: string|null}} [opts] 解決補助
+   * @param {{board?: string|null, task?: object|null, boardWorkdir?: string|null, full?: boolean}} [opts] 解決補助
    * @returns {Promise<object>} パッチ
    */
   async function filePatch(taskId, file, opts = {}) {
@@ -730,19 +733,52 @@ export function createGitInfo(cfg = {}, deps = {}) {
     const allowed = files.some((f) => f.path === file)
     if (!allowed) return { ok: false, code: 'FILE_NOT_IN_COMMIT', reason: 'That file is not part of this commit' }
 
-    const res = await git(repo, ['show', '--format=', '--no-color', head, '--', file], MAX_PATCH_BYTES * 4)
+    const full = Boolean(opts?.full)
+    const lineLimit = full ? FULL_PATCH_LINES : MAX_PATCH_LINES
+    const byteLimit = full ? FULL_PATCH_BYTES : MAX_PATCH_BYTES
+    const maxBuffer = full ? FULL_PATCH_BYTES * 2 : MAX_PATCH_BYTES * 4
+    const res = await git(repo, ['show', '--format=', '--no-color', head, '--', file], maxBuffer)
     if (!res.ok) return { ok: false, code: 'GIT_SHOW_FAILED', reason: 'git show failed' }
     const patch = res.stdout
     const lines = patch.split('\n')
-    const clipped = lines.slice(0, MAX_PATCH_LINES).join('\n')
-    const text = clipped.length > MAX_PATCH_BYTES ? clipped.slice(0, MAX_PATCH_BYTES) : clipped
+    const clipped = lines.slice(0, lineLimit).join('\n')
+    const text = clipped.length > byteLimit ? clipped.slice(0, byteLimit) : clipped
     return {
       ok: true,
       path: file,
       text,
       lines: lines.length,
-      truncated: lines.length > MAX_PATCH_LINES || text.length < patch.length,
+      truncated: lines.length > lineLimit || text.length < patch.length,
+      full,
+      maxLines: lineLimit,
+      maxBytes: byteLimit,
     }
+  }
+
+  /**
+   * タスクのブランチを origin へ push し、`gh pr create` で Pull Request を作成する。
+   * すべての外部コマンドは `lib/cli.js` の `run()` 経由で配列引数実行する（シェル補間なし）。
+   *
+   * @param {string} taskId タスクID
+   * @param {{board?: string|null, task?: object|null, boardWorkdir?: string|null, branch?: string, title?: string, body?: string, base?: string, draft?: boolean}} [opts] オプション
+   * @returns {Promise<object>} 作成結果
+   */
+  async function createPullRequest(taskId, opts = {}) {
+    const e = await resolveEntry(taskId, opts)
+    if (!e?.git?.repo) {
+      return { ok: false, code: 'NO_GIT_RECORD', reason: 'This task has no Git record yet' }
+    }
+    return runPullRequestFlow({
+      repo: e.git.repo,
+      head: e.git.head,
+      branch: opts?.branch ?? e.git.branch ?? opts?.task?.branch ?? '',
+      title: opts?.title ?? opts?.task?.title ?? '',
+      body: opts?.body ?? '',
+      base: opts?.base ?? '',
+      draft: Boolean(opts?.draft),
+      runImpl,
+      subjectFn: subject,
+    })
   }
 
   /** 起動時にサマリを温める（初回リクエストの待ちを無くす）。 */
@@ -761,5 +797,5 @@ export function createGitInfo(cfg = {}, deps = {}) {
     }
   }
 
-  return { forTask, forTasks, diffSummary, filePatch, entryFor, warm }
+  return { forTask, forTasks, diffSummary, filePatch, createPullRequest, entryFor, warm }
 }

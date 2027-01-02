@@ -155,6 +155,23 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
     case 'board.previewFiles':
       return { ok: true, demo: true }
     case 'board.tasks':
+      if (method === 'POST') {
+        const title = String(payload?.title ?? '').trim().slice(0, 200) || 'Follow-up task'
+        const id = `t_demo_fu_${Date.now().toString(36)}`
+        const task = {
+          id,
+          board: route.id,
+          title,
+          status: 'ready',
+          priority: Number(payload?.priority ?? 1),
+          assignee: String(payload?.assignee ?? 'mobile'),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        }
+        state.tasks.unshift(task)
+        publish('tasks')
+        return { ok: true, created: true, task, demo: true }
+      }
       // COH-2: 緊急停止の状態も返す（本番の `/api/overview` の `paused` と同じ値）。
       // D92: `archivedCount` は一覧の LIMIT と独立に数える（「アーカイブ済み (N)」の N）。
       return {
@@ -202,7 +219,9 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
       if (!task) return { ok: false, reason: 'task not found', demo: true }
       const file = route.params.get('file')
       if (!file) return demoDiffSummary(task)
-      return demoFilePatch(task, String(file))
+      const fullParam = String(route.params.get('full') ?? '').trim().toLowerCase()
+      const full = fullParam === '1' || fullParam === 'true'
+      return demoFilePatch(task, String(file), { full })
     }
     // V8-B3: 任意のボードの実行中タスクでも worker のライブ進捗を出す
     case 'board.taskWorker': {
@@ -272,6 +291,17 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
         publish('tasks')
       }
       return { ok: true, id: route.taskId, demo: true }
+    }
+    case 'board.taskPr': {
+      const task = state.tasks.find((t) => t.id === route.taskId)
+      if (!task) return { ok: false, code: 'TASK_NOT_FOUND', error: 'task not found', id: route.taskId, demo: true }
+      const branch = String(payload?.branch ?? task.branch ?? 'feat/demo-pr').trim()
+      if (!branch) {
+        return { ok: false, code: 'PR_BRANCH_REQUIRED', error: 'A valid Git branch name is required to create a pull request', demo: true }
+      }
+      const title = String(payload?.title ?? task.title ?? branch).trim()
+      const url = `https://github.com/hajimemanila/hermes-pilot/pull/42`
+      return { ok: true, url, branch, title, output: url, demo: true }
     }
     case 'inbox':
       return { items: [] }

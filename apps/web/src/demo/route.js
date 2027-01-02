@@ -61,6 +61,7 @@ export function demoRoute(path) {
     if (parts[5] === 'retry') return { name: 'board.taskRetry', id: boardSlug, taskId, params }
     if (parts[5] === 'unblock') return { name: 'board.taskUnblock', id: boardSlug, taskId, params }
     if (parts[5] === 'comment') return { name: 'board.taskComment', id: boardSlug, taskId, params }
+    if (parts[5] === 'pr') return { name: 'board.taskPr', id: boardSlug, taskId, params }
     return { name: 'board.task', id: boardSlug, taskId, params }
   }
   if (p === '/api/inbox') return { name: 'inbox', params }

@@ -158,20 +158,38 @@ export function demoDiffSummary(task) {
  * @param {string} file パス
  * @returns {object} パッチ
  */
-export function demoFilePatch(task, file) {
+export function demoFilePatch(task, file, opts = {}) {
   const summary = demoDiffSummary(task)
   if (!summary.ok) return summary
   const hit = summary.files.find((f) => f.path === file)
   if (!hit) return { ok: false, reason: 'file is not part of that commit', demo: true }
-  const text = [
+  const full = Boolean(opts?.full)
+  const baseLines = [
     `diff --git a/${file} b/${file}`,
     '--- a/' + file,
     '+++ b/' + file,
-    `@@ -1,3 +1,${Math.min(9, hit.add + 3)} @@`,
-    '-  demo: before',
-    '+  demo: after',
-    '+  demo: kept the layout tokens',
-    '',
-  ].join('\n')
-  return { ok: true, path: file, text, lines: 6, truncated: false, demo: true }
+    `@@ -10,5 +10,${Math.min(9, hit.add + 5)} @@ export function renderPreview(config) {`,
+    '   const mode = config.mode || "standard"',
+    '-  // previous monochrome preview',
+    '-  return { theme: "plain", lines: 200 }',
+    '+  // colored unified diff with line numbers',
+    '+  const limit = config.full ? 5000 : 200',
+    '+  return { theme: mode, lines: limit, inlineComments: true }',
+    ' }',
+  ]
+  const extraLines = full
+    ? ['@@ -40,2 +42,4 @@ export function openPullRequest(branch) {', '+  // expanded full diff context', '+  return { branch, ready: true }']
+    : []
+  const lines = [...baseLines, ...extraLines]
+  const text = `${lines.join('\n')}\n`
+  return {
+    ok: true,
+    path: file,
+    text,
+    lines: full ? lines.length : lines.length + 240,
+    truncated: !full && hit.add >= 25,
+    full,
+    maxLines: full ? 5000 : 200,
+    demo: true,
+  }
 }
