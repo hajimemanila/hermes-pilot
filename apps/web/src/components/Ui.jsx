@@ -1348,6 +1348,232 @@ export const ScrollRegion = React.forwardRef(function ScrollRegion(
   )
 })
 
+function safeFocusEl(el) {
+  if (!el || typeof el.focus !== 'function') return false
+  try {
+    el.focus({ preventScroll: true })
+  } catch {
+    el.focus()
+  }
+  return true
+}
+
+/**
+ * リスト項目削除後にフォーカスを渡すべき次の項目キーを計算する純粋関数
+ * （WCAG 2.2 SC 2.4.3 Focus Order / G59 / F85 回避）。
+ * 後続項目があれば次項目、末尾削除なら直前項目、空になれば `null`（見出し等へフォールバック）を返す。
+ * @param {Array<string|number>} keys 削除前の項目キー配列
+ * @param {number} removedIndex 削除対象インデックス
+ * @returns {string|null}
+ */
+export function resolveRemovalFocusTarget(keys, removedIndex) {
+  if (!Array.isArray(keys) || !keys.length) return null
+  if (removedIndex < 0 || removedIndex >= keys.length) return null
+  if (removedIndex + 1 < keys.length) return String(keys[removedIndex + 1])
+  if (removedIndex - 1 >= 0) return String(keys[removedIndex - 1])
+  return null
+}
+
+/**
+ * リスト行の楽観的削除・Undo 復元・確定時におけるフォーカス管理フック
+ * （WCAG 2.2 SC 2.4.3 Focus Order / G59 / F85 回避）。
+ * 削除ボタンのアンマウントで `document.activeElement` が `document.body` へ落ちるのを防ぎ、
+ * Undo 時は復元された行のボタンへ、確定・キャンセル時は次行または見出しへフォーカスを戻す。
+ */
+export function useListRemovalFocus() {
+  const itemRefs = useRef(new Map())
+  const fallbackRef = useRef(null)
+  const pendingRafRef = useRef(null)
+
+  useEffect(
+    () => () => {
+      if (pendingRafRef.current != null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(pendingRafRef.current)
+      }
+    },
+    [],
+  )
+
+  const registerItem = useCallback(
+    (key) => (node) => {
+      const k = String(key)
+      if (node) itemRefs.current.set(k, node)
+      else itemRefs.current.delete(k)
+    },
+    [],
+  )
+
+  const scheduleFocus = useCallback((fn) => {
+    if (pendingRafRef.current != null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(pendingRafRef.current)
+      pendingRafRef.current = null
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      pendingRafRef.current = requestAnimationFrame(() => {
+        pendingRafRef.current = null
+        fn()
+      })
+    } else {
+      fn()
+    }
+  }, [])
+
+  const focusItemOrFallback = useCallback(
+    (key) => {
+      scheduleFocus(() => {
+        const target = key != null ? itemRefs.current.get(String(key)) : null
+        if (safeFocusEl(target)) return
+        safeFocusEl(fallbackRef.current)
+      })
+    },
+    [scheduleFocus],
+  )
+
+  const focusFallback = useCallback(() => {
+    scheduleFocus(() => {
+      safeFocusEl(fallbackRef.current)
+    })
+  }, [scheduleFocus])
+
+  return {
+    fallbackRef,
+    registerItem,
+    focusItemOrFallback,
+    focusFallback,
+  }
+}
+
+/**
+ * Undo / 延長 / 確定ボタンを備えたアクセシブルなアクショントースト
+ * （WCAG 2.2 SC 2.2.1 Timing Adjustable / SCR16 / SCR1 / G198, SC 2.4.3 Focus Order / G59）。
+ * - スクリーンリーダーの二重読み上げを防ぐため `role="region"` のみとし、`aria-live` は持たない
+ *   （読み上げは常駐 `LiveAnnouncer` に一本化する）。
+ * - ホバー・フォーカス中はタイマーを一時停止し、`relatedTarget` 検査でトースト内ボタン間の
+ *   フォーカス移動では再開しない。
+ * - `Escape` キーで確定・閉じるハンドラを呼び出し、連続操作時のフォーカス復帰を保つ。
+ *
+ * @param {{
+ *   toast: { msg: string, action: { label: string, onClick: () => void }, durationMs: number | null, autoFocus?: boolean, at?: number },
+ *   className?: string,
+ *   onAction?: () => void,
+ *   onExtend?: () => void,
+ *   onCommit?: () => void,
+ *   onPause?: () => void,
+ *   onResume?: () => void,
+ *   canExtend?: boolean,
+ *   isManual?: boolean,
+ *   extendLabel?: string,
+ *   extendAriaLabel?: string,
+ *   commitLabel?: string,
+ * }} props
+ */
+export function ActionToast({
+  toast,
+  className = '',
+  onAction,
+  onExtend,
+  onCommit,
+  onPause,
+  onResume,
+  canExtend = false,
+  isManual = false,
+  extendLabel,
+  extendAriaLabel,
+  commitLabel,
+}) {
+  const { t } = useI18n()
+  const actionBtnRef = useRef(null)
+  const hoveringRef = useRef(false)
+  const focusWithinRef = useRef(false)
+
+  useEffect(() => {
+    if (!toast?.action || toast.autoFocus === false) return
+    safeFocusEl(actionBtnRef.current)
+  }, [toast?.at, toast?.action, toast?.autoFocus])
+
+  if (!toast?.action) return null
+
+  const resolvedExtendLabel = extendLabel || t('common.extendTime')
+  const resolvedExtendAria = extendAriaLabel || t('common.extendTimeLabel')
+  const resolvedCommitLabel = commitLabel || t('common.commitAction')
+  const cls = ['toast', 'has-action', className].filter(Boolean).join(' ')
+
+  const handleMouseEnter = () => {
+    hoveringRef.current = true
+    onPause?.()
+  }
+
+  const handleMouseLeave = () => {
+    hoveringRef.current = false
+    if (!focusWithinRef.current) onResume?.()
+  }
+
+  const handleFocus = () => {
+    focusWithinRef.current = true
+    onPause?.()
+  }
+
+  const handleBlur = (e) => {
+    if (e.currentTarget && e.relatedTarget && typeof e.currentTarget.contains === 'function') {
+      if (e.currentTarget.contains(e.relatedTarget)) return
+    }
+    focusWithinRef.current = false
+    if (!hoveringRef.current) onResume?.()
+  }
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      onCommit?.()
+    }
+  }
+
+  return (
+    <div
+      className={cls}
+      role="region"
+      aria-label={toast.msg}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
+    >
+      <span className="toast-msg">{toast.msg}</span>
+      <div className="toast-actions">
+        <button
+          ref={actionBtnRef}
+          type="button"
+          className="toast-action"
+          onClick={() => onAction?.()}
+        >
+          {toast.action.label}
+        </button>
+        {!isManual && typeof onExtend === 'function' ? (
+          <button
+            type="button"
+            className="toast-action toast-action-secondary"
+            disabled={!canExtend}
+            aria-label={resolvedExtendAria}
+            onClick={() => onExtend()}
+          >
+            {resolvedExtendLabel}
+          </button>
+        ) : null}
+        {isManual && typeof onCommit === 'function' ? (
+          <button
+            type="button"
+            className="toast-action toast-action-secondary"
+            onClick={() => onCommit()}
+          >
+            {resolvedCommitLabel}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 /**
  * バイト数・相対時刻・日時は `lib/format.js`（Intl 言語連動・SPEC §6）に移した。
  * 既存の import 元（20 箇所以上）を壊さないよう、ここから再エクスポートする。

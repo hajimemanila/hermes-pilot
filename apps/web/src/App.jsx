@@ -8,7 +8,7 @@ import { switchLensWithTransition } from './lib/modeTransition.js'
 import { rememberLens, resolveInitialLens } from './lib/lens.js'
 import { TasksPane as TasksPaneBase } from './features/TasksPane.jsx'
 import { AutopilotLensToggle } from './components/AutopilotControls.jsx'
-import { AlertBanner, DescribedButton, FormField, Icon, LiveAnnouncerProvider, Loader, SkipLink, useAnnounce } from './components/Ui.jsx'
+import { ActionToast, AlertBanner, DescribedButton, FormField, Icon, LiveAnnouncerProvider, Loader, SkipLink, useAnnounce } from './components/Ui.jsx'
 import { FxLayer as FxLayerBase } from './components/FxLayer.jsx'
 import { haptic } from './lib/haptic.js'
 import { getActiveMotion, initMotion, onMotionChange, toggleMotion } from './lib/motion.js'
@@ -25,7 +25,7 @@ import { shouldShowBanner, transport } from './lib/transport.js'
 import { createSyncScheduler } from './lib/syncScheduler.js'
 import { createSyncSources, installSyncRuntime } from './lib/syncSources.js'
 import { stableState } from './lib/stableState.js'
-import { normalizeToast } from './lib/undoCommit.js'
+import { UNDO_EXTEND_MS, UNDO_MAX_EXTENSIONS, normalizeToast } from './lib/undoCommit.js'
 
 const TasksPane = memo(TasksPaneBase)
 const FxLayer = memo(FxLayerBase)
@@ -549,6 +549,19 @@ function AppShell() {
   }, [requestInboxOpen, switchLens])
 
   const toastTimer = useRef(null)
+  const toastStateRef = useRef({
+    current: null,
+    remainingMs: null,
+    startedAt: null,
+    paused: false,
+    extensionsUsed: 0,
+    maxExtensions: UNDO_MAX_EXTENSIONS,
+  })
+  const [toastMeta, setToastMeta] = useState({
+    canExtend: false,
+    extensionsUsed: 0,
+    maxExtensions: UNDO_MAX_EXTENSIONS,
+  })
   // 各タブは初回表示時にマウントし、以降は切替で破棄せず保持する
   useEffect(() => {
     setMountedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }))
@@ -563,18 +576,162 @@ function AppShell() {
     }
   }, [tab, lens])
 
+  const clearToastTimer = useCallback(() => {
+    clearTimeout(toastTimer.current)
+    toastTimer.current = null
+  }, [])
+
+  const startToastTimer = useCallback(
+    (ms, toastObj) => {
+      clearToastTimer()
+      if (ms === null || !toastObj) return
+      const waitMs = Math.max(0, ms)
+      toastStateRef.current.remainingMs = waitMs
+      toastStateRef.current.startedAt = Date.now()
+      toastStateRef.current.paused = false
+      toastTimer.current = setTimeout(() => {
+        toastTimer.current = null
+        if (toastStateRef.current.current?.at !== toastObj.at) return
+        toastStateRef.current.current = null
+        setToast(null)
+        toastObj.timerControl?.flush?.()
+        toastObj.onExpire?.()
+      }, waitMs)
+    },
+    [clearToastTimer],
+  )
+
   const notify = useCallback(
     (msg, opts) => {
       const next = normalizeToast(msg, opts)
+      clearToastTimer()
       setToast(next)
-      if (next?.msg) announce(next.msg, { politeness: 'polite' })
-      clearTimeout(toastTimer.current)
-      toastTimer.current = setTimeout(() => setToast(null), next.durationMs)
+      if (next.action) {
+        const announcementText =
+          next.announcement ||
+          (next.durationMs === null
+            ? t('toast.undoManualAnnouncement', {
+                msg: next.msg,
+                action: next.action.label,
+                commit: next.commitLabel || t('common.commitAction'),
+              })
+            : t('toast.undoTimedAnnouncement', {
+                msg: next.msg,
+                action: next.action.label,
+                seconds: Math.max(1, Math.round(next.durationMs / 1000)),
+              }))
+        if (announcementText) announce(announcementText, { politeness: 'polite' })
+      } else if (next?.msg) {
+        announce(next.msg, { politeness: 'polite' })
+      }
+
+      const ctrlState = next.timerControl?.getState?.()
+      const maxExt = ctrlState?.maxExtensions ?? UNDO_MAX_EXTENSIONS
+      const extUsed = ctrlState?.extensionsUsed ?? 0
+      const remaining = next.durationMs === null ? null : (ctrlState?.remainingMs ?? next.durationMs)
+      toastStateRef.current = {
+        current: next,
+        remainingMs: remaining,
+        startedAt: null,
+        paused: false,
+        extensionsUsed: extUsed,
+        maxExtensions: maxExt,
+      }
+      setToastMeta({
+        canExtend: Boolean(next.action && next.durationMs !== null && extUsed < maxExt),
+        extensionsUsed: extUsed,
+        maxExtensions: maxExt,
+      })
+      if (remaining !== null) {
+        startToastTimer(remaining, next)
+      }
     },
-    [announce],
+    [announce, clearToastTimer, startToastTimer, t],
   )
 
-  useEffect(() => () => clearTimeout(toastTimer.current), [])
+  const pauseToast = useCallback(() => {
+    const st = toastStateRef.current
+    if (!st.current?.action || st.remainingMs === null || st.paused) return
+    st.current.timerControl?.pause?.()
+    clearToastTimer()
+    const ctrlState = st.current.timerControl?.getState?.()
+    if (typeof ctrlState?.remainingMs === 'number') {
+      st.remainingMs = ctrlState.remainingMs
+    } else if (st.startedAt !== null) {
+      st.remainingMs = Math.max(0, st.remainingMs - Math.max(0, Date.now() - st.startedAt))
+    }
+    st.startedAt = null
+    st.paused = true
+  }, [clearToastTimer])
+
+  const resumeToast = useCallback(() => {
+    const st = toastStateRef.current
+    if (!st.current?.action || st.remainingMs === null || !st.paused) return
+    st.current.timerControl?.resume?.()
+    const ctrlState = st.current.timerControl?.getState?.()
+    const nextRemaining = typeof ctrlState?.remainingMs === 'number' ? ctrlState.remainingMs : st.remainingMs
+    startToastTimer(nextRemaining, st.current)
+  }, [startToastTimer])
+
+  const extendToast = useCallback(() => {
+    const st = toastStateRef.current
+    if (!st.current?.action || st.remainingMs === null) return
+    if (typeof st.current.timerControl?.extend === 'function') {
+      const res = st.current.timerControl.extend(UNDO_EXTEND_MS)
+      if (!res?.extended) return
+      st.remainingMs = res.remainingMs
+      st.extensionsUsed = res.extensionsUsed
+      st.maxExtensions = res.maxExtensions
+    } else {
+      if (st.extensionsUsed >= st.maxExtensions) return
+      const currentRemaining =
+        st.paused || st.startedAt === null
+          ? st.remainingMs
+          : Math.max(0, st.remainingMs - Math.max(0, Date.now() - st.startedAt))
+      st.remainingMs = currentRemaining + UNDO_EXTEND_MS
+      st.extensionsUsed += 1
+    }
+    setToastMeta({
+      canExtend: st.extensionsUsed < st.maxExtensions,
+      extensionsUsed: st.extensionsUsed,
+      maxExtensions: st.maxExtensions,
+    })
+    if (!st.paused) {
+      startToastTimer(st.remainingMs, st.current)
+    }
+    announce(
+      t('toast.extendedAnnouncement', { seconds: Math.max(1, Math.round(st.remainingMs / 1000)) }),
+      { politeness: 'polite' },
+    )
+  }, [announce, startToastTimer, t])
+
+  const handleToastAction = useCallback(() => {
+    const current = toastStateRef.current.current
+    clearToastTimer()
+    toastStateRef.current.current = null
+    setToast(null)
+    current?.action?.onClick?.()
+  }, [clearToastTimer])
+
+  const handleToastCommit = useCallback(() => {
+    const current = toastStateRef.current.current
+    clearToastTimer()
+    toastStateRef.current.current = null
+    setToast(null)
+    current?.timerControl?.flush?.()
+    current?.onDismiss?.()
+  }, [clearToastTimer])
+
+  useEffect(() => {
+    const current = toastStateRef.current.current
+    if (current?.timerControl && current.timerControl.getState?.().pending === false) {
+      clearToastTimer()
+      toastStateRef.current.current = null
+      setToast(null)
+    }
+  }, [tab, lens, clearToastTimer])
+
+  useEffect(() => () => clearToastTimer(), [clearToastTimer])
 
   const connRef = useRef('ok')
   /**
@@ -1214,27 +1371,25 @@ function AppShell() {
 
       {/* トーストの位置はレンズ・タブで変える（Autopilot は下部ナビ無し、チャット/端末は入力欄とスニペット帯がある・SPEC P5） */}
       {toast ? (
-        <div
-          className={`toast ${lens === 'autopilot' ? 'autopilot' : tab}${toast.action ? ' has-action' : ''}`}
-          aria-hidden={toast.action ? undefined : 'true'}
-          role={toast.action ? 'region' : undefined}
-          aria-label={toast.action ? toast.msg : undefined}
-        >
-          <span className="toast-msg">{toast.msg}</span>
-          {toast.action ? (
-            <button
-              type="button"
-              className="toast-action"
-              onClick={() => {
-                clearTimeout(toastTimer.current)
-                setToast(null)
-                toast.action.onClick()
-              }}
-            >
-              {toast.action.label}
-            </button>
-          ) : null}
-        </div>
+        toast.action ? (
+          <ActionToast
+            toast={toast}
+            className={lens === 'autopilot' ? 'autopilot' : tab}
+            isManual={toast.durationMs === null}
+            canExtend={toastMeta.canExtend}
+            extendLabel={toast.extendLabel || undefined}
+            commitLabel={toast.commitLabel || undefined}
+            onAction={handleToastAction}
+            onExtend={extendToast}
+            onCommit={handleToastCommit}
+            onPause={pauseToast}
+            onResume={resumeToast}
+          />
+        ) : (
+          <div className={`toast ${lens === 'autopilot' ? 'autopilot' : tab}`} aria-hidden="true">
+            <span className="toast-msg">{toast.msg}</span>
+          </div>
+        )
       ) : null}
 
       {searchOpen ? (

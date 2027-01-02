@@ -281,18 +281,29 @@ html[data-vibe='dopamine'] .row-mode.resumable {
 
 .toast.has-action {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  width: min(calc(100vw - 28px), 362px);
+  gap: 8px 12px;
+  width: min(calc(100vw - 28px), 420px);
   max-width: calc(100vw - 28px);
   padding: 8px 12px 8px 14px;
 }
 
 .toast-msg {
+  flex: 1 1 120px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.toast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
 }
 
 .toast-action {
@@ -312,6 +323,22 @@ html[data-vibe='dopamine'] .row-mode.resumable {
 .toast-action:active {
   color: var(--accent-2);
   background: var(--rec-bg);
+}
+
+.toast-action-secondary {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.toast-action-secondary:hover,
+.toast-action-secondary:active {
+  color: var(--fg);
+  background: var(--rec-bg);
+}
+
+.toast-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* チャット / 端末は下端に入力欄＋スニペット帯がある。トーストがそれを覆うと
