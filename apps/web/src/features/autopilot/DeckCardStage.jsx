@@ -99,6 +99,13 @@ export const DeckCardStage = React.memo(function DeckCardStage({
       <article
         ref={frontCardRef}
         className={`ap-card ap-card-front${isDragging ? ' dragging' : ''}${glowCls}${flyCls}`}
+        tabIndex={-1}
+        aria-label={t('autopilot.cardAria', {
+          index: index + 1,
+          total: cards.length,
+          id: cardView.option.id,
+          label: cardView.option.label || question.text,
+        })}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}

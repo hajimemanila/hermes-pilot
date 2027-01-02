@@ -1470,5 +1470,14 @@
   "autopilot.live.memoLabel": "作業メモ",
   "app.skipToMain": "メインコンテンツへスキップ",
   "app.primaryNav": "メインナビゲーション",
-  "notes.removeChecklistItem": "チェック項目を削除: {text}"
+  "notes.removeChecklistItem": "チェック項目を削除: {text}",
+  "autopilot.cardAria": "カード {index}/{total}、案 {id}: {label}",
+  "autopilot.announce.option": "カード {index}/{total}、案 {id}: {label}",
+  "autopilot.announce.nextCard": "次のカード {index}/{total}、案 {id}: {label}",
+  "autopilot.announce.remixOpened": "別案オプションを開きました",
+  "autopilot.announce.undone": "元に戻しました。カード {index}/{total}、案 {id}: {label}",
+  "autopilot.announce.deckEmpty": "待機中のカードはありません。AIワーカーが次のステップを進めています。",
+  "autopilot.flick.peekEnd": "案 {id} の表示に戻りました",
+  "autopilot.radar.inspectorAria": "レーダーステーション詳細: {station}",
+  "autopilot.live.stepDrawerAria": "ステップ詳細: {step}"
 }

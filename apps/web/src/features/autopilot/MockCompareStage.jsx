@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useAnnounce } from '../../components/Ui.jsx'
 import { currentOptionCard, nextOptionIndex, resolveStoryTapZone } from '../../lib/autopilotDeck.js'
 import { haptic } from '../../lib/haptic.js'
 import { togglePeekIndex } from '../../lib/holdConfirm.js'
@@ -25,6 +26,7 @@ export function MockCompareStage({
   liveSandbox = false,
   t,
 }) {
+  const announce = useAnnounce()
   const [peekingIndex, setPeekingIndex] = useState(null)
   const tapRef = useRef({ pointerId: null, startX: 0, startY: 0, moved: false, timer: null })
 
@@ -58,11 +60,22 @@ export function MockCompareStage({
     ? question?.options?.[nextOptionIndex(optIndex, cardView.optionCount, 1)] ?? null
     : null
 
+  const announcePeek = (nextIdx) => {
+    if (nextIdx !== null) {
+      const peekOpt = question?.options?.[nextIdx]
+      if (peekOpt?.id) announce(t('autopilot.flick.peek', { id: peekOpt.id }))
+    } else if (cardView?.option?.id) {
+      announce(t('autopilot.flick.peekEnd', { id: cardView.option.id }))
+    }
+  }
+
   const handleTogglePeek = (e) => {
     e.stopPropagation()
     clearPeekTimer()
     haptic('tap')
+    const nextIdx = togglePeekIndex(peekingIndex, optIndex, cardView.optionCount)
     setPeekingIndex((prev) => togglePeekIndex(prev, optIndex, cardView.optionCount))
+    announcePeek(nextIdx)
   }
 
   const handlePeekKeyDown = (e) => {
@@ -71,6 +84,7 @@ export function MockCompareStage({
       e.stopPropagation()
       clearPeekTimer()
       setPeekingIndex(null)
+      announcePeek(null)
     }
   }
 
@@ -84,7 +98,9 @@ export function MockCompareStage({
     tapRef.current.timer = setTimeout(() => {
       if (tapRef.current.moved || tapRef.current.pointerId !== e.pointerId) return
       haptic('tap')
-      setPeekingIndex(nextOptionIndex(optIndex, cardView.optionCount, 1))
+      const nextIdx = nextOptionIndex(optIndex, cardView.optionCount, 1)
+      setPeekingIndex(nextIdx)
+      announcePeek(nextIdx)
     }, PEEK_HOLD_MS)
   }
 
@@ -94,7 +110,10 @@ export function MockCompareStage({
     if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) >= TAP_SLOP_PX) {
       s.moved = true
       clearPeekTimer()
-      if (peekingIndex !== null) setPeekingIndex(null)
+      if (peekingIndex !== null) {
+        setPeekingIndex(null)
+        announcePeek(null)
+      }
     }
   }
 
@@ -105,6 +124,7 @@ export function MockCompareStage({
     s.pointerId = null
     if (peekingIndex !== null) {
       setPeekingIndex(null)
+      announcePeek(null)
       return
     }
     if (s.moved || !canFlick) return
@@ -166,14 +186,14 @@ export function MockCompareStage({
       )}
 
       {peekingIndex !== null && (
-        <div className="ap-peek-badge" role="status">
-          👁 {t('autopilot.flick.peek', { id: displayView.option.id })}
+        <div className="ap-peek-badge">
+          <span aria-hidden="true">👁</span> {t('autopilot.flick.peek', { id: displayView.option.id })}
         </div>
       )}
 
       {annotationCount > 0 && !liveSandbox && (
         <span className="ap-ann-badge" aria-label={`${t('autopilot.btn.annotate')} ${annotationCount}`}>
-          🖍 {annotationCount}
+          <span aria-hidden="true">🖍</span> {annotationCount}
         </span>
       )}
 
@@ -207,7 +227,15 @@ export function MockCompareStage({
                 onToggleSandbox?.()
               }}
             >
-              {liveSandbox ? `🖼 ${t('autopilot.sandbox.backToShot')}` : `▶ ${t('autopilot.sandbox.tryLive')}`}
+              {liveSandbox ? (
+                <>
+                  <span aria-hidden="true">🖼</span> {t('autopilot.sandbox.backToShot')}
+                </>
+              ) : (
+                <>
+                  <span aria-hidden="true">▶</span> {t('autopilot.sandbox.tryLive')}
+                </>
+              )}
             </button>
           )}
         </div>

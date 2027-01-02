@@ -17,7 +17,7 @@ export const DeckActionBar = React.memo(function DeckActionBar({
   return (
     <>
       {undo && (
-        <div className="ap-undo-pill" role="status">
+        <div className="ap-undo-pill">
           <span className="ap-undo-label">{undoLabel}</span>
           <button type="button" className="ap-undo-btn" onClick={onUndo}>
             {undoActionLabel}
@@ -31,7 +31,7 @@ export const DeckActionBar = React.memo(function DeckActionBar({
           className="ap-act-btn ap-act-remix"
           onClick={(e) => onOutcome('left', e.currentTarget.getBoundingClientRect())}
         >
-          <span className="ap-act-ico">✕</span>
+          <span className="ap-act-ico" aria-hidden="true">✕</span>
           <span className="ap-act-lbl">
             {isLastOption ? labels.remix : labels.nextOpt}
           </span>
@@ -41,7 +41,7 @@ export const DeckActionBar = React.memo(function DeckActionBar({
           className="ap-act-btn ap-act-hold"
           onClick={(e) => onOutcome('down', e.currentTarget.getBoundingClientRect())}
         >
-          <span className="ap-act-ico">⏸</span>
+          <span className="ap-act-ico" aria-hidden="true">⏸</span>
           <span className="ap-act-lbl">{labels.hold}</span>
         </button>
         <button
@@ -49,7 +49,7 @@ export const DeckActionBar = React.memo(function DeckActionBar({
           className="ap-act-btn ap-act-annotate"
           onClick={(e) => onOutcome('up', e.currentTarget.getBoundingClientRect())}
         >
-          <span className="ap-act-ico">🖍</span>
+          <span className="ap-act-ico" aria-hidden="true">🖍</span>
           <span className="ap-act-lbl">{labels.annotate}</span>
         </button>
         <button
@@ -57,7 +57,7 @@ export const DeckActionBar = React.memo(function DeckActionBar({
           className="ap-act-btn ap-act-go"
           onClick={(e) => onOutcome('right', e.currentTarget.getBoundingClientRect())}
         >
-          <span className="ap-act-ico">♥</span>
+          <span className="ap-act-ico" aria-hidden="true">♥</span>
           <span className="ap-act-lbl">{labels.go}</span>
         </button>
       </footer>

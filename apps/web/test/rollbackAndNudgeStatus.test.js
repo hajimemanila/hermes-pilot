@@ -536,7 +536,16 @@ test('LiveStudioCard counts only queued nudges and preserves memoText when onSav
   const fakeRequire = (id) => {
     if (id === 'react') return ReactStub
     if (id === '../../api.js') return { api: async () => ({}) }
-    if (id === '../../components/Ui.jsx') return { DescribedButton: () => null, FormField, PickListItem: () => null, Sheet: () => null }
+    if (id === '../../components/Ui.jsx') {
+      return {
+        DescribedButton: () => null,
+        FormField,
+        PickListItem: () => null,
+        Sheet: () => null,
+        StatusRegion: (props) => createElement('div', props, props.children),
+        useAnnounce: () => () => {},
+      }
+    }
     if (id === '../../i18n/index.js') return { useI18n: () => ({ t: (k) => k }) }
     if (id === '../../lib/haptic.js') return { haptic: () => {} }
     if (id === '../../lib/autopilot/studio.js') return { formatElapsedClock: () => '00:00' }
@@ -621,6 +630,7 @@ test('LiveRadarCard renders failed badge + Retry button and buildRadarSummary co
   const mod = { exports: {} }
   const fakeRequire = (id) => {
     if (id === 'react') return ReactStub
+    if (id === '../../components/Ui.jsx') return { useAnnounce: () => () => {} }
     if (id === '../../i18n/index.js') return { useI18n: () => ({ t: (k) => k }) }
     if (id === '../../lib/liveRadar.js') {
       return {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { haptic } from '../lib/haptic.js'
 import { resolveHoldClick, resolveHoldKeyDown, resolveHoldPointerComplete } from '../lib/holdConfirm.js'
@@ -996,6 +996,107 @@ export function LiveAnnouncer({ polite = '', assertive = '' }) {
         {assertive}
       </div>
     </>
+  )
+}
+
+const NOOP_ANNOUNCE = () => {}
+const LiveAnnouncerContext = createContext(NOOP_ANNOUNCE)
+
+/**
+ * シェルルートに 1 組だけ常駐させる ARIA ライブアナウンサープロバイダー（WCAG 2.2 SC 4.1.3 / ARIA19, ARIA22）。
+ * 同一メッセージの再送時は一度空文字にリセットしてから再適用し、VoiceOver / NVDA の読み上げ落ちを防ぐ。
+ * 連続呼び出し時は直前の未確定タイマーを取り消して最新メッセージで上書きする。
+ * @param {{children?: React.ReactNode, reannounceDelayMs?: number}} props
+ */
+export function LiveAnnouncerProvider({ children, reannounceDelayMs = 20 }) {
+  const [messages, setMessages] = useState({ polite: '', assertive: '' })
+  const latestRef = useRef({ polite: '', assertive: '' })
+  const timersRef = useRef({ polite: null, assertive: null })
+
+  useEffect(
+    () => () => {
+      if (timersRef.current.polite) clearTimeout(timersRef.current.polite)
+      if (timersRef.current.assertive) clearTimeout(timersRef.current.assertive)
+    },
+    [],
+  )
+
+  const announce = useCallback(
+    (rawMessage, options) => {
+      const text = String(rawMessage ?? '').trim()
+      if (!text) return
+      const channel =
+        options === 'assertive' || options?.politeness === 'assertive' ? 'assertive' : 'polite'
+
+      if (timersRef.current[channel]) {
+        clearTimeout(timersRef.current[channel])
+        timersRef.current[channel] = null
+      }
+
+      if (latestRef.current[channel] === text) {
+        latestRef.current = { ...latestRef.current, [channel]: '' }
+        setMessages(latestRef.current)
+        timersRef.current[channel] = setTimeout(() => {
+          timersRef.current[channel] = null
+          latestRef.current = { ...latestRef.current, [channel]: text }
+          setMessages(latestRef.current)
+        }, reannounceDelayMs)
+        return
+      }
+
+      latestRef.current = { ...latestRef.current, [channel]: text }
+      setMessages(latestRef.current)
+    },
+    [reannounceDelayMs],
+  )
+
+  return (
+    <LiveAnnouncerContext.Provider value={announce}>
+      {children}
+      <LiveAnnouncer polite={messages.polite} assertive={messages.assertive} />
+    </LiveAnnouncerContext.Provider>
+  )
+}
+
+/**
+ * 共有ライブアナウンサーへ polite / assertive メッセージを送るフック。
+ * `LiveAnnouncerProvider` 外（単体テスト等）では安全な no-op を返す。
+ * @returns {(message: string, options?: 'polite'|'assertive'|{politeness?: 'polite'|'assertive'}) => void}
+ */
+export function useAnnounce() {
+  return useContext(LiveAnnouncerContext)
+}
+
+/**
+ * 可視ステータス文言用の常時マウント `StatusRegion` プリミティブ（WCAG 2.2 SC 4.1.3 / Technique ARIA22）。
+ * 条件付きマウントを避け、コンテナを DOM に常駐させたまま中身だけを更新する。
+ * @param {{
+ *   as?: keyof JSX.IntrinsicElements,
+ *   politeness?: 'polite'|'assertive',
+ *   atomic?: boolean,
+ *   className?: string,
+ *   children?: React.ReactNode,
+ * } & React.HTMLAttributes<HTMLElement>} props
+ */
+export function StatusRegion({
+  as: Component = 'div',
+  politeness = 'polite',
+  atomic = true,
+  className = '',
+  children,
+  ...rest
+}) {
+  const isAssertive = politeness === 'assertive'
+  return (
+    <Component
+      role={isAssertive ? 'alert' : 'status'}
+      aria-live={isAssertive ? 'assertive' : 'polite'}
+      aria-atomic={atomic ? 'true' : undefined}
+      className={className || undefined}
+      {...rest}
+    >
+      {children}
+    </Component>
   )
 }
 

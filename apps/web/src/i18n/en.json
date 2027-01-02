@@ -1470,5 +1470,14 @@
   "autopilot.live.memoLabel": "Build note",
   "app.skipToMain": "Skip to main content",
   "app.primaryNav": "Primary navigation",
-  "notes.removeChecklistItem": "Remove checklist item: {text}"
+  "notes.removeChecklistItem": "Remove checklist item: {text}",
+  "autopilot.cardAria": "Card {index} of {total}, option {id}: {label}",
+  "autopilot.announce.option": "Card {index} of {total}, option {id}: {label}",
+  "autopilot.announce.nextCard": "Next card {index} of {total}, option {id}: {label}",
+  "autopilot.announce.remixOpened": "Remix options opened",
+  "autopilot.announce.undone": "Undone. Restored card {index} of {total}, option {id}: {label}",
+  "autopilot.announce.deckEmpty": "No more pending cards. AI worker is moving the next step forward.",
+  "autopilot.flick.peekEnd": "Back to option {id}",
+  "autopilot.radar.inspectorAria": "Radar station inspector: {station}",
+  "autopilot.live.stepDrawerAria": "Step details: {step}"
 }

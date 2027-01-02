@@ -39,7 +39,7 @@ test('App.jsx renders SkipLink, #main-content, sr-only h1, labeled primary nav, 
   assert.ok(!app.includes('<div className="telemetry" role="status"'))
   assert.ok(app.includes('<div className="telemetry">'))
   assert.ok(app.includes('<div className="banner" role="alert">'))
-  assert.ok(app.includes('<LiveAnnouncer polite={toast?.msg ?? \'\'} />'))
+  assert.ok(app.includes('<LiveAnnouncerProvider>'))
   assert.ok(app.includes('<span aria-hidden="true">{conn === \'ready\' ? \'●\' : \'○\'}</span>'))
   assert.ok(app.includes('<span className="sr-only">{connLabel}</span>'))
 })
