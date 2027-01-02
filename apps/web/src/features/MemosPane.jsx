@@ -544,7 +544,26 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
         onRetry={loadAll}
       />
 
-      {!loading && !loadError && !filteredMemos.length ? <div className="empty">{t('notes.empty')}</div> : null}
+      {!loading && !loadError && !filteredMemos.length ? (
+        !memos.length && !query.trim() && filter === 'all' ? (
+          <div className="memos-empty-card">
+            <div className="memos-empty-title">{t('notes.emptyFirstTitle')}</div>
+            <p className="memos-empty-body">{t('notes.emptyFirstBody')}</p>
+            <button
+              type="button"
+              className="memos-empty-btn"
+              onClick={() => {
+                haptic('tap')
+                openEditor(null)
+              }}
+            >
+              {t('notes.newBtn')}
+            </button>
+          </div>
+        ) : (
+          <div className="empty">{t('notes.empty')}</div>
+        )
+      ) : null}
 
       {/* Keep 風カードグリッド（view-one / view-two / view-list） */}
       <div className={`memos-grid view-${view}`}>

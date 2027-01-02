@@ -617,6 +617,10 @@ export function ChatPane({
       justSettled,
     ],
   )
+  const onSelectStarterPrompt = useCallback(
+    (prompt) => insertSnippet({ text: prompt }, false),
+    [insertSnippet],
+  )
   const timelineHandlers = useMemo(
     () => ({
       discussReport,
@@ -625,8 +629,9 @@ export function ChatPane({
       copyCode: conn.copyCode,
       toggleToolExpand: conn.toggleToolExpand,
       onOpenBubbleMenu: setBubbleMenu,
+      onSelectStarterPrompt,
     }),
-    [discussReport, conn.openReportReceipt, conn.openReportBoard, conn.copyCode, conn.toggleToolExpand],
+    [discussReport, conn.openReportReceipt, conn.openReportBoard, conn.copyCode, conn.toggleToolExpand, onSelectStarterPrompt],
   )
   const timelineUi = useMemo(() => ({ readonly, expandedTools }), [readonly, expandedTools])
 
