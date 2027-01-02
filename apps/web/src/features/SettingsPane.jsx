@@ -14,6 +14,7 @@ import { useI18n } from '../i18n/index.js'
 import { LANGS, localizeError } from '../i18n/lang.js'
 import { useTheme } from '../lib/useTheme.js'
 import { PipelinePanel } from './PipelinePanel.jsx'
+import { PairingRemediation } from '../components/PairingRemediation.jsx'
 import { BOARD_KEY } from '../lib/repoPicker.js'
 import { sep } from '../lib/format.js'
 import { HM_EVENTS, emitHmEvent } from '../contracts/events.js'
@@ -1534,7 +1535,7 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
           ) : pairing.qrSvg ? (
             <div className="pair-qr" dangerouslySetInnerHTML={{ __html: pairing.qrSvg }} />
           ) : (
-            <div className="empty">{t('settings.pairingEmpty')}</div>
+            <PairingRemediation pairing={pairing} t={t} onCopy={copyPairUrl} />
           )}
           {pairing.code ? (
             <div className="pair-code-box">
@@ -1567,7 +1568,14 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
             {(pairing.targets ?? []).map((target) => (
               <div key={target.url} className="row static">
                 <span className="row-main" style={{ minWidth: 0 }}>
-                  <span className="row-title">{target.label}</span>
+                  <span className="row-title" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span>{target.label}</span>
+                    {target.kind === 'local' ? (
+                      <span className="pill">{t('settings.pairingLocalOnly')}</span>
+                    ) : typeof target.reachable === 'boolean' ? (
+                      <span className="pill">{t(target.reachable ? 'settings.pairingReachable' : 'settings.pairingUnreachable')}</span>
+                    ) : null}
+                  </span>
                   <span
                     className="row-sub mono"
                     style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}

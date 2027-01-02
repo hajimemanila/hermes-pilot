@@ -32,7 +32,7 @@ function freePort() {
   })
 }
 
-async function startBridge() {
+async function startBridge(extraEnv = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-auth-route-'))
   const dataDir = path.join(dir, 'data')
   const port = await freePort()
@@ -46,6 +46,7 @@ async function startBridge() {
       HM_HOST: '127.0.0.1',
       HM_PORT: String(port),
       HERMES_BASE: 'http://127.0.0.1:9',
+      ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -640,6 +641,93 @@ test('GET /api/auth/pairing returns an 8-character single-use code and expiresAt
     assert.equal(reuseRes.status, 401)
   } finally {
     await srv.stop()
+  }
+})
+
+test('GET /api/auth/pairing omits QR on 127.0.0.1 without tailscale serve, and emits verified QR for 0.0.0.0 or active tailscale serve', async () => {
+  // 1. Default 127.0.0.1 without tailscale serve -> omits QR
+  const fakeTsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-ts-bin-'))
+  try {
+    const fakeNoServe = path.join(fakeTsDir, 'ts-no-serve')
+    fs.writeFileSync(
+      fakeNoServe,
+      `#!${process.execPath}
+const args = process.argv.slice(2).join(' ')
+if (args === 'status --json') console.log(JSON.stringify({ Self: { DNSName: 'box.tail1.ts.net.' } }))
+else if (args === 'serve status --json') console.log('{}')
+`,
+      { mode: 0o755 },
+    )
+    const srvNoServe = await startBridge({ HM_HOST: '127.0.0.1', HP_TAILSCALE_BIN: fakeNoServe })
+    try {
+      const res = await fetch(`${srvNoServe.baseUrl}/api/auth/pairing`, {
+        headers: { authorization: `Bearer ${srvNoServe.token}` },
+      })
+      assert.equal(res.status, 200)
+      const body = await res.json()
+      assert.equal(body.reachable, false)
+      assert.equal(body.loopback, true)
+      assert.equal(body.reason, 'tailscale_serve_inactive')
+      assert.equal(body.qrPng, null)
+      assert.equal(body.qrRows, null)
+      assert.equal(body.qrSvg, null)
+      assert.equal(body.targets.find((t) => t.kind === 'tailscale')?.reachable, false)
+    } finally {
+      await srvNoServe.stop()
+    }
+
+    // 2. Active tailscale serve forwarding to 127.0.0.1:<port> -> emits verified Tailscale HTTPS QR even on 127.0.0.1
+    const fakeActiveServe = path.join(fakeTsDir, 'ts-active-serve')
+    fs.writeFileSync(
+      fakeActiveServe,
+      `#!${process.execPath}
+const args = process.argv.slice(2).join(' ')
+const port = process.env.HM_PORT || '4097'
+if (args === 'status --json') console.log(JSON.stringify({ Self: { DNSName: 'box.tail1.ts.net.' } }))
+else if (args === 'serve status --json') console.log(JSON.stringify({
+  TCP: { '443': { HTTPS: true } },
+  Web: { 'box.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:' + port } } } }
+}))
+`,
+      { mode: 0o755 },
+    )
+    const srvActiveServe = await startBridge({ HM_HOST: '127.0.0.1', HP_TAILSCALE_BIN: fakeActiveServe })
+    try {
+      const res = await fetch(`${srvActiveServe.baseUrl}/api/auth/pairing`, {
+        headers: { authorization: `Bearer ${srvActiveServe.token}` },
+      })
+      assert.equal(res.status, 200)
+      const body = await res.json()
+      assert.equal(body.reachable, true)
+      assert.equal(body.tailscaleServe, true)
+      assert.equal(body.bindHost, '127.0.0.1')
+      assert.equal(body.reason, null)
+      assert.ok(typeof body.qrPng === 'string' && body.qrPng.startsWith('data:image/png;base64,'))
+      assert.ok(Array.isArray(body.qrRows) && body.qrRows.length >= 21)
+      assert.ok(typeof body.qrSvg === 'string' && body.qrSvg.startsWith('<svg'))
+    } finally {
+      await srvActiveServe.stop()
+    }
+
+    // 3. HM_HOST=0.0.0.0 -> emits verified LAN QR (when a non-loopback interface exists)
+    const srvLan = await startBridge({ HM_HOST: '0.0.0.0', HP_TAILSCALE_BIN: '/nonexistent-tailscale-bin' })
+    try {
+      const res = await fetch(`${srvLan.baseUrl}/api/auth/pairing`, {
+        headers: { authorization: `Bearer ${srvLan.token}` },
+      })
+      assert.equal(res.status, 200)
+      const body = await res.json()
+      assert.equal(body.bindHost, '0.0.0.0')
+      assert.equal(body.loopback, false)
+      if (body.lanIp) {
+        assert.equal(body.reachable, true)
+        assert.ok(typeof body.qrPng === 'string' && body.qrPng.startsWith('data:image/png;base64,'))
+      }
+    } finally {
+      await srvLan.stop()
+    }
+  } finally {
+    fs.rmSync(fakeTsDir, { recursive: true, force: true })
   }
 })
 

@@ -27,6 +27,12 @@ import {
   reedSolomon,
   tailscaleCommandCandidates,
 } from '../src/qr.js'
+import {
+  evaluatePairingReachability,
+  isLanReachableHost,
+  isLoopbackHost,
+  parseTailscaleServeStatus,
+} from '../src/pairing-reachability.js'
 
 // qrencode -t ASCII -m 0 -l M -8 -- 'hermes-pilot'  (21x21 / 型番 1)
 const FIXTURE_V1 = [
@@ -463,4 +469,120 @@ test('qrRows: フロントが canvas に描ける 0/1 行を返す（正方形�
   assert.equal(rows.every((r) => r.length === rows.length), true, '正方形でない')
   assert.equal(rows.every((r) => /^[01]+$/.test(r)), true, '0/1 以外が混じっている')
   assert.equal(rows[0].slice(0, 7), '1111111', '左上ファインダが無い')
+})
+
+test('isLoopbackHost & isLanReachableHost: loopback vs non-loopback bind classification', () => {
+  assert.equal(isLoopbackHost('127.0.0.1'), true)
+  assert.equal(isLoopbackHost('localhost'), true)
+  assert.equal(isLoopbackHost('::1'), true)
+  assert.equal(isLoopbackHost('[::1]'), true)
+  assert.equal(isLoopbackHost('::ffff:127.0.0.1'), true)
+  assert.equal(isLoopbackHost('0.0.0.0'), false)
+  assert.equal(isLoopbackHost('::'), false)
+  assert.equal(isLoopbackHost('192.168.1.42'), false)
+
+  assert.equal(isLanReachableHost('127.0.0.1', '192.168.1.42'), false)
+  assert.equal(isLanReachableHost('0.0.0.0', '192.168.1.42'), true)
+  assert.equal(isLanReachableHost('::', '192.168.1.42'), true)
+  assert.equal(isLanReachableHost('192.168.1.42', '192.168.1.42'), true)
+  assert.equal(isLanReachableHost('10.0.0.9', '192.168.1.42'), false)
+  assert.equal(isLanReachableHost('0.0.0.0', null), false)
+})
+
+test('parseTailscaleServeStatus: verifies active HTTPS proxy forwarding to local bridge port', () => {
+  const activeServe = JSON.stringify({
+    TCP: { '443': { HTTPS: true } },
+    Web: {
+      'mini.tail1.ts.net:443': {
+        Handlers: { '/': { Proxy: 'http://127.0.0.1:4097' } },
+      },
+    },
+  })
+  assert.deepEqual(parseTailscaleServeStatus(activeServe, { port: 4097, dnsName: 'mini.tail1.ts.net' }), {
+    active: true,
+    matchedHost: 'mini.tail1.ts.net',
+    matchedPort: 443,
+  })
+  // Wrong local port (e.g. forwarding to 9119 dashboard instead of 4097 bridge)
+  assert.equal(parseTailscaleServeStatus(activeServe, { port: 9119, dnsName: 'mini.tail1.ts.net' }).active, false)
+  // Empty serve status
+  assert.equal(parseTailscaleServeStatus('{}', { port: 4097, dnsName: 'mini.tail1.ts.net' }).active, false)
+  assert.equal(parseTailscaleServeStatus(null, { port: 4097 }).active, false)
+  // Custom HTTPS tlsPort (8444)
+  const customPortServe = JSON.stringify({
+    TCP: { '8444': { HTTPS: true } },
+    Web: {
+      'mini.tail1.ts.net:8444': {
+        Handlers: { '/': { Proxy: 'http://localhost:4097' } },
+      },
+    },
+  })
+  assert.deepEqual(parseTailscaleServeStatus(customPortServe, { port: 4097, tlsPort: 8444 }), {
+    active: true,
+    matchedHost: 'mini.tail1.ts.net',
+    matchedPort: 8444,
+  })
+})
+
+test('collectPairing: reachability checks suppress dead LAN/Tailscale QR on 127.0.0.1 and allow verified targets', () => {
+  const ifaces = { en0: [{ address: '192.168.1.42', family: 'IPv4', internal: false }] }
+
+  // Loopback without tailscale serve -> best is null, reason is loopback_only
+  const loopback = collectPairing({ token: 'tok', port: 4097, bindHost: '127.0.0.1', tailscaleServeJson: null, ifaces })
+  assert.equal(loopback.best, null)
+  assert.equal(loopback.reachable, false)
+  assert.equal(loopback.loopback, true)
+  assert.equal(loopback.reason, 'loopback_only')
+  const lanTarget = loopback.targets.find((t) => t.kind === 'lan')
+  assert.equal(lanTarget.reachable, false)
+  assert.equal(lanTarget.reason, 'loopback_only')
+
+  // Wildcard bind (0.0.0.0) -> LAN target verified reachable
+  const lanBind = collectPairing({ token: 'tok', port: 4097, bindHost: '0.0.0.0', tailscaleServeJson: null, ifaces })
+  assert.equal(lanBind.reachable, true)
+  assert.equal(lanBind.reason, null)
+  assert.equal(lanBind.best.kind, 'lan')
+  assert.equal(lanBind.best.reachable, true)
+
+  // Tailscale DNS without serve -> unverified, best is null
+  const tsNoServe = collectPairing({
+    token: 'tok',
+    port: 4097,
+    bindHost: '127.0.0.1',
+    tailscaleJson: JSON.stringify({ Self: { DNSName: 'mini.tail1.ts.net.' } }),
+    tailscaleServeJson: '{}',
+    ifaces,
+  })
+  assert.equal(tsNoServe.best, null)
+  assert.equal(tsNoServe.reachable, false)
+  assert.equal(tsNoServe.reason, 'tailscale_serve_inactive')
+  assert.equal(tsNoServe.targets.find((t) => t.kind === 'tailscale').reachable, false)
+
+  // Active tailscale serve forwarding to 127.0.0.1:4097 -> verified HTTPS QR even while bound to 127.0.0.1
+  const tsActive = collectPairing({
+    token: 'tok',
+    port: 4097,
+    bindHost: '127.0.0.1',
+    tailscaleJson: JSON.stringify({ Self: { DNSName: 'mini.tail1.ts.net.' } }),
+    tailscaleServeJson: JSON.stringify({
+      TCP: { '443': { HTTPS: true } },
+      Web: { 'mini.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4097' } } } },
+    }),
+    ifaces,
+  })
+  assert.equal(tsActive.reachable, true)
+  assert.equal(tsActive.tailscaleServe, true)
+  assert.equal(tsActive.best.kind, 'tailscale')
+  assert.equal(tsActive.best.url, 'https://mini.tail1.ts.net/?token=tok')
+
+  // Direct evaluatePairingReachability smoke check for bind_host_mismatch
+  const mismatch = evaluatePairingReachability({
+    targets: [{ kind: 'lan', url: 'http://192.168.1.42:4097/?token=tok', label: 'LAN' }],
+    port: 4097,
+    lanIp: '192.168.1.42',
+    bindHost: '10.0.0.9',
+    tailscaleServeJson: null,
+  })
+  assert.equal(mismatch.best, null)
+  assert.equal(mismatch.reason, 'bind_host_mismatch')
 })

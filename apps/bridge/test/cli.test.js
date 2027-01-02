@@ -26,6 +26,7 @@ import {
   readConfig,
   resolveHermesHome,
   resolvePaths,
+  writeBindHost,
 } from '../../../bin/hermes-pilot.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -178,12 +179,44 @@ test('qr: 端末に収まらない QR は出さず、URL と代替手段を案�
   try {
     assert.equal(runCli(['init'], home).status, 0)
     // COLUMNS/LINES は子プロセスの stdout が TTY でないため既定 80x24 とみなされる
-    const r = runCli(['qr'], home)
+    // --lan で非ループバック待受を指定した場合のみ QR を生成する
+    const r = runCli(['qr', '--lan'], home)
     assert.equal(r.status, 0, r.out)
     assert.match(r.out, /Pairing targets/)
     assert.match(r.out, /\?token=[A-Z2-9]{8}/)
     // 収まる場合はブロック文字、収まらない場合は省略メッセージのどちらか（環境依存を許す）
     assert.match(r.out, /[█▀▄]|Terminal QR omitted/)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('qr: default loopback bind suppresses QR and prints --lan and tailscale serve remediation', () => {
+  const home = tempHome()
+  try {
+    assert.equal(runCli(['init'], home).status, 0)
+    const r = runCli(['qr'], home)
+    assert.equal(r.status, 0, r.out)
+    assert.match(r.out, /QR code suppressed/)
+    assert.match(r.out, /hermes-pilot start --lan/)
+    assert.match(r.out, /tailscale serve --bg http:\/\/127\.0\.0\.1:4097/)
+    assert.equal(r.out.includes('QR image (PNG):'), false)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('service install --lan --dry-run binds 0.0.0.0 and writeBindHost persists bindHost', () => {
+  const home = tempHome()
+  try {
+    const r = runCli(['service', 'install', '--lan', '--dry-run'], home)
+    assert.equal(r.status, 0, r.out)
+    assert.match(r.out, /--host(?:<\/string>\s*<string>| )0\.0\.0\.0/)
+
+    const cfgPath = path.join(home, 'config.json')
+    fs.writeFileSync(cfgPath, JSON.stringify({ lang: 'en', servicePort: 4097 }))
+    writeBindHost(cfgPath, '0.0.0.0')
+    assert.equal(readConfig(cfgPath).bindHost, '0.0.0.0')
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }
@@ -353,7 +386,12 @@ test('--help / qr / service status / init の出力に日本語が出ない（D7
     assert.deepEqual(cjkLines(qr.out), [], 'qr の出力に日本語が混ざっている')
     assert.match(qr.out, /One-time code: [A-Z2-9]{8}/)
     assert.match(qr.out, /Pairing targets:/)
-    assert.match(qr.out, /QR image \(PNG\):/)
+    assert.match(qr.out, /QR code suppressed/)
+
+    const qrLan = runCli(['qr', '--lan'], home)
+    assert.equal(qrLan.status, 0, qrLan.out)
+    assert.deepEqual(cjkLines(qrLan.out), [], 'qr --lan の出力に日本語が混ざっている')
+    assert.match(qrLan.out, /QR image \(PNG\):/)
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }

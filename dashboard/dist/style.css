@@ -356,6 +356,21 @@ a.hp-url {
   text-decoration: underline;
 }
 
+.hp-remediation {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hp-remediation-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--hp-border);
+  border-radius: var(--radius-md, 8px);
+}
+
 /* ----------------------------------------------------------------- form */
 
 .hp-form {

@@ -21,6 +21,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import platform as platform_module
@@ -54,7 +55,7 @@ SERVICE_MANAGERS = {"darwin": "launchd", "linux": "systemd"}
 #: Repository scan roots (`repos.json` defaults, SPEC §5.1).
 DEFAULT_SCAN_DIRS = ["~/Projects", "~/projects"]
 #: Config keys this tab owns.
-CONFIG_FIELDS = ("lang", "scanDirs", "tlsPort", "tailscaleDns", "servicePort")
+CONFIG_FIELDS = ("lang", "scanDirs", "tlsPort", "tailscaleDns", "servicePort", "bindHost")
 #: Allowed UI languages (SPEC D5: English default + Japanese).
 LANGUAGES = ("en", "ja", "auto")
 #: Service actions the tab may trigger (SPEC §8.1).
@@ -206,6 +207,9 @@ def read_config(config_path: Path | str) -> dict[str, Any]:
         cfg["tlsPort"] = None
     dns = raw.get("tailscaleDns")
     cfg["tailscaleDns"] = str(dns).strip().rstrip(".") if isinstance(dns, str) and dns.strip() else None
+    bh = raw.get("bindHost")
+    if isinstance(bh, str) and bh.strip():
+        cfg["bindHost"] = bh.strip()
     return cfg
 
 
@@ -378,6 +382,24 @@ def validate_config(
         messages["tailscaleDns"] = "Use a hostname such as machine.tailnet-name.ts.net"
     else:
         value["tailscaleDns"] = dns_text or None
+
+    if "bindHost" in raw:
+        bh = raw.get("bindHost")
+        bh_text = str(bh).strip() if isinstance(bh, str) else ""
+        if not bh_text:
+            value["bindHost"] = None
+        else:
+            ok_bh = False
+            try:
+                ipaddress.ip_address(bh_text.strip("[]"))
+                ok_bh = True
+            except ValueError:
+                ok_bh = bool(HOSTNAME_RE.match(bh_text))
+            if not ok_bh:
+                errors["bindHost"] = "invalid_hostname"
+                messages["bindHost"] = "Use an IP address such as 127.0.0.1 or 0.0.0.0"
+            else:
+                value["bindHost"] = bh_text
 
     return {"ok": not errors, "errors": errors, "messages": messages, "value": value}
 
@@ -886,6 +908,9 @@ def build_pairing(
         "tlsPort": raw.get("tlsPort"),
         "tailscale": bool(raw.get("tailscale")),
     }
+    for extra_key in ("bindHost", "reachable", "reason", "loopback", "tailscaleServe", "lanIp", "dnsName"):
+        if extra_key in raw:
+            payload[extra_key] = raw.get(extra_key)
     return redact(payload, token)
 
 

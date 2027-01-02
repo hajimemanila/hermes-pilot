@@ -4,9 +4,9 @@
  *
  * ```text
  * hermes-pilot init                                    初回セットアップ＋ペアリング QR
- * hermes-pilot start [--port 4097] [--host 127.0.0.1]   ブリッジを起動
- * hermes-pilot qr   [--port 4097]                      ペアリング URL と QR を表示
- * hermes-pilot service install|uninstall|restart|status 常駐化（launchd / systemd --user）
+ * hermes-pilot start [--port 4097] [--host 127.0.0.1] [--lan] ブリッジを起動
+ * hermes-pilot qr   [--port 4097] [--lan]               ペアリング URL と QR を表示
+ * hermes-pilot service install|uninstall|restart|status [--lan] 常駐化（launchd / systemd --user）
  * hermes-pilot token set|show|clear                    ダッシュボード連携トークンを設定・確認・削除
  * hermes-pilot migrate                                旧 akapen / mobile-pwa からの移行
  * ```
@@ -164,13 +164,13 @@ export function helpText() {
     '                                           First-run setup: data dirs, token, skills, dashboard tab, pairing QR',
     '                                           --target-dir: where `hermes plugins install` unpacked this repo',
     '                                           --yes: migrate legacy akapen/mobile-pwa data without asking',
-    '  hermes-pilot start [--port 4097] [--host 127.0.0.1] [--tls-port 8444] [--no-qr]',
-    '                                           Build the UI if needed and run the bridge (--no-qr skips QR output)',
-    '  hermes-pilot qr [--port 4097] [--tls-port 8444] [--svg] [--png=<path>]',
+    '  hermes-pilot start [--port 4097] [--host 127.0.0.1] [--lan] [--tls-port 8444] [--no-qr]',
+    '                                           Build the UI if needed and run the bridge (--lan binds 0.0.0.0; --no-qr skips QR)',
+    '  hermes-pilot qr [--port 4097] [--host 127.0.0.1] [--lan] [--tls-port 8444] [--svg] [--png=<path>]',
     '                                           Print the pairing URL and a terminal QR (--svg prints SVG)',
-    '  hermes-pilot service install|uninstall|restart|status [--port 4097] [--host 127.0.0.1] [--dry-run]',
+    '  hermes-pilot service install|uninstall|restart|status [--port 4097] [--host 127.0.0.1] [--lan] [--dry-run]',
     '                                           Keep the bridge running (launchd / systemd --user)',
-    '                                           install honors --port and --host for the generated service definition',
+    '                                           install honors --port, --host, and --lan (0.0.0.0) and persists bindHost',
     '  hermes-pilot token set|show|clear        Dashboard session token for the bridge',
     '                                           `set` reads the value from stdin (never argv). The bridge',
     '                                           prefers HERMES_DASHBOARD_SESSION_TOKEN, then this file,',
@@ -222,11 +222,11 @@ export function ensureToken(tokenPath, { create = true } = {}) {
  * `tailscale status --json` を読む（無い環境では null）。CLI では同期で十分。
  * @returns {string|null} 生 JSON
  */
-export function readTailscaleStatus() {
+function runTailscaleSync(args) {
   for (const bin of tailscaleCommandCandidates()) {
     try {
       const text = String(
-        execFileSync(bin, ['status', '--json'], {
+        execFileSync(bin, args, {
           timeout: 1500,
           maxBuffer: 4 * 1024 * 1024,
           encoding: 'utf8',
@@ -235,17 +235,20 @@ export function readTailscaleStatus() {
       )
       if (text.trim()) return text
     } catch {
-      /* 次の候補（PATH に無い macOS アプリ版など）へ */
+      /* next candidate */
     }
   }
   return null
 }
 
-/**
- * 設定ファイル（`config.json`）を読む。無ければ既定。
- * @param {string} configPath パス
- * @returns {{lang: string, pilotProfile: string, scanDirs: string[], servicePort: number, tlsPort: number|null, tailscaleDns: string|null}} 設定
- */
+export function readTailscaleStatus() {
+  return runTailscaleSync(['status', '--json'])
+}
+
+export function readTailscaleServeStatus() {
+  return runTailscaleSync(['serve', 'status', '--json'])
+}
+
 export function readConfig(configPath) {
   try {
     const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'))
@@ -257,10 +260,9 @@ export function readConfig(configPath) {
           : DEFAULT_PILOT_PROFILE,
       scanDirs: Array.isArray(raw?.scanDirs) ? raw.scanDirs : ['~/Projects', '~/projects'],
       servicePort: Number(raw?.servicePort) || DEFAULT_PORT,
-      // Tailscale serve が 443 以外に出す構成（`tailscale serve --https=8444` 等）向け
       tlsPort: Number(raw?.tlsPort) || null,
-      // 常駐（launchd）からアプリ版 Tailscale を叩けない環境の控え
       tailscaleDns: typeof raw?.tailscaleDns === 'string' && raw.tailscaleDns.trim() ? raw.tailscaleDns.trim() : null,
+      bindHost: typeof raw?.bindHost === 'string' && raw.bindHost.trim() ? raw.bindHost.trim() : null,
     }
   } catch {
     return {
@@ -270,8 +272,22 @@ export function readConfig(configPath) {
       servicePort: DEFAULT_PORT,
       tlsPort: null,
       tailscaleDns: null,
+      bindHost: null,
     }
   }
+}
+
+export function writeBindHost(configPath, bindHost) {
+  let current = {}
+  try {
+    const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) current = parsed
+  } catch {
+    current = {}
+  }
+  const merged = { ...current, bindHost }
+  fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(configPath, `${JSON.stringify(merged, null, 2)}\n`, { mode: 0o600 })
 }
 
 /**
@@ -362,8 +378,16 @@ function out(...lines) {
  * @param {number} opts.port ポート
  * @returns {{targets: Array<object>, best: object|null, dnsName: string|null, lanIp: string|null}} 情報
  */
-export function pairingInfo({ token, port, tlsPort = null, dnsName = null }) {
-  return collectPairing({ token, port, tlsPort, dnsName, tailscaleJson: readTailscaleStatus() })
+export function pairingInfo({ token, port, host = DEFAULT_HOST, tlsPort = null, dnsName = null }) {
+  return collectPairing({
+    token,
+    port,
+    bindHost: host,
+    tlsPort,
+    dnsName,
+    tailscaleJson: readTailscaleStatus(),
+    tailscaleServeJson: readTailscaleServeStatus(),
+  })
 }
 
 /**
@@ -388,16 +412,35 @@ export function mintPairCode(dataDir) {
  * @param {number} opts.port ポート
  * @param {boolean} [opts.svg] SVG も 1 行で出す
  */
-function printPairing({ token, port, tlsPort = null, dnsName = null, svg = false, pngPath = null }) {
-  const info = pairingInfo({ token, port, tlsPort, dnsName })
+function printPairing({ token, port, host = DEFAULT_HOST, tlsPort = null, dnsName = null, svg = false, pngPath = null }) {
+  const info = pairingInfo({ token, port, host, tlsPort, dnsName })
   out('', 'Pairing targets:')
-  for (const t of info.targets) out(`  - ${t.label}: ${t.url}`)
+  for (const t of info.targets) {
+    const tag = t.kind === 'local' ? 'local only' : t.reachable ? 'reachable' : `unreachable: ${t.reason}`
+    out(`  - ${t.label} [${tag}]: ${t.url}`)
+  }
   if (!info.best) {
-    out('', 'No reachable address found (check Tailscale or your LAN connection).')
+    const lines = ['', 'QR code suppressed: no verified remote pairing target is reachable.']
+    if (info.reason === 'tailscale_serve_inactive') {
+      lines.push(`  - Tailscale DNS (${info.dnsName}) was detected, but \`tailscale serve\` is not forwarding HTTPS to port ${port}.`)
+      lines.push(`  -> Publish over Tailscale HTTPS: tailscale serve --bg http://127.0.0.1:${port}`)
+    }
+    if (info.loopback) {
+      lines.push(`  - Bridge bind host is loopback-only (${info.bindHost}), so phones on the same Wi-Fi cannot connect.`)
+      lines.push('  -> For same-Wi-Fi LAN pairing: hermes-pilot start --lan')
+      lines.push('  -> For background service on LAN: hermes-pilot service install --lan')
+      if (info.reason !== 'tailscale_serve_inactive') {
+        lines.push(`  -> Or keep 127.0.0.1 and use Tailscale HTTPS: tailscale serve --bg http://127.0.0.1:${port}`)
+      }
+    } else if (info.reason === 'bind_host_mismatch') {
+      lines.push(`  - Bridge bind host (${info.bindHost}) does not match detected LAN IP (${info.lanIp}).`)
+      lines.push('  -> Run with --lan (0.0.0.0) or pass --host <lan-ip>.')
+    } else if (!info.loopback && info.reason !== 'tailscale_serve_inactive') {
+      lines.push('  - No active LAN interface or Tailscale HTTPS route was detected.')
+    }
+    out(...lines)
     return
   }
-  // 端末の半角ブロックは行間が塗られず、カメラから見ると暗い横縞が QR を横切るため
-  // 読み取れない（実測: 別端末のスキャナも無反応）。PNG を書いて**画像として**出す。
   if (pngPath) {
     try {
       const png = qrPng(info.best.url)
@@ -410,9 +453,6 @@ function printPairing({ token, port, tlsPort = null, dnsName = null, svg = false
   }
   const cols = process.stdout.columns || 80
   const rows = process.stdout.rows || 24
-  // 端末に収まらない QR を出すと、行が折り返すか上にスクロールして欠けたコードになる（実測:
-  // 64 文字トークンの URL は 27 行になり 80x24 で読めなかった）。収まる候補を選び、
-  // どれも収まらないときは PNG の案内だけにする。
   const dims = (s) => {
     const lines = s.split('\n')
     return { width: lines[0].replace(/\x1b\[[0-9;]*m/g, '').length, height: lines.length }
@@ -421,11 +461,11 @@ function printPairing({ token, port, tlsPort = null, dnsName = null, svg = false
     const d = dims(s)
     return d.width <= cols - 2 && d.height <= rows - 6
   }
-  let pick = info.targets[0]
+  const reachableRemote = info.targets.filter((t) => t.reachable && t.kind !== 'local')
+  let pick = info.best
   let qr = qrTerminal(pick.url)
   if (!fits(qr)) {
-    // 短い候補（LAN など）なら端末に収まる
-    for (const t of info.targets) {
+    for (const t of reachableRemote) {
       const candidate = qrTerminal(t.url)
       if (fits(candidate)) {
         pick = t
@@ -714,7 +754,7 @@ export async function runInit(
       '    -> It shows up as the "Hermes Pilot" tab in the Hermes dashboard (:9119). First run needs `hermes plugins enable hermes-pilot` and a dashboard restart.',
     )
   }
-  printPairing({ token: mintPairCode(p.dataDir), port, tlsPort, pngPath: path.join(p.dataDir, 'pair-qr.png') })
+  printPairing({ token: mintPairCode(p.dataDir), port, host: profileCfg.bindHost || DEFAULT_HOST, tlsPort, pngPath: path.join(p.dataDir, 'pair-qr.png') })
   return { created, migrated, migration, skills: installed, profileSkills: installedProfile, dashboard }
 }
 
@@ -916,7 +956,7 @@ export async function runStart({ paths, port, host, tlsPort = null, dnsName = nu
     }
   }
   ensureToken(paths.tokenPath)
-  if (!noQr) printPairing({ token: mintPairCode(paths.dataDir), port, tlsPort, dnsName, pngPath: path.join(paths.dataDir, 'pair-qr.png') })
+  if (!noQr) printPairing({ token: mintPairCode(paths.dataDir), port, host, tlsPort, dnsName, pngPath: path.join(paths.dataDir, 'pair-qr.png') })
   process.env.HM_PORT = String(port)
   process.env.HM_HOST = host
   if (!process.env.HERMES_HOME) process.env.HERMES_HOME = paths.hermesHome
@@ -1009,7 +1049,13 @@ export async function main(argv = process.argv.slice(2)) {
   const port = Number(flags.port) || cfg.servicePort || DEFAULT_PORT
   const tlsPort = Number(flags['tls-port']) || cfg.tlsPort || null
   const dnsName = cfg.tailscaleDns || null
-  const host = typeof flags.host === 'string' ? flags.host : DEFAULT_HOST
+  const host =
+    typeof flags.host === 'string' && flags.host.trim()
+      ? flags.host.trim()
+      : flags.lan
+        ? '0.0.0.0'
+        : cfg.bindHost || DEFAULT_HOST
+  const persistHost = Boolean(flags.lan || (typeof flags.host === 'string' && flags.host.trim()))
   const dryRun = Boolean(flags['dry-run'])
 
   if (!command || command === 'help' || flags.help || flags.h) {
@@ -1033,6 +1079,7 @@ export async function main(argv = process.argv.slice(2)) {
     printPairing({
       token: mintPairCode(paths.dataDir),
       port,
+      host,
       tlsPort,
       dnsName,
       svg: Boolean(flags.svg),
@@ -1047,6 +1094,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   if (command === 'service') {
+    if (sub === 'install' && persistHost && !dryRun) writeBindHost(paths.configPath, host)
     return runService(sub, { paths, port, host, dryRun })
   }
 

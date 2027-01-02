@@ -236,30 +236,42 @@ function sendOutcome(res, out, okStatus = 200, failCode = 'CLI_FAILED') {
    * @returns {Promise<string|null>} 生の JSON 文字列
    */
   let tailscaleCache = { at: 0, json: null }
-  async function tailscaleStatusJson() {
-    const now = Date.now()
-    if (now - tailscaleCache.at < 60_000) return tailscaleCache.json
+  let tailscaleServeCache = { at: 0, json: null }
+  async function runTailscaleProbe(args) {
     const { execFile } = await import('node:child_process')
-    let json = null
     for (const bin of tailscaleCommandCandidates()) {
-      json = await new Promise((resolve) => {
+      const json = await new Promise((resolve) => {
         try {
-          execFile(bin, ['status', '--json'], { timeout: 1500, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) =>
+          execFile(bin, args, { timeout: 1500, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) =>
             resolve(err ? null : String(stdout)),
           )
         } catch {
           resolve(null)
         }
       })
-      if (json) break
+      if (json) return json
     }
+    return null
+  }
+  async function tailscaleStatusJson() {
+    const now = Date.now()
+    if (now - tailscaleCache.at < 60_000) return tailscaleCache.json
+    const json = await runTailscaleProbe(['status', '--json'])
     tailscaleCache = { at: now, json }
+    return json
+  }
+  async function tailscaleServeStatusJson() {
+    const now = Date.now()
+    if (now - tailscaleServeCache.at < 60_000) return tailscaleServeCache.json
+    const json = await runTailscaleProbe(['serve', 'status', '--json'])
+    tailscaleServeCache = { at: now, json }
     return json
   }
 
   return {
     ensureWatchersFresh,
     tailscaleStatusJson,
+    tailscaleServeStatusJson,
     nudgeWatchers,
     invalidateProfilesCache,
     listProfiles,

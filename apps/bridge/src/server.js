@@ -121,6 +121,7 @@ const helpers = createServerHelpers({ cfg, hermes, kanban, repos, capabilities, 
 const {
   ensureWatchersFresh,
   tailscaleStatusJson,
+  tailscaleServeStatusJson,
   nudgeWatchers,
   invalidateProfilesCache,
   listProfiles,
@@ -270,14 +271,14 @@ async function handleApi(req, res, url) {
   // ワンタップ QR ペアリング（SPEC §8.2）。認証済みセッションから 2 台目を迎える。
   // 接続先候補（Tailscale HTTPS / LAN / localhost）と QR(SVG) を返す。
   if (a === 'auth' && b === 'pairing' && req.method === 'GET') {
-    const ts = await tailscaleStatusJson()
-    // QR を短くするため、本トークンではなくワンタイムコードを URL に載せる（10 分・1 回限り）
+    const [ts, tsServe] = await Promise.all([tailscaleStatusJson(), tailscaleServeStatusJson()])
     const minted = pairCodes.mint()
     const info = collectPairing({
       token: minted.code,
       port: cfg.port,
+      bindHost: cfg.host,
       tailscaleJson: ts,
-      // 常駐から Tailscale CLI を叩けない環境の控え（config.json）
+      tailscaleServeJson: tsServe,
       dnsName: cfg.pairing?.tailscaleDns ?? null,
       tlsPort: cfg.pairing?.tlsPort ?? null,
     })
@@ -285,21 +286,20 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       port: cfg.port,
+      bindHost: info.bindHost,
       tlsPort: cfg.pairing?.tlsPort ?? null,
       tailscale: Boolean(info.dnsName),
+      tailscaleServe: info.tailscaleServe,
       dnsName: info.dnsName,
       lanIp: info.lanIp,
+      reachable: info.reachable,
+      loopback: info.loopback,
+      reason: info.reason,
       targets: info.targets,
-      // 手入力フォールバック用の 8 文字ワンタイムコード
       code: minted.code,
-      // 有効期限（ミリ秒エポック）。画面に「あと何分」を出せるようにする
       expiresAt: minted.expiresAt,
-      // フロントはこの行列を canvas に整数ピクセルで描く（SVG の CSS 縮小は半端な
-      // ピクセルになり、スキャナが反応しないため）。`qrSvg` は後方互換で残す。
       qrRows: info.best ? qrRows(info.best.url) : null,
       qrMargin: 4,
-      // 実画像（base64 PNG, 41 モジュール x 7px = 287px = 7px/モジュールの整数倍）。
-      // <img> ならどのブラウザでも canvas と違って確実に合成される。
       qrPng: info.best ? `data:image/png;base64,${qrPng(info.best.url, { scale: 7 }).toString('base64')}` : null,
       qrSvg: info.best ? qrSvg(info.best.url) : null,
     })

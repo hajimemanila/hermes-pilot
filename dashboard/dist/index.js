@@ -65,10 +65,22 @@
       copy: "Copy",
       copied: "Copied",
       steps: [
-        "Turn Tailscale on (or join the same Wi-Fi)",
+        "Verify Tailscale serve is active or enable LAN access (0.0.0.0)",
         "Scan the QR with the camera",
         "It opens signed in — start using it"
       ],
+      pairingUnreachableTitle: "Remote pairing is not enabled yet",
+      pairingLoopbackHint: "The bridge is listening on {host} only, so phones on the same Wi-Fi cannot connect yet.",
+      pairingTailscaleHint: "Tailscale was detected, but `tailscale serve` is not forwarding HTTPS to port {port} yet.",
+      pairingRemediationLan: "Enable LAN access (0.0.0.0) below or run:",
+      pairingRemediationTailscale: "Or keep 127.0.0.1 and publish over Tailscale HTTPS:",
+      enableLanNow: "Enable LAN access & restart service",
+      enablingLan: "Enabling LAN access…",
+      lanAccess: "Allow LAN access (0.0.0.0)",
+      lanAccessHint: "Bind to 0.0.0.0 so devices on the same Wi-Fi can pair. Reinstall/restart the service after saving.",
+      targetReachable: "reachable",
+      targetUnreachable: "not reachable",
+      targetLocalOnly: "this machine only",
       settingsTitle: "Settings",
       settingsLead: "Where the PWA looks for repositories, and how it is reached.",
       scanDirs: "Scan directories",
@@ -210,10 +222,22 @@
       copy: "コピー",
       copied: "コピーしました",
       steps: [
-        "Tailscale をオンにする（または同じ Wi-Fi に接続）",
+        "Tailscale serve を有効にするか、LAN アクセス（0.0.0.0）を有効にする",
         "QR をカメラで読み取る",
         "そのままログイン済みで開きます"
       ],
+      pairingUnreachableTitle: "リモートペアリングがまだ有効になっていません",
+      pairingLoopbackHint: "ブリッジは {host} のみで待受中のため、同じ Wi-Fi のスマホからはまだ接続できません。",
+      pairingTailscaleHint: "Tailscale は検出されましたが、`tailscale serve` がポート {port} へ HTTPS 転送していません。",
+      pairingRemediationLan: "下で LAN アクセス（0.0.0.0）を有効にするか、次を実行してください:",
+      pairingRemediationTailscale: "または 127.0.0.1 のまま Tailscale HTTPS で公開:",
+      enableLanNow: "LAN アクセスを有効にしてサービスを再起動",
+      enablingLan: "LAN アクセスを有効化中…",
+      lanAccess: "LAN アクセスを許可（0.0.0.0）",
+      lanAccessHint: "0.0.0.0 で待受し、同じ Wi-Fi のデバイスからペアリングできるようにします。保存後にサービスの再登録が必要です。",
+      targetReachable: "到達可",
+      targetUnreachable: "到達不可",
+      targetLocalOnly: "このマシンのみ",
       settingsTitle: "設定",
       settingsLead: "PWA がリポジトリを探す場所と、接続方法。",
       scanDirs: "スキャン対象ディレクトリ",
@@ -873,11 +897,18 @@
     var setLiveMsg = liveState[1];
     var wasExpired = useRef(false);
 
+    var lanBusyState = useState(false);
+    var lanBusy = lanBusyState[0];
+    var setLanBusy = lanBusyState[1];
+    var lanNoteState = useState(null);
+    var lanNote = lanNoteState[0];
+    var setLanNote = lanNoteState[1];
+
     var load = useCallback(function () {
       setBusy(true);
       return request("/pairing")
         .then(function (res) {
-          if (res.status === 200 && res.body && res.body.qrPng) {
+          if (res.status === 200 && res.body && res.body.ok) {
             setData(res.body);
             setErr(null);
           } else {
@@ -892,6 +923,33 @@
           setBusy(false);
         });
     }, []);
+
+    function enableLanAccess() {
+      setLanBusy(true);
+      setLanNote(null);
+      request("/config", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ bindHost: "0.0.0.0" })
+      })
+        .then(function (res) {
+          if (!(res.status === 200 && res.body && res.body.ok)) {
+            throw new Error(reasonOf(res, t.failed));
+          }
+          return request("/service/install", { method: "POST" });
+        })
+        .then(function (res) {
+          if (!(res.status === 200 && res.body && res.body.ok)) {
+            throw new Error(reasonOf(res, t.failed));
+          }
+          setLanBusy(false);
+          setTimeout(function () { load(); }, 800);
+        })
+        .catch(function (e) {
+          setLanNote(String((e && e.message) || e));
+          setLanBusy(false);
+        });
+    }
 
     useEffect(function () {
       load();
@@ -948,38 +1006,74 @@
         : data
         ? h(
             "div",
-            { className: "hp-pairing" },
-            h("img", {
-              className: "hp-qr",
-              src: data.qrPng,
-              width: QR_SIZE,
-              height: QR_SIZE,
-              alt: "Hermes Pilot pairing QR code"
-            }),
+            { className: data.qrPng ? "hp-pairing" : "hp-remediation" },
+            data.qrPng
+              ? h("img", {
+                  className: "hp-qr",
+                  src: data.qrPng,
+                  width: QR_SIZE,
+                  height: QR_SIZE,
+                  alt: "Hermes Pilot pairing QR code"
+                })
+              : h(
+                  "div",
+                  { className: "hp-remediation-box", role: "status" },
+                  h("strong", null, t.pairingUnreachableTitle),
+                  data.reason === "tailscale_serve_inactive"
+                    ? h("p", { className: "hp-hint" }, t.pairingTailscaleHint.replace("{port}", String(data.port || 4097)))
+                    : null,
+                  data.loopback || data.reason === "loopback_only"
+                    ? h("p", { className: "hp-hint" }, t.pairingLoopbackHint.replace("{host}", String(data.bindHost || "127.0.0.1")))
+                    : null,
+                  h("p", { className: "hp-hint" }, t.pairingRemediationLan),
+                  h("code", { className: "hp-url" }, "hermes-pilot start --lan"),
+                  h("code", { className: "hp-url" }, "hermes-pilot service install --lan"),
+                  h("p", { className: "hp-hint" }, t.pairingRemediationTailscale),
+                  h("code", { className: "hp-url" }, "tailscale serve --bg http://127.0.0.1:" + String(data.port || 4097)),
+                  h(
+                    "div",
+                    { className: "hp-actions" },
+                    h("button", { type: "button", className: "hp-btn hp-btn-primary", onClick: enableLanAccess, disabled: lanBusy }, lanBusy ? t.enablingLan : t.enableLanNow),
+                    lanNote ? h(StatusRegion, { as: "span", className: "hp-note" }, lanNote) : null
+                  )
+                ),
             h(
               "div",
               { className: "hp-pairing-side" },
-              h(
-                "ol",
-                { className: "hp-steps" },
-                t.steps.map(function (step, i) {
-                  return h("li", { key: "s" + i }, step);
-                })
-              ),
-              h(
-                "p",
-                { className: "hp-expiry" + (minutes ? "" : " hp-expiry-over") },
-                minutes ? t.expiresIn.replace("{n}", String(minutes)) : t.expired
-              ),
+              data.qrPng
+                ? h(
+                    "ol",
+                    { className: "hp-steps" },
+                    t.steps.map(function (step, i) {
+                      return h("li", { key: "s" + i }, step);
+                    })
+                  )
+                : null,
+              data.qrPng
+                ? h(
+                    "p",
+                    { className: "hp-expiry" + (minutes ? "" : " hp-expiry-over") },
+                    minutes ? t.expiresIn.replace("{n}", String(minutes)) : t.expired
+                  )
+                : null,
               h(
                 "ul",
                 { className: "hp-targets" },
                 targets.map(function (target, i) {
                   var url = (target && target.url) || "";
+                  var badge =
+                    target && target.kind === "local"
+                      ? t.targetLocalOnly
+                      : target && target.reachable === true
+                        ? t.targetReachable
+                        : target && target.reachable === false
+                          ? t.targetUnreachable
+                          : null;
                   return h(
                     "li",
                     { key: "t" + i },
                     h("span", { className: "hp-target-label" }, (target && target.label) || url),
+                    badge ? h("span", { className: "hp-badge" }, badge) : null,
                     h("code", { className: "hp-url" }, url),
                     url
                       ? h(
@@ -1032,7 +1126,8 @@
             scanDirs: Array.isArray(cfg.scanDirs) ? cfg.scanDirs.join("\n") : "",
             tlsPort: cfg.tlsPort == null ? "" : String(cfg.tlsPort),
             tailscaleDns: cfg.tailscaleDns || "",
-            servicePort: cfg.servicePort == null ? "" : String(cfg.servicePort)
+            servicePort: cfg.servicePort == null ? "" : String(cfg.servicePort),
+            lanAccess: cfg.bindHost === "0.0.0.0" || cfg.bindHost === "::"
           });
         })
         .catch(function (e) {
@@ -1116,7 +1211,8 @@
         scanDirs: form.scanDirs,
         tlsPort: form.tlsPort === "" ? null : form.tlsPort,
         tailscaleDns: form.tailscaleDns,
-        servicePort: form.servicePort === "" ? null : form.servicePort
+        servicePort: form.servicePort === "" ? null : form.servicePort,
+        bindHost: form.lanAccess ? "0.0.0.0" : "127.0.0.1"
       };
       request("/config", {
         method: "PUT",
@@ -1151,7 +1247,18 @@
         field("scanDirs", t.scanDirs, t.scanDirsHint, "area", true),
         field("servicePort", t.servicePort, null, "text"),
         field("tlsPort", t.tlsPort, t.tlsPortHint, "text"),
-        field("tailscaleDns", t.tailscaleDns, t.tailscaleDnsHint, "text")
+        field("tailscaleDns", t.tailscaleDns, t.tailscaleDnsHint, "text"),
+        h(
+          Field,
+          { label: t.lanAccess, hint: t.lanAccessHint, wide: true },
+          h("input", {
+            type: "checkbox",
+            checked: Boolean(form.lanAccess),
+            onChange: function (e) {
+              setForm(Object.assign({}, form, { lanAccess: e.target.checked }));
+            }
+          })
+        )
       ),
       h(
         "div",
