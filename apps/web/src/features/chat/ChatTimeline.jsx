@@ -16,6 +16,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { DisclosureButton, Icon, Loader, Sheet, fmtBytes, fmtDateTime, relTime } from '../../components/Ui.jsx'
 import { MarkdownBody, PipelineReportCard, ToolRows } from './ChatParts.jsx'
+import { ChatBubbleRecoveryActions } from './ChatForkSheets.jsx'
 import { recentSessions } from '../../lib/chatResume.js'
 import { LATEST_REPORT_ID, isPipelineReport, reportSummaryLine, toEpochMs } from '../../lib/chatReports.js'
 import { isWaiting } from '../../lib/reviewView.js'
@@ -62,6 +63,7 @@ export function ChatReportBanner({
   openSessionSafe,
   profile,
   pilotDefault,
+  activeFork,
 }) {
   return (
     <>
@@ -133,6 +135,23 @@ export function ChatReportBanner({
             : t('chat.readonlyBoardSuffix')}
         </div>
       ) : null}
+      {activeFork?.parentSessionId ? (
+        <div className="chat-fork-banner" role="status">
+          <span className="chat-fork-banner-text">
+            {t('chat.forkedFromLabel', { parent: activeFork.parentTitle || activeFork.parentSessionId })}
+          </span>
+          <button
+            type="button"
+            className="chat-report-btn"
+            onClick={() => {
+              haptic('tap')
+              openSessionSafe(activeFork.parentSessionId, null, activeFork.parentProfile || 'default')
+            }}
+          >
+            {t('chat.openParent')}
+          </button>
+        </div>
+      ) : null}
     </>
   )
 }
@@ -149,6 +168,7 @@ export function ChatBubbleMenu({
   sendText,
   setText,
   taRef,
+  fork,
 }) {
   return (
     <Sheet title={t('chat.bubbleMenuTitle')} onClose={onClose}>
@@ -221,6 +241,19 @@ export function ChatBubbleMenu({
           </span>
         </button>
       </div>
+      <ChatBubbleRecoveryActions
+        menu={menu}
+        blocks={fork?.blocks}
+        readonly={readonly}
+        profile={fork?.profile}
+        pilotDefault={fork?.pilotDefault}
+        profiles={fork?.profiles}
+        forkBusy={fork?.forkBusy}
+        onClose={onClose}
+        onEditFork={fork?.openEditFork}
+        onRegenerate={fork?.regenerateFromMenu}
+        onForkHere={fork?.forkFromMenu}
+      />
       {!readonly ? (
         <>
           <div className="list-head" style={{ marginTop: 12 }}>
@@ -300,7 +333,7 @@ const TimelineReportRow = React.memo(function TimelineReportRow({ report }) {
   )
 })
 
-const TimelineUserRow = React.memo(function TimelineUserRow({ block, isHit, onOpenBubbleMenu }) {
+const TimelineUserRow = React.memo(function TimelineUserRow({ block, blockIndex, isHit, onOpenBubbleMenu }) {
   return (
     <div data-mid={block.mid} className={`msg user${isHit ? ' hit' : ''}`}>
       <div className="bubble">
@@ -334,7 +367,7 @@ const TimelineUserRow = React.memo(function TimelineUserRow({ block, isHit, onOp
             onClick={(e) => {
               e.stopPropagation()
               haptic('tap')
-              onOpenBubbleMenu({ text: block.text, role: 'user', mid: block.mid ?? null })
+              onOpenBubbleMenu({ text: block.text, role: 'user', mid: block.mid ?? null, blockIndex })
             }}
           >
             <Icon name="more" size={14} />
@@ -347,6 +380,7 @@ const TimelineUserRow = React.memo(function TimelineUserRow({ block, isHit, onOp
 
 const TimelineAssistantRow = React.memo(function TimelineAssistantRow({
   block,
+  blockIndex,
   blockKey,
   isHit,
   settleFlash,
@@ -391,7 +425,7 @@ const TimelineAssistantRow = React.memo(function TimelineAssistantRow({
               onClick={(e) => {
                 e.stopPropagation()
                 haptic('tap')
-                onOpenBubbleMenu({ text: block.text, role: 'assistant', mid: block.mid ?? null })
+                onOpenBubbleMenu({ text: block.text, role: 'assistant', mid: block.mid ?? null, blockIndex })
               }}
             >
               <Icon name="more" size={14} />
@@ -678,6 +712,7 @@ const ChatTimelineMemo = React.memo(function ChatTimelineMemo({ scroll, session,
               <TimelineUserRow
                 key={blockKey}
                 block={b}
+                blockIndex={i}
                 isHit={isHit}
                 onOpenBubbleMenu={onOpenBubbleMenu}
               />
@@ -685,6 +720,7 @@ const ChatTimelineMemo = React.memo(function ChatTimelineMemo({ scroll, session,
               <TimelineAssistantRow
                 key={blockKey}
                 block={b}
+                blockIndex={i}
                 blockKey={blockKey}
                 isHit={isHit}
                 settleFlash={Boolean(justSettled && itemIdx === timeline.length - 1)}

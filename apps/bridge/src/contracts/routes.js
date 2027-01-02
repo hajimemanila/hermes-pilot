@@ -122,6 +122,8 @@ export const API_ROUTES = [
 
   // --- 会話・状態 -----------------------------------------------------------
   { method: 'GET', pattern: '/api/sessions', demo: 'mocked' },
+  { method: 'GET', pattern: '/api/sessions/forks', demo: 'mocked', note: 'チャット分岐の親子メタデータ一覧' },
+  { method: 'POST', pattern: '/api/sessions/forks', demo: 'mocked', note: 'チャット分岐の親子メタデータ保存' },
   { method: 'GET', pattern: '/api/sessions/:id/transcript', demo: 'mocked' },
   { method: 'GET', pattern: '/api/live', demo: 'mocked' },
   { method: 'GET', pattern: '/api/asset-log', demo: 'bridge-only' },

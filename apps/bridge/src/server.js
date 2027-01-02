@@ -44,6 +44,7 @@ import {
 } from './pipeline-optimizer.js'
 import { createPairCodes } from './pair-codes.js'
 import { createMemosStore } from './memos.js'
+import { createChatForksStore, handleChatForksApi } from './chat-forks.js'
 import { getCapabilities } from './capabilities.js'
 import { langOf, readForm, readJson, sendError, sendFailure, sendJson } from './http/respond.js'
 import { errorBody } from './api-errors.js'
@@ -83,6 +84,7 @@ const capabilities = getCapabilities()
 // ワンタイム・ペアリングコード（QR を短くするため。SPEC §8.2 の one-time token）
 const pairCodes = createPairCodes(cfg)
 const memos = createMemosStore(cfg.dataDir)
+const chatForks = createChatForksStore(cfg.dataDir)
 const auth = createAuth(cfg, { pairCodes })
 const hermes = createHermesClient(cfg)
 const kanban = createKanban(cfg)
@@ -488,6 +490,10 @@ async function handleApi(req, res, url) {
     return sendOutcome(res, out)
   }
 
+  if (a === 'sessions' && b === 'forks') {
+    return handleChatForksApi({ req, res, chatForks, auth, cfg, writeAllowed, readJson, sendJson, sendError })
+  }
+
   if (a === 'sessions') {
     const limit = Number(url.searchParams.get('limit') ?? 20)
     // タスクタブは全ボード横断なので、チャットも全プロファイル横断にする。
@@ -516,10 +522,12 @@ async function handleApi(req, res, url) {
         }))
       }),
     )
-    const sessions = perProfile
-      .flat()
-      .sort((x, y) => (y.lastActive ?? 0) - (x.lastActive ?? 0))
-      .slice(0, limit)
+    const sessions = chatForks.enrichSessions(
+      perProfile
+        .flat()
+        .sort((x, y) => (y.lastActive ?? 0) - (x.lastActive ?? 0))
+        .slice(0, limit),
+    )
     return sendJson(res, 200, { sessions, profiles: names.filter(Boolean) })
   }
 

@@ -14,6 +14,7 @@ import { SpecSeedSheet } from '../SpecSeedSheet.jsx'
 import { ChatAttachSheets } from './ChatAttachSheets.jsx'
 import { ChatDrawer } from './ChatDrawer.jsx'
 import { ChatBubbleMenu } from './ChatTimeline.jsx'
+import { ChatEditForkSheet } from './ChatForkSheets.jsx'
 
 /**
  * @param {object} args
@@ -60,6 +61,7 @@ export function ChatSheets({
   sid,
   title,
   readonly,
+  fork,
 }) {
   const {
     attachSheet,
@@ -132,6 +134,16 @@ export function ChatSheets({
           sendText={sendText}
           setText={setText}
           taRef={taRef}
+          fork={fork}
+        />
+      ) : null}
+
+      {fork?.editForkDraft ? (
+        <ChatEditForkSheet
+          draft={fork.editForkDraft}
+          onChange={fork.updateEditForkText}
+          onSubmit={fork.submitEditFork}
+          onClose={fork.closeEditFork}
         />
       ) : null}
     </>

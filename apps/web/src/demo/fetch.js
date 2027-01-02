@@ -587,19 +587,61 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
     }
     case 'audit':
       return { lines: ['demo: audit log is generated in memory'] }
-    case 'sessions':
-      return {
-        sessions: [
-          {
-            id: DEMO_SESSION,
-            title: 'Demo — A2B pipeline in four steps',
+    case 'sessions.forks': {
+      if (!Array.isArray(state.chatForks)) state.chatForks = []
+      if (method === 'POST') {
+        const entry = {
+          sessionId: String(payload?.sessionId ?? '').trim(),
+          profile: String(payload?.profile ?? 'default').trim() || 'default',
+          parentSessionId: String(payload?.parentSessionId ?? '').trim(),
+          parentProfile: String(payload?.parentProfile ?? payload?.profile ?? 'default').trim() || 'default',
+          parentTitle: String(payload?.parentTitle ?? '').trim(),
+          kind: String(payload?.kind ?? 'fork'),
+          turnCount: Number(payload?.turnCount ?? 0) || 0,
+          forkedAt: new Date().toISOString(),
+        }
+        state.chatForks = [entry, ...state.chatForks.filter((f) => f.sessionId !== entry.sessionId)]
+        if (!Array.isArray(state.extraDemoSessions)) state.extraDemoSessions = []
+        if (entry.sessionId && !state.extraDemoSessions.some((s) => s.id === entry.sessionId)) {
+          state.extraDemoSessions.unshift({
+            id: entry.sessionId,
+            title: `Fork: ${entry.parentTitle || entry.parentSessionId}`.slice(0, 60),
             source: 'demo',
-            profile: 'demo',
-            messages: 6,
-            updatedAt: state.now,
-          },
-        ],
+            profile: entry.profile,
+            messages: Math.max(2, entry.turnCount + 1),
+            lastActive: Date.now(),
+          })
+        }
+        return { ok: true, fork: entry, demo: true }
       }
+      return { ok: true, forks: state.chatForks, demo: true }
+    }
+    case 'sessions': {
+      const forks = Array.isArray(state.chatForks) ? state.chatForks : []
+      const extra = Array.isArray(state.extraDemoSessions) ? state.extraDemoSessions : []
+      const base = [
+        ...extra,
+        {
+          id: DEMO_SESSION,
+          title: 'Demo — A2B pipeline in four steps',
+          source: 'demo',
+          profile: 'demo',
+          messages: 6,
+          lastActive: state.now,
+          updatedAt: state.now,
+        },
+      ]
+      const sessions = base.map((s) => {
+        const parent = forks.find((f) => f.sessionId === s.id)
+        const children = forks.filter((f) => f.parentSessionId === s.id).length
+        return {
+          ...s,
+          ...(parent ? { fork: parent } : {}),
+          ...(children > 0 ? { forkChildrenCount: children } : {}),
+        }
+      })
+      return { sessions, profiles: ['demo'] }
+    }
     case 'sessions.transcript':
       return {
         ok: true,

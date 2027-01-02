@@ -5,18 +5,32 @@
 import { DEMO_SESSION } from './fixtures.js'
 
 const DEMO_SESSIONS = [{ id: DEMO_SESSION, title: 'Demo — A2B pipeline in four steps', profile: 'demo', message_count: 6 }]
+let demoForkSeq = 0
 
 function rpcResult(method, params) {
   if (method === 'session.list') return { sessions: DEMO_SESSIONS }
   if (method === 'session.resume') {
+    const sid = params?.session_id || DEMO_SESSION
     return {
-      session_id: DEMO_SESSION,
-      resumed: params?.session_id || DEMO_SESSION,
+      session_id: sid,
+      resumed: sid,
       info: { cwd: '/demo/hermes-pilot', model: 'demo' },
-      messages: [],
+      messages: [
+        { role: 'user', text: 'File the batches for the demo spec.', at: Date.now() - 60_000 },
+        {
+          role: 'assistant',
+          text: 'Filed 3 batches. The visual gate is waiting for a redline stamp or an approval.',
+          at: Date.now() - 30_000,
+        },
+      ],
     }
   }
-  if (method === 'session.create') return { session_id: DEMO_SESSION, stored_session_id: DEMO_SESSION }
+  if (method === 'session.create') {
+    demoForkSeq += 1
+    const nextId = params?.title?.startsWith('Fork:') ? `demo-fork-${demoForkSeq}` : DEMO_SESSION
+    return { session_id: nextId, stored_session_id: nextId }
+  }
+  if (method === 'session.interrupt') return { ok: true, session_id: params?.session_id || DEMO_SESSION }
   if (method === 'prompt.submit') return { ok: true, session_id: params?.session_id || DEMO_SESSION }
   return { ok: true }
 }
@@ -170,7 +184,32 @@ export function demoSocket(path = '/ws/chat') {
       }
       if (!msg || msg.id == null) return
       const reply = { jsonrpc: '2.0', id: msg.id, result: rpcResult(msg.method, msg.params) }
-      setTimeout(() => sock.onmessage?.({ data: JSON.stringify(reply) }), 0)
+      setTimeout(() => {
+        sock.onmessage?.({ data: JSON.stringify(reply) })
+        if (msg.method === 'prompt.submit') {
+          const sid = msg.params?.session_id || DEMO_SESSION
+          setTimeout(() => {
+            sock.onmessage?.({
+              data: JSON.stringify({
+                jsonrpc: '2.0',
+                method: 'gateway.event',
+                params: {
+                  type: 'message.delta',
+                  session_id: sid,
+                  payload: { text: 'Forked branch reply: ready to continue from this point.' },
+                },
+              }),
+            })
+            sock.onmessage?.({
+              data: JSON.stringify({
+                jsonrpc: '2.0',
+                method: 'gateway.event',
+                params: { type: 'message.complete', session_id: sid, payload: {} },
+              }),
+            })
+          }, 30)
+        }
+      }, 0)
     },
     close() {
       sock.readyState = 3

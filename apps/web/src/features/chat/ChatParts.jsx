@@ -300,70 +300,95 @@ export function ChatSessionList({
         const isRo = isReadonlySession(s, readonlySessionId)
         const replyLabel = unreadRepliesLabel(badge.unreadReplies)
         return (
-          <button
-            key={key}
-            className={`row${badge.isActive ? ' on' : ''}${isRo ? ' ro' : ''}${
-              badge.unreadReports || pipelineSessionIds.has(String(s.id)) ? ' has-report' : ''
-            }`}
-            title={
-              badge.unreadReports
-                ? t('chat.unreadReportTitle')
-                : replyLabel
-                  ? t('chat.newReplyTitle')
-                  : isRo
-                    ? t('chat.readonlyTitle')
-                    : t('chat.resumableTitle')
-            }
-            onClick={() => onOpenSession(s)}
-          >
-            <span className="row-main">
-              <span className="row-title">
-                {pipelineSessionIds.has(String(s.id)) ? (
-                  <span className="row-report-mark" title={t('chat.pipelineReport')} aria-label={t('chat.pipelineReport')}>
-                    📋
+          <div key={key} className="session-row-wrap">
+            <button
+              type="button"
+              className={`row${badge.isActive ? ' on' : ''}${isRo ? ' ro' : ''}${
+                badge.unreadReports || pipelineSessionIds.has(String(s.id)) ? ' has-report' : ''
+              }`}
+              title={
+                badge.unreadReports
+                  ? t('chat.unreadReportTitle')
+                  : replyLabel
+                    ? t('chat.newReplyTitle')
+                    : isRo
+                      ? t('chat.readonlyTitle')
+                      : t('chat.resumableTitle')
+              }
+              onClick={() => onOpenSession(s)}
+            >
+              <span className="row-main">
+                <span className="row-title">
+                  {pipelineSessionIds.has(String(s.id)) ? (
+                    <span className="row-report-mark" title={t('chat.pipelineReport')} aria-label={t('chat.pipelineReport')}>
+                      📋
+                    </span>
+                  ) : null}
+                  {s.title || s.id}
+                </span>
+                <span className="row-sub session-meta">
+                  <span
+                    className={`row-mode ${isRo ? 'ro' : 'resumable'}`}
+                    title={isRo ? t('chat.readonlyTitle') : t('chat.resumableTitle')}
+                  >
+                    {isRo ? t('chat.readonlyShort') : t('chat.resumableShort')}
                   </span>
-                ) : null}
-                {s.title || s.id}
+                  {foreign ? (
+                    <span className="prof-chip on">{s.profile}</span>
+                  ) : null}
+                  {s.forkChildrenCount ? (
+                    <span
+                      className="fork-branch-chip"
+                      title={t('chat.forkChildrenTitle', { n: s.forkChildrenCount })}
+                    >
+                      ⑂ {s.forkChildrenCount}
+                    </span>
+                  ) : null}
+                  <span>
+                    {s.source ?? 'cli'} {sep()} {s.message_count ?? 0} msg {sep()} {relTime((s.started_at ?? 0) * 1000)}
+                    {s.is_active ? t('chat.runningSuffix') : ''}
+                  </span>
+                </span>
               </span>
-              <span className="row-sub session-meta">
+              {badge.isRunning ? (
                 <span
-                  className={`row-mode ${isRo ? 'ro' : 'resumable'}`}
-                  title={isRo ? t('chat.readonlyTitle') : t('chat.resumableTitle')}
+                  className="row-dot running"
+                  title={t('chat.runningTitle')}
+                  aria-label={t('chat.runningTitle')}
+                />
+              ) : null}
+              {badge.unreadReports ? (
+                <span
+                  className="row-badge done"
+                  title={t('chat.unreadReportTitle')}
+                  aria-label={t('chat.reportAria')}
                 >
-                  {isRo ? t('chat.readonlyShort') : t('chat.resumableShort')}
+                  {badge.unreadReports}
                 </span>
-                {foreign ? (
-                  <span className="prof-chip on">{s.profile}</span>
-                ) : null}
-                <span>
-                  {s.source ?? 'cli'} {sep()} {s.message_count ?? 0} msg {sep()} {relTime((s.started_at ?? 0) * 1000)}
-                  {s.is_active ? t('chat.runningSuffix') : ''}
+              ) : null}
+              {replyLabel ? (
+                <span className="row-badge new" title={t('chat.newReplyTitle')}>
+                  {replyLabel}
                 </span>
-              </span>
-            </span>
-            {badge.isRunning ? (
-              <span
-                className="row-dot running"
-                title={t('chat.runningTitle')}
-                aria-label={t('chat.runningTitle')}
-              />
-            ) : null}
-            {badge.unreadReports ? (
-              <span
-                className="row-badge done"
-                title={t('chat.unreadReportTitle')}
-                aria-label={t('chat.reportAria')}
+              ) : null}
+              <Icon name="chevron" size={16} />
+            </button>
+            {s.fork?.parentSessionId ? (
+              <button
+                type="button"
+                className="fork-parent-link"
+                onClick={() =>
+                  onOpenSession({
+                    id: s.fork.parentSessionId,
+                    profile: s.fork.parentProfile || 'default',
+                  })
+                }
               >
-                {badge.unreadReports}
-              </span>
+                <span aria-hidden="true">⑂</span>{' '}
+                {t('chat.forkedFromLabel', { parent: s.fork.parentTitle || s.fork.parentSessionId })}
+              </button>
             ) : null}
-            {replyLabel ? (
-              <span className="row-badge new" title={t('chat.newReplyTitle')}>
-                {replyLabel}
-              </span>
-            ) : null}
-            <Icon name="chevron" size={16} />
-          </button>
+          </div>
         )
       })}
     </>
