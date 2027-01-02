@@ -530,3 +530,210 @@ test('ActionToast pauses on focus/hover, ignores internal relatedTarget blur, re
   assert.equal(prevented, true)
   assert.equal(events.at(-1), 'commit')
 })
+
+async function createActionToastHarness() {
+  const fullPath = resolve(ROOT, 'apps/web/src/components/Ui.jsx')
+  const src = readFileSync(fullPath, 'utf8')
+  const { code } = await transformWithEsbuild(src, fullPath, {
+    loader: 'jsx',
+    format: 'cjs',
+    jsx: 'transform',
+  })
+  const effects = []
+  const fakeReact = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    forwardRef: (fn) => fn,
+    createContext: (v) => ({ Provider: () => null, _v: v }),
+    useContext: (c) => c?._v,
+    useId: () => 'id-1',
+    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+    useCallback: (fn) => fn,
+    useEffect: (fn) => {
+      effects.push(fn)
+    },
+    useRef: (init) => ({ current: init }),
+  }
+  const module = { exports: {} }
+  vm.runInNewContext(code, {
+    React: fakeReact,
+    require: (id) => {
+      if (id === 'react') return fakeReact
+      if (id === 'react-dom') return { createPortal: (el) => el }
+      if (id === '../i18n/index.js') return { useI18n: () => ({ t: (k) => k }) }
+      return {}
+    },
+    module,
+    exports: module.exports,
+  })
+  return { ActionToast: module.exports.ActionToast, effects }
+}
+
+function findButtonByClass(node, cls) {
+  if (!node || typeof node !== 'object') return null
+  if (node.type === 'button' && String(node.props?.className || '').split(/\s+/).includes(cls)) return node
+  for (const ch of node.children || []) {
+    const found = findButtonByClass(ch, cls)
+    if (found) return found
+  }
+  return null
+}
+
+test('ActionToast initial programmatic auto-focus does not pause undo timer and lets deferred deletion commit', async () => {
+  const { ActionToast, effects } = await createActionToastHarness()
+  const queue = createUndoQueue({ delayMs: 45 })
+  let committed = 0
+  let pauseCalls = 0
+  let focusCalls = 0
+
+  const handle = queue.schedule({
+    commit: async () => {
+      committed += 1
+    },
+  })
+
+  const el = ActionToast({
+    toast: { msg: 'Snippet removed', action: { label: 'Undo', onClick: () => {} }, durationMs: 45, at: 1 },
+    isManual: false,
+    canExtend: true,
+    onPause: () => {
+      pauseCalls += 1
+      handle.pause()
+    },
+    onResume: () => handle.resume(),
+    onCommit: () => handle.flush(),
+  })
+
+  // Attach mock Undo button whose focus() synchronously fires onFocus (as in real DOM)
+  const undoBtnNode = findButtonByClass(el, 'toast-action')
+  assert.ok(undoBtnNode?.props?.ref, 'Undo button ref should be attached')
+  undoBtnNode.props.ref.current = {
+    focus: () => {
+      focusCalls += 1
+      el.props.onFocus()
+    },
+  }
+
+  for (const runEffect of effects) runEffect()
+
+  assert.equal(focusCalls, 1, 'initial auto-focus should focus the Undo button')
+  assert.equal(pauseCalls, 0, 'initial auto-focus must not call onPause')
+  assert.equal(queue.getState().paused, false, 'undo queue must stay running after initial auto-focus')
+
+  await new Promise((r) => setTimeout(r, 80))
+  assert.equal(committed, 1, 'deferred deletion must commit automatically when left idle')
+  assert.equal(queue.hasPending(), false)
+})
+
+test('ActionToast still pauses on hover, internal Tab focus move, and manual re-focus after initial auto-focus, then resumes on exit', async () => {
+  // 1) Hover pause & resume after initial auto-focus
+  {
+    const { ActionToast, effects } = await createActionToastHarness()
+    const queue = createUndoQueue({ delayMs: 45 })
+    let committed = 0
+    const handle = queue.schedule({ commit: async () => { committed += 1 } })
+
+    const el = ActionToast({
+      toast: { msg: 'Repo hidden', action: { label: 'Undo', onClick: () => {} }, durationMs: 45, at: 2 },
+      isManual: false,
+      canExtend: true,
+      onPause: () => handle.pause(),
+      onResume: () => handle.resume(),
+      onCommit: () => handle.flush(),
+    })
+    const undoBtnNode = findButtonByClass(el, 'toast-action')
+    undoBtnNode.props.ref.current = { focus: () => el.props.onFocus() }
+    for (const runEffect of effects) runEffect()
+
+    assert.equal(queue.getState().paused, false)
+    el.props.onMouseEnter()
+    assert.equal(queue.getState().paused, true, 'hovering after auto-focus must pause the timer')
+    await new Promise((r) => setTimeout(r, 75))
+    assert.equal(committed, 0, 'timer must remain paused while hovered')
+
+    el.props.onMouseLeave()
+    assert.equal(queue.getState().paused, false, 'leaving hover after auto-focus must resume the timer')
+    await new Promise((r) => setTimeout(r, 75))
+    assert.equal(committed, 1, 'timer must commit after mouse leaves')
+  }
+
+  // 2) Internal Tab move (Undo -> +20s) pauses, external blur resumes
+  {
+    const { ActionToast, effects } = await createActionToastHarness()
+    const queue = createUndoQueue({ delayMs: 45 })
+    let committed = 0
+    const handle = queue.schedule({ commit: async () => { committed += 1 } })
+
+    const el = ActionToast({
+      toast: { msg: 'Scan folder removed', action: { label: 'Undo', onClick: () => {} }, durationMs: 45, at: 3 },
+      isManual: false,
+      canExtend: true,
+      onPause: () => handle.pause(),
+      onResume: () => handle.resume(),
+      onCommit: () => handle.flush(),
+    })
+    const undoBtnNode = findButtonByClass(el, 'toast-action')
+    undoBtnNode.props.ref.current = { focus: () => el.props.onFocus() }
+    for (const runEffect of effects) runEffect()
+
+    const extendBtn = { id: 'extend-btn' }
+    const outsideEl = { id: 'outside' }
+    const container = { contains: (target) => target === extendBtn }
+
+    // User presses Tab from auto-focused Undo to +20s inside the toast
+    el.props.onBlur({ currentTarget: container, relatedTarget: extendBtn })
+    el.props.onFocus()
+    assert.equal(queue.getState().paused, true, 'Tabbing to another button inside toast must pause timer')
+    await new Promise((r) => setTimeout(r, 75))
+    assert.equal(committed, 0, 'timer must stay paused while user focuses +20s')
+
+    // User Tabs out of the toast
+    el.props.onBlur({ currentTarget: container, relatedTarget: outsideEl })
+    assert.equal(queue.getState().paused, false, 'blurring outside toast must resume timer')
+    await new Promise((r) => setTimeout(r, 75))
+    assert.equal(committed, 1, 'timer must commit after focus leaves toast')
+  }
+
+  // 3) Manual focus from outside pauses, and external blur resumes
+  {
+    const { ActionToast, effects } = await createActionToastHarness()
+    const queue = createUndoQueue({ delayMs: 45 })
+    let committed = 0
+    let resumeCalls = 0
+    const handle = queue.schedule({ commit: async () => { committed += 1 } })
+
+    const el = ActionToast({
+      toast: { msg: 'Snippet removed', action: { label: 'Undo', onClick: () => {} }, durationMs: 45, at: 4 },
+      isManual: false,
+      canExtend: true,
+      onPause: () => handle.pause(),
+      onResume: () => {
+        resumeCalls += 1
+        handle.resume()
+      },
+      onCommit: () => handle.flush(),
+    })
+    const undoBtnNode = findButtonByClass(el, 'toast-action')
+    undoBtnNode.props.ref.current = { focus: () => el.props.onFocus() }
+    for (const runEffect of effects) runEffect()
+
+    const outsideEl = { id: 'outside' }
+    const container = { contains: () => false }
+
+    // Blur away from auto-focused Undo without ever pausing -> should not spuriously call onResume
+    el.props.onBlur({ currentTarget: container, relatedTarget: outsideEl })
+    assert.equal(resumeCalls, 0)
+
+    // User manually tabs back into toast -> pauses
+    el.props.onFocus()
+    assert.equal(queue.getState().paused, true, 'manual focus from outside must pause timer')
+    await new Promise((r) => setTimeout(r, 75))
+    assert.equal(committed, 0)
+
+    // User tabs out -> resumes and commits
+    el.props.onBlur({ currentTarget: container, relatedTarget: outsideEl })
+    assert.equal(resumeCalls, 1)
+    assert.equal(queue.getState().paused, false)
+    await new Promise((r) => setTimeout(r, 75))
+    assert.equal(committed, 1)
+  }
+})

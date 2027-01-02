@@ -1485,10 +1485,19 @@ export function ActionToast({
   const actionBtnRef = useRef(null)
   const hoveringRef = useRef(false)
   const focusWithinRef = useRef(false)
+  const suppressAutoFocusPauseRef = useRef(false)
 
   useEffect(() => {
+    focusWithinRef.current = false
     if (!toast?.action || toast.autoFocus === false) return
-    safeFocusEl(actionBtnRef.current)
+    const btn = actionBtnRef.current
+    if (!btn) return
+    suppressAutoFocusPauseRef.current = true
+    try {
+      safeFocusEl(btn)
+    } finally {
+      suppressAutoFocusPauseRef.current = false
+    }
   }, [toast?.at, toast?.action, toast?.autoFocus])
 
   if (!toast?.action) return null
@@ -1509,6 +1518,10 @@ export function ActionToast({
   }
 
   const handleFocus = () => {
+    if (suppressAutoFocusPauseRef.current) {
+      suppressAutoFocusPauseRef.current = false
+      return
+    }
     focusWithinRef.current = true
     onPause?.()
   }
@@ -1517,8 +1530,9 @@ export function ActionToast({
     if (e.currentTarget && e.relatedTarget && typeof e.currentTarget.contains === 'function') {
       if (e.currentTarget.contains(e.relatedTarget)) return
     }
+    const wasFocusPaused = focusWithinRef.current
     focusWithinRef.current = false
-    if (!hoveringRef.current) onResume?.()
+    if (wasFocusPaused && !hoveringRef.current) onResume?.()
   }
 
   const handleKeyDown = (e) => {
