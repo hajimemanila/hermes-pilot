@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { TERM_ENTER_BYTES, TERM_EXIT_SHORTCUT, isEnterKey, isTermExitKey, termKeyBytes } from '../src/lib/termKey.js'
+import {
+  TERM_ENTER_BYTES,
+  TERM_EXIT_SHORTCUT,
+  TERM_SOFT_KEYS,
+  applyStickyCtrl,
+  isEnterKey,
+  isTermExitKey,
+  termKeyBytes,
+  termSoftKeyBytes,
+} from '../src/lib/termKey.js'
 
 // SPEC-enter-enter-discuss-next-ste Q1/Q2 = A:
 // Enter はターミナルのホストで拾って `\r` を自分で書く。IME 変換中でも実行する。
@@ -69,4 +78,37 @@ test('isTermExitKey は Ctrl+Shift+M と code=KeyM を認識し、他のキー�
     assert.equal(isTermExitKey(e), false, JSON.stringify(e))
   }
   assert.equal(isTermExitKey(), false)
+})
+
+test('TERM_SOFT_KEYS and termSoftKeyBytes map Esc, Tab, and arrow keys to ANSI bytes', () => {
+  const ids = TERM_SOFT_KEYS.map((k) => k.id)
+  assert.deepEqual(ids, ['esc', 'tab', 'ctrl', 'up', 'down', 'left', 'right'])
+
+  assert.equal(termSoftKeyBytes('esc'), '\x1b')
+  assert.equal(termSoftKeyBytes('tab'), '\t')
+  assert.equal(termSoftKeyBytes('up'), '\x1b[A')
+  assert.equal(termSoftKeyBytes('down'), '\x1b[B')
+  assert.equal(termSoftKeyBytes('left'), '\x1b[D')
+  assert.equal(termSoftKeyBytes('right'), '\x1b[C')
+
+  // Sticky Ctrl and unknown/invalid ids emit no immediate bytes
+  assert.equal(termSoftKeyBytes('ctrl'), null)
+  assert.equal(termSoftKeyBytes('unknown'), null)
+  assert.equal(termSoftKeyBytes(''), null)
+  assert.equal(termSoftKeyBytes(), null)
+})
+
+test('applyStickyCtrl converts a single ASCII letter to its control byte and leaves other input unchanged', () => {
+  assert.equal(applyStickyCtrl('a'), '\x01')
+  assert.equal(applyStickyCtrl('c'), '\x03')
+  assert.equal(applyStickyCtrl('C'), '\x03')
+  assert.equal(applyStickyCtrl('d'), '\x04')
+  assert.equal(applyStickyCtrl('l'), '\x0c')
+  assert.equal(applyStickyCtrl('z'), '\x1a')
+  assert.equal(applyStickyCtrl('Z'), '\x1a')
+
+  // Non-letters, multi-char sequences, empty, and non-strings pass through unchanged
+  for (const input of ['', '1', ' ', '\r', '\x1b[A', 'ab', 'あ', null, undefined]) {
+    assert.equal(applyStickyCtrl(input), input, JSON.stringify(input))
+  }
 })

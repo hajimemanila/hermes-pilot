@@ -1,17 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { FormField, Sheet, Spinner, StatusRegion, relTime, useAnnounce } from '../components/Ui.jsx'
+import { FormField, Icon, Sheet, Spinner, StatusRegion, relTime, useAnnounce } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { localizeError } from '../i18n/lang.js'
 import { useI18n } from '../i18n/index.js'
 import { sep } from '../lib/format.js'
+import { filterSearchTabs } from '../lib/shortcuts.js'
 
 /**
  * 全セッション横断検索。
  * ブリッジの `/api/search`（state.db の FTS5 trigram）を叩き、抜粋だけを出す。
  * 行をタップすると、そのセッションをチャットタブで開く。
  */
-export function SearchSheet({ onClose, onOpenSession, notify }) {
+export function SearchSheet({ onClose, onOpenSession, onSelectTab, tabs = [], activeTab = null, notify }) {
   const { t } = useI18n()
   const announce = useAnnounce()
   const [q, setQ] = useState('')
@@ -65,6 +66,7 @@ export function SearchSheet({ onClose, onOpenSession, notify }) {
 
   const hits = res?.hits ?? []
   const errorText = res && !res.ok ? localizeError(res) : ''
+  const matchedTabs = onSelectTab ? filterSearchTabs(tabs, q) : []
 
   return (
     <Sheet title={t('search.title')} onClose={onClose}>
@@ -102,10 +104,44 @@ export function SearchSheet({ onClose, onOpenSession, notify }) {
         )}
       </StatusRegion>
 
+      {matchedTabs.length ? (
+        <div style={{ marginBottom: 10 }}>
+          <div className="list-head" style={{ padding: '4px 4px 6px' }}>
+            <span>{t('search.tabsSection')}</span>
+          </div>
+          <div className="list">
+            {matchedTabs.map((tabItem) => (
+              <button
+                key={tabItem.id}
+                type="button"
+                className="list-item"
+                aria-current={activeTab === tabItem.id ? 'page' : undefined}
+                onClick={() => {
+                  haptic('tap')
+                  onSelectTab(tabItem.id)
+                  onClose?.()
+                }}
+              >
+                {tabItem.icon ? (
+                  <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <Icon name={tabItem.icon} size={18} />
+                  </span>
+                ) : null}
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span className="row-title">{tabItem.label}</span>
+                  <span className="row-sub">{t('search.tabSub')}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="list">
         {hits.map((h) => (
           <button
             key={`${h.profile ?? 'default'}:${h.messageId}`}
+            type="button"
             className="list-item"
             onClick={() => {
               haptic('tap')

@@ -8,7 +8,7 @@ import { haptic } from '../lib/haptic.js'
 import { isMotionReduced, onMotionChange } from '../lib/motion.js'
 import { isSnippetImmediateKey } from '../lib/holdConfirm.js'
 import { readSnippetBars, subscribeSnippetBars } from '../lib/snippetBars.js'
-import { TERM_EXIT_SHORTCUT, isTermExitKey, termKeyBytes } from '../lib/termKey.js'
+import { TERM_EXIT_SHORTCUT, TERM_SOFT_KEYS, applyStickyCtrl, isTermExitKey, termKeyBytes, termSoftKeyBytes } from '../lib/termKey.js'
 import { getFocusableElements } from '../lib/useModalDialog.js'
 import { reconnectDelay } from '../lib/termReconnect.js'
 import { transport } from '../lib/transport.js'
@@ -101,6 +101,8 @@ export function TermPane({ notify, active = true }) {
   const [snippetsError, setSnippetsError] = useState(null)
   const snippetReqRef = useRef(0)
   const [sheet, setSheet] = useState(false)
+  const [ctrlArmed, setCtrlArmed] = useState(false)
+  const ctrlArmedRef = useRef(false)
   const pressRef = useRef({})
   // 帯の表示トグル（SPEC-PILOT-V7 §3.4 / V7-4）。隠してもヘッダの定型ボタン（term.snippets）で開ける
   const [bars, setBars] = useState(() => readSnippetBars())
@@ -237,17 +239,36 @@ export function TermPane({ notify, active = true }) {
     connect()
 
     const sub = term.onData((d) => {
+      let payload = d
+      if (ctrlArmedRef.current) {
+        payload = applyStickyCtrl(d)
+        ctrlArmedRef.current = false
+        setCtrlArmed(false)
+      }
       const ws = wsRef.current
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'in', d }))
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'in', d: payload }))
     })
     const onResize = () => {
+      const prevCols = term.cols
+      const prevRows = term.rows
       try {
         fit.fit()
       } catch {
         /* noop */
       }
       const ws = wsRef.current
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'resize', c: term.cols, r: term.rows }))
+      if (ws?.readyState === WebSocket.OPEN && (term.cols !== prevCols || term.rows !== prevRows || !prevCols)) {
+        ws.send(JSON.stringify({ t: 'resize', c: term.cols, r: term.rows }))
+      }
+    }
+    let resizeObserver = null
+    if (typeof ResizeObserver !== 'undefined' && hostRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        const host = hostRef.current
+        if (!host || host.clientWidth === 0 || host.clientHeight === 0) return
+        onResize()
+      })
+      resizeObserver.observe(hostRef.current)
     }
     /** 復帰・回線復旧時は未接続を即張り直し、OPEN のまま半開きなら ping で生存確認する。 */
     const reconnectNow = (arg = false) => {
@@ -306,6 +327,7 @@ export function TermPane({ notify, active = true }) {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('pageshow', onVisible)
       window.removeEventListener('online', onOnline)
+      resizeObserver?.disconnect()
       sub.dispose()
       const ws = wsRef.current
       wsRef.current = null
@@ -388,7 +410,13 @@ export function TermPane({ notify, active = true }) {
    * 戻ってもキーボードが端末に繋がらない。表示に戻った直後に繋ぎ直す。
    */
   useEffect(() => {
-    if (!active) return undefined
+    if (!active) {
+      if (ctrlArmedRef.current) {
+        ctrlArmedRef.current = false
+        setCtrlArmed(false)
+      }
+      return undefined
+    }
     const focusTimer = setTimeout(() => {
       try {
         termRef.current?.focus()
@@ -457,6 +485,26 @@ export function TermPane({ notify, active = true }) {
       if (sendToPty(s.text, exec)) notify(exec ? t('term.ran', { label: s.label }) : t('term.inserted', { label: s.label }))
     },
     [sendToPty, notify, t],
+  )
+
+  const handleSoftKey = useCallback(
+    (softKey) => {
+      if (softKey.sticky) {
+        const next = !ctrlArmedRef.current
+        ctrlArmedRef.current = next
+        setCtrlArmed(next)
+        haptic('tap')
+        termRef.current?.focus()
+        return
+      }
+      const bytes = termSoftKeyBytes(softKey.id)
+      if (!bytes) return
+      if (writeToPty(bytes)) {
+        haptic('tap')
+      }
+      termRef.current?.focus()
+    },
+    [writeToPty],
   )
 
   const hot = snippets.filter((s) => s.hot)
@@ -541,6 +589,24 @@ export function TermPane({ notify, active = true }) {
         aria-describedby={hintId}
         aria-keyshortcuts={TERM_EXIT_SHORTCUT}
       />
+      <div className="term-keybar" role="toolbar" aria-label={t('term.keybarAria')}>
+        {TERM_SOFT_KEYS.map((k) => {
+          const armed = Boolean(k.sticky && ctrlArmed)
+          return (
+            <button
+              key={k.id}
+              type="button"
+              className={`term-key${armed ? ' is-active' : ''}`}
+              aria-label={t(k.i18nKey)}
+              aria-pressed={k.sticky ? armed : undefined}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => handleSoftKey(k)}
+            >
+              {k.label}
+            </button>
+          )
+        })}
+      </div>
       <div id={hintId} className="term-hint">{t('term.hint')}</div>
 
       {sheet ? (
