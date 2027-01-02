@@ -418,6 +418,8 @@ review/        sheets/, shots/, library/, feed.jsonl, chat-reports.jsonl, task-c
 | `HP_DATA_DIR` | プラグインのデータ先（既定 `~/.hermes/plugin-data/hermes-pilot`） |
 | `HM_DATA` | データ先の完全上書き（開発・検証用） |
 | `HM_PORT` / `HM_HOST` | ブリッジの待受（既定 `4097` / `127.0.0.1`） |
+| `HERMES_BASE` | 上流 Hermes ダッシュボードの URL（既定 `http://127.0.0.1:9119`） |
+| `HERMES_DASHBOARD_SESSION_TOKEN` | ダッシュボード用セッショントークン（`hermes-token` より優先、既定なし） |
 | `HERMES_HOME` | Hermes ホーム（既定 `~/.hermes`。`profiles/<name>` を指した場合はルートに補正） |
 | `HP_PILOT_PROFILE` | Pilot / A2B パイプラインのプロファイル（既定 `mobile`、`config.json` の `pilotProfile` が優先） |
 | `HP_REVIEW_ASSIGNEE` | レビュー回答後の担当プロファイル（`HP_PILOT_PROFILE` のフォールバックも兼ねる。既定 `mobile`） |

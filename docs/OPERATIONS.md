@@ -69,6 +69,7 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 | `HP_REVIEW_ASSIGNEE` | `mobile` | レビュー回答後の担当プロファイル（`HP_PILOT_PROFILE` のフォールバックも兼ねる） |
 | `REVIEW_BOARD` | `mobile` | レビュー対象の既定カンバンボード slug |
 | `HERMES_PLUGINS_DIR` | `$HERMES_HOME/plugins` | `init` がプラグインを配置するベースディレクトリ |
+| `HP_TAILSCALE_BIN` | なし | Tailscale CLI バイナリパスの明示指定（常駐プロセスから自動検出できない環境向け） |
 
 ## 検証スイート
 
@@ -286,7 +287,7 @@ tailscale serve status
 |---|---|---|
 | GET | `/healthz` | 死活（認証不要） |
 | POST | `/api/auth/login` | アプリトークン → セッション Cookie（`HttpOnly` / `SameSite=Strict`） |
-| GET | `/api/auth/pairing` | ペアリング情報。ワンタイムコード（10 分・1 回限り）の URL、`targets`、`qrRows`（21×21）/`qrPng`/`qrSvg`、`expiresAt`。**アプリトークンそのものは載せない** |
+| GET | `/api/auth/pairing` | ペアリング情報。ワンタイムコード（10 分・1 回限り）の URL、`targets`、`qrRows`（QR 型番 3〜4: 29×29〜33×33）/`qrPng`/`qrSvg`、`expiresAt`。**アプリトークンそのものは載せない** |
 | GET | `/api/me` | バージョン確認（`{ ok, version }`） |
 | GET | `/api/capabilities` | OS・サービス管理などの実行環境検出結果（外部 AI CLI の検出はしない） |
 | GET | `/api/overview` | Hermes 状態＋メモリ/ディスク＋実行中タスク数＋ESTOP 状態 |
@@ -396,7 +397,7 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | GET | `/api/search?q=&limit=&hours=` | 全プロファイル・全セッション横断の抜粋検索（読み取り専用） |
 | GET | `/api/discord/session?session_id=` | そのセッションの Discord スレッド |
 | GET | `/api/snippets` / `/api/snippets/term` | 定型スニペット（チャット / 端末。Hot・非表示・カスタム） |
-| PUT | `/api/snippets` / `/api/snippets/term` | マイ定義を保存（チャット / 端末、`~/.hermes/plugin-data/hermes-pilot/snippets.json` 0600） |
+| PUT | `/api/snippets` / `/api/snippets/term` | マイ定義を保存（チャット: `~/.hermes/plugin-data/hermes-pilot/snippets.json`、端末: `~/.hermes/plugin-data/hermes-pilot/term-snippets.json`、ともに 0600） |
 | GET / POST | `/api/memos` | メモ一覧の取得・新規作成 |
 | PATCH / DELETE | `/api/memos/:id` | メモの更新・削除 |
 | GET / POST / DELETE | `/api/repos`, `/api/repos/scan`, `/api/repos/new`, `/api/repos/:id/board`, `/api/repos/:id` | リポジトリ一覧・追加・走査・新規作成・ボード作成・削除（自動検出は hidden へ） |
@@ -486,8 +487,10 @@ kill → launchd が自動復帰（pid 1877）
 
 ```bash
 npm run revoke -- --list   # 発行済み端末の一覧（Cookie の値は出さない）
-npm run revoke             # 全端末をログアウト（トークンはそのまま、再起動不要）
+npm run revoke             # sessions.json の全端末セッションを消去（トークンはそのまま。反映には hermes-pilot service restart または手動停止・再起動が必要）
 ```
+
+ブリッジは起動時に `sessions.json` をメモリへキャッシュするため、`npm run revoke` の失効を反映するには `hermes-pilot service restart`（手動起動の場合はブリッジを停止・再起動）を実行してメモリ上のセッションをクリアする必要があります。
 
 書き込みは 5 秒に 1 回までに抑えてある（`authorized()` のたびにディスクへ書かない）。
 
@@ -550,9 +553,9 @@ conn=ready → kill → conn=closed (t=18.1s) → conn=ready (t=20.0s)   ← リ
 
 ### 定型スニペット
 
-- `GET /api/snippets` … 組み込み14件 + マイ（`hot` がバーに出る）
-- `PUT /api/snippets {custom: [...]}` … マイ定義を保存（最大12件、名前20字・本文400字、`~/.hermes/plugin-data/hermes-pilot/snippets.json` 0600）
-- バーは**5個 + ＋**。タップで入力欄に挿入（送信しない）、**長押し550msで即送信**
+- `GET /api/snippets` … 組み込み15件（既定のバー7件、`HOT_LIMIT = 8`）+ マイ（`hot` がバーに出る）
+- `PUT /api/snippets {custom: [...]}` … マイ定義を保存（最大16件、`CUSTOM_MAX = 16`、名前20字・本文400字、`~/.hermes/plugin-data/hermes-pilot/snippets.json` 0600）
+- バーは**既定7個（最大8個、`HOT_LIMIT = 8`）+ ＋**。タップで入力欄に挿入（送信しない）、**長押し550msで即送信**
 - 挿入時 `{{...}}` は選択状態にする（そのまま打ち替えられる）
 - 長押し送信では**書きかけの下書きを消さない**（`sendText(override)` は `override != null` のとき `setText('')` をしない）
 - マイスニペットは設定タブで追加・削除。保存後 `hm:snippets` イベントでチャット側のバーが即更新される
@@ -581,41 +584,43 @@ conn=ready → kill → conn=closed (t=18.1s) → conn=ready (t=20.0s)   ← リ
 
 ## ターミナルタブの定型コマンド（2026-10-23 追加）
 
-`apps/bridge/src/term-snippets.js` の 21 件。`GET /api/snippets/term` で配る。
+`apps/bridge/src/term-snippets.js` の 15 件。`GET /api/snippets/term` で配る（マイ定義は `~/.hermes/plugin-data/hermes-pilot/term-snippets.json` 0600 に保存）。
 
 - **タップ = 入力欄に挿入のみ**（Enter は送らない）。確認してから自分で Enter
 - **長押し550ms = 実行**。実行時は先に `Ctrl-U`（`\x15`）を送って**入力中の行を捨ててから**流す
   → 打ちかけの文字にコマンドが連結される事故を防ぐ（実測で確認）
 - 破壊的コマンド（再帰削除・pkill・killall・sudo など）は**入れない**。
-  `test/term-snippets.test.js` が禁止パターンとマーカー文字列を機械的に検査する
-- 再起動系は端末 PTY（`ai.hermes.pilot`）が gateway と別プロセスなので、
+  `apps/bridge/test/term-snippets.test.js` が禁止パターンとマーカー文字列を機械的に検査する
+- 再起動系（シート側に分離）は端末 PTY（`ai.hermes.pilot`）が gateway と別プロセスなので、
   **gateway を再起動しても端末と画面は切れない**
 
-### 収録（バー6件 + シート15件）
+### 収録（バー6件 + シート9件）
 
-| バー | 内容 |
+常駐バー（Hot 6）はすべて読み取り専用・無破壊で、任意の作業ディレクトリ（`~`）から実行できるコマンドのみを収録し、再起動・復旧系はシート側に分離している。
+
+| バー（読み取り専用 6 件） | 内容 |
 | --- | --- |
+| Hermes状態 | `hermes status` |
 | GW状態 | `hermes gateway status` |
-| ドレイン解除 | `rm -f ~/.hermes/.drain_request.json && echo ...` |
-| GW再起動 | `hermes gateway restart` |
-| 解除+再起動 | `rm -f <marker> && hermes gateway restart` |
-| DASH再起動 | `launchctl kickstart -k gui/$(id -u)/ai.hermes.dashboard` |
+| カンバン一覧 | `hermes kanban list` |
 | GWログ | `tail -n 80 ~/.hermes/logs/gateway.log` |
+| エラーログ | `tail -n 80 ~/.hermes/logs/errors.log` |
+| 疎通確認 | `curl` で `9119` と `4097`（`/healthz`）の HTTP 応答確認 |
 
-シート: ドレイン状態 / launchd一覧 / エラーログ / GWエラー / 疎通3点 / ポート確認(9119・4097・8787) /
-プロセス / 負荷 / ディスク / PWA再起動 / DSH再起動 / カンバン状態 / git状態 / 版・モデル / drain API状態
+シート（9件）: Pilot状態 / サービス一覧 / ポート確認（9119・4097） / GW再起動 / Pilot再起動 /
+ドレイン解除 / 解除+GW再起動 / ペアリングQR / git状態
 
 ### ドレインで止まる現象の手順
 
-1. 「ドレイン状態」で `~/.hermes/.drain_request.json` の有無を見る（無ければ drain 起因ではない）
-2. あれば「ドレイン解除」→ マーカー削除のみ。gateway はそのまま動き続ける
-3. 解除しても戻らないときは「解除+再起動」
-4. それでも駄目なら「GWログ」「GWエラー」で原因を見る
+1. `~/.hermes/.drain_request.json` の有無を確認する（無ければ drain 起因ではない）
+2. あればシートの「ドレイン解除」→ マーカー削除のみ。gateway はそのまま動き続ける
+3. 解除しても戻らないときはシートの「解除+GW再起動」
+4. それでも駄目ならバーの「GWログ」「エラーログ」で原因を見る
 
 `hermes dashboard --status` は launchd 管理の実体を検出できず "No hermes dashboard or serve processes running." を返すため**スニペットにしていない**。
-代わりに HTTP 疎通（`curl` で 9119 / 4097 / 8787）を「疎通3点」として用意した。
+代わりに HTTP 疎通（`curl` で 9119 / 4097）を「疎通確認」として用意した。
 
-### 実測（390×844 / :8444）
+### 実測（2026-10-23 当時、390×844 / :8444）
 
 ```
 バー: ['GW状態','ドレイン解除','GW再起動','解除+再起動','DASH再起動','GWログ']  シート 21 件
