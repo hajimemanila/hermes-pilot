@@ -8,6 +8,7 @@ import { StyleGachaBar } from './StyleGachaBar.jsx'
  * コールバックだけで描画する。DOM は旧 AutopilotDeck.jsx と同一。
  */
 export const DeckRemixBar = React.memo(function DeckRemixBar({
+  id,
   pending = null,
   noteMode = false,
   noteText = '',
@@ -21,7 +22,7 @@ export const DeckRemixBar = React.memo(function DeckRemixBar({
 }) {
   if (!pending) return null
   return (
-    <div className="ap-remix-bar" role="region" aria-label={t('autopilot.btn.remix')}>
+    <div id={id} className="ap-remix-bar" role="region" aria-label={t('autopilot.btn.remix')}>
       {noteMode ? (
         <form
           className="ap-remix-note-row"

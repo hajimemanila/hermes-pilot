@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import { useI18n } from '../../i18n/index.js'
 import {
@@ -35,6 +35,7 @@ export function AutopilotDeck({
   notify,
 }) {
   const { t } = useI18n()
+  const remixBarId = useId()
   const [index, setIndex] = useState(0)
   const [optIndex, setOptIndex] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
@@ -487,6 +488,7 @@ export function AutopilotDeck({
         annotationsByVariant={annotationsByVariant}
         liveSandbox={liveSandbox}
         remixPending={remixPending}
+        remixBarId={remixBarId}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerEnd={handlePointerEnd}
@@ -498,6 +500,7 @@ export function AutopilotDeck({
       />
 
       <DeckRemixBar
+        id={remixBarId}
         pending={remixPending}
         noteMode={remixNoteMode}
         noteText={remixNoteText}
