@@ -1164,32 +1164,36 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
           }
         />
         <div className="list">
-          {repoList.map((r) => (
-            <div key={r.id} className="row static">
-              <span className="row-main" style={{ minWidth: 0 }}>
-                <span className="row-title">
-                  {r.label}
-                  {r.source === 'custom' ? (
-                    <span className="pill" style={{ marginLeft: 8 }}>
-                      {t('settings.manual')}
-                    </span>
-                  ) : null}
+          {repoList.map((r) => {
+            const repoLabel = String(r.label ?? '').trim()
+            return (
+              <div key={r.id} className="row static">
+                <span className="row-main" style={{ minWidth: 0 }}>
+                  <span className="row-title">
+                    {r.label}
+                    {r.source === 'custom' ? (
+                      <span className="pill" style={{ marginLeft: 8 }}>
+                        {t('settings.manual')}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="row-sub" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {t('settings.repoLine', { path: r.path, source: r.source, count: r.boards?.length ?? 0 })}
+                  </span>
                 </span>
-                <span className="row-sub" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {t('settings.repoLine', { path: r.path, source: r.source, count: r.boards?.length ?? 0 })}
-                </span>
-              </span>
-              <button
-                ref={repoFocus.registerItem(r.id)}
-                type="button"
-                className="link"
-                disabled={repoBusy}
-                onClick={() => hideRepo(r)}
-              >
-                {t('settings.hide')}
-              </button>
-            </div>
-          ))}
+                <button
+                  ref={repoFocus.registerItem(r.id)}
+                  type="button"
+                  className="link"
+                  aria-label={repoLabel ? t('settings.hideRepoAria', { name: repoLabel }) : undefined}
+                  disabled={repoBusy}
+                  onClick={() => hideRepo(r)}
+                >
+                  {t('settings.hide')}
+                </button>
+              </div>
+            )
+          })}
           {!repoList.length ? <div className="empty">{t('settings.reposEmpty')}</div> : null}
         </div>
 
@@ -1197,22 +1201,26 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
           <span>{t('settings.scanDirs')}</span>
         </div>
         <div className="list">
-          {scanDirs.map((d) => (
-            <div key={d} className="row static">
-              <span className="row-main" style={{ minWidth: 0 }}>
-                <span className="row-title mono">{d}</span>
-              </span>
-              <button
-                ref={scanDirFocus.registerItem(d)}
-                type="button"
-                className="link"
-                disabled={repoBusy}
-                onClick={() => removeScanDir(d)}
-              >
-                {t('settings.delete')}
-              </button>
-            </div>
-          ))}
+          {scanDirs.map((d) => {
+            const scanPath = String(d ?? '').trim()
+            return (
+              <div key={d} className="row static">
+                <span className="row-main" style={{ minWidth: 0 }}>
+                  <span className="row-title mono">{d}</span>
+                </span>
+                <button
+                  ref={scanDirFocus.registerItem(d)}
+                  type="button"
+                  className="link"
+                  aria-label={scanPath ? t('settings.deleteScanDirAria', { path: scanPath }) : undefined}
+                  disabled={repoBusy}
+                  onClick={() => removeScanDir(d)}
+                >
+                  {t('settings.delete')}
+                </button>
+              </div>
+            )
+          })}
           {!scanDirs.length ? <div className="empty">{t('settings.scanDirsEmpty')}</div> : null}
         </div>
 
@@ -1451,9 +1459,15 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
           <div className="list">
             {(sessions ?? []).map((s) => (
               <div key={s.id} className="row static">
-                <span className={`dot ${s.active ? 'running' : 'done'}`} />
+                <span className={`dot ${s.active ? 'running' : 'done'}`} aria-hidden="true" />
                 <span className="row-main">
-                  <span className="row-title">{s.title ?? s.id}</span>
+                  <span
+                    className="row-title"
+                    style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', overflow: 'visible' }}
+                  >
+                    <span style={{ overflowWrap: 'anywhere' }}>{s.title ?? s.id}</span>
+                    <span className="pill">{s.active ? t('settings.sessionActive') : t('settings.sessionInactive')}</span>
+                  </span>
                   <span className="row-sub">
                     {s.source} {sep()} {s.messages} msg {sep()} {s.lastActivity ?? ''}
                   </span>
