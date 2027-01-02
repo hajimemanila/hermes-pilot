@@ -75,21 +75,21 @@ git clone から入れる場合も 2) 以降は同じ（`git clone https://githu
 
 | コマンド | 内容 | このツリーでの実測 |
 |---|---|---|
-| `npm test` | 単体・結合テスト（`node:test`） | **1761 件 / 0 fail** |
+| `npm test` | 単体・結合テスト（`node:test`） | **1,800 件以上 / 0 fail**（CI `MIN_TESTS` 下限） |
 | `npm run check:dashboard` | Hermes ダッシュボードのプラグインファイル一致検査（`sync-dashboard.mjs --check`） | exit 0 |
 | `npm run check:sheet-template` | レビューシートテンプレートの a11y トークン・ライブリージョン一致検査（`sync-sheet-template.mjs --check`） | exit 0 |
 | `npm run check:pwa` | PWA 34 項目（manifest・アイコン・マスカブル・Service Worker・viewport） | **34/34** |
 | `npm run check:oauth` | OAuth / 資格情報の境界検査 | **0 違反** |
 | `npm run build` | Vite 本番ビルド（`demo/` 非混入） | exit 0 |
 | `npm run audit:responsive` | 7 viewport（`390×844` / `744×1024` / `768×1024` / `820×1180` / `1180×820` / `844×390` / `640×960`）のレイアウト監査 | 0 違反 |
-| `npm run check:term-enter` | ターミナルの Enter キー＆PTY 入力の回帰検査 | exit 0 |
+| `npm run check:term-enter` | ターミナルの Enter キー・PTY 入力・`screenReaderMode`（`.xterm-accessibility`）・`Ctrl+Shift+M` によるキーボードフォーカス脱出の回帰検査 | exit 0 |
 | `npm run check:coherence` | Layer 2 契約パリティ（16 ルール） | 0 hard fail |
 | `npm run check:cold-install` | クリーンインストール／CLI スモーク検査 | exit 0 |
 | `npm run test:coverage` | 認証・ペアリング 6 モジュールの V8 LCOV 分岐カバレッジ下限検査（`scripts/check-auth-coverage.mjs`） | exit 0 |
 | `npm run audit:deps` | 依存パッケージの high 以上脆弱性検査（`npm audit --audit-level=high`） | exit 0 |
-| `npm run verify` | 上記 11 項目を直列実行（変更時の関門） | exit 0 |
+| `npm run verify` | 上記 12 項目を直列実行（変更時の関門） | exit 0 |
 
-**CI と依存更新:** GitHub Actions（`.github/workflows/ci.yml`）は `main` への push / PR ごとに `test` ジョブ（`ubuntu-latest` / `macos-latest` で `npm test` と結果サマリー検証）と `audit-and-build` ジョブ（`ubuntu-latest` で `npm run audit:deps` と `npm run build`）を自動実行します。Dependabot（`.github/dependabot.yml`）は週次で npm 依存パッケージの minor / patch 更新（および React / xterm / Vite のメジャー更新）をグループ化して PR を作成します。
+**CI と依存更新:** GitHub Actions（`.github/workflows/ci.yml`）は `main` への `push`、`main` 向けの `pull_request`、および手動実行の `workflow_dispatch` で起動し、3 つのジョブを定義しています: `test-ubuntu`（`ubuntu-latest` で `npm test` と結果サマリー下限を検証）、`test-macos`（`macos-latest` で同テストを検証。`main` への `push` と `workflow_dispatch` 時のみ実行し、`pull_request` ではスキップ）、`audit-and-build`（`ubuntu-latest` で `npm run audit:deps` と `npm run build` を実行）。Dependabot（`.github/dependabot.yml`）は週次で npm 依存パッケージの minor / patch 更新（および React / xterm / Vite のメジャー更新）をグループ化して PR を作成します。
 
 ## コヒーレンス診断（汎用 Layer 1＋任意 Layer 2）
 
