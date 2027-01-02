@@ -113,6 +113,12 @@ export const ERROR_MESSAGES = {
   MEMO_EMPTY: 'Note text or checklist is required',
   MEMO_NOT_FOUND: 'Note not found',
 
+  // --- Web Push (push.js / server/api-push.js) ---
+  PUSH_SUBSCRIPTION_INVALID: 'The push subscription is invalid or missing HTTPS endpoint',
+  PUSH_SUBSCRIPTION_LIMIT: 'Maximum number of push devices reached ({max})',
+  PUSH_NO_SUBSCRIPTIONS: 'No subscribed push devices are registered',
+  PUSH_RATE_LIMITED: 'Too many push alerts sent recently. Wait a moment and try again',
+
   // --- git / usage / search / live / transcript（PWA の各シート・差分表示） ---
   NO_GIT_RECORD: 'This task has no Git record yet',
   NO_COMMITS: 'No commits yet',

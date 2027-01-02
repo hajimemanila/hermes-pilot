@@ -120,5 +120,10 @@ export function demoRoute(path) {
     return { name: 'gateway', params }
   }
   if (p === '/api/client-error') return { name: 'clientError', params }
+  if (p === '/api/push/config') return { name: 'push.config', params }
+  if (p === '/api/push/subscribe') return { name: 'push.subscribe', params }
+  if (p === '/api/push/unsubscribe') return { name: 'push.unsubscribe', params }
+  if (p === '/api/push/preferences') return { name: 'push.preferences', params }
+  if (p === '/api/push/test') return { name: 'push.test', params }
   return { name: 'fallback', params }
 }

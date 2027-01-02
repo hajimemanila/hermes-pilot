@@ -74,3 +74,101 @@ self.addEventListener('fetch', (e) => {
     })(),
   )
 })
+
+/** Sanitize a notification deep-link URL to a same-origin path/hash. */
+function normalizePushTargetUrl(raw) {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  if (!s) return '/#inbox'
+  if (s.startsWith('#')) return `/${s}`
+  if (s.startsWith('/') && !s.startsWith('//')) return s
+  try {
+    const parsed = new URL(s, self.location.origin)
+    if (parsed.origin === self.location.origin) {
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`
+    }
+  } catch {
+    /* fall back to inbox */
+  }
+  return '/#inbox'
+}
+
+self.addEventListener('push', (event) => {
+  let data = {}
+  if (event.data) {
+    try {
+      data = event.data.json()
+    } catch {
+      try {
+        data = { body: event.data.text() }
+      } catch {
+        data = {}
+      }
+    }
+  }
+
+  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : 'Hermes Pilot'
+  const body = typeof data.body === 'string' ? data.body.trim() : ''
+  const targetUrl = normalizePushTargetUrl(data.url)
+  const tag = typeof data.tag === 'string' && data.tag.trim() ? data.tag.trim() : 'hermes-pilot-alert'
+  const badgeCount = typeof data.badge === 'number' && Number.isFinite(data.badge) ? Math.max(0, Math.floor(data.badge)) : null
+
+  const options = {
+    body,
+    icon: '/icon-192-v6.png',
+    badge: '/icon-192-v6.png',
+    tag,
+    renotify: true,
+    data: {
+      url: targetUrl,
+      type: typeof data.type === 'string' ? data.type : 'alert',
+    },
+  }
+
+  event.waitUntil(
+    (async () => {
+      try {
+        if (badgeCount !== null && self.navigator) {
+          if (badgeCount > 0 && typeof self.navigator.setAppBadge === 'function') {
+            await self.navigator.setAppBadge(badgeCount)
+          } else if (badgeCount === 0 && typeof self.navigator.clearAppBadge === 'function') {
+            await self.navigator.clearAppBadge()
+          }
+        }
+      } catch {
+        /* OS app badge unsupported */
+      }
+      await self.registration.showNotification(title, options)
+    })(),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification?.close?.()
+  const targetPath = normalizePushTargetUrl(event.notification?.data?.url)
+  const targetUrl = new URL(targetPath, self.location.origin).href
+
+  event.waitUntil(
+    (async () => {
+      const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const client of clientsList) {
+        try {
+          const clientOrigin = new URL(client.url).origin
+          if (clientOrigin !== self.location.origin) continue
+          if (typeof client.postMessage === 'function') {
+            client.postMessage({ type: 'push-navigate', url: targetPath })
+          }
+          if (typeof client.focus === 'function') {
+            await client.focus()
+          }
+          return
+        } catch {
+          /* try next client */
+        }
+      }
+      if (typeof self.clients.openWindow === 'function') {
+        await self.clients.openWindow(targetUrl)
+      }
+    })(),
+  )
+})
+

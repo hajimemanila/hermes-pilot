@@ -16,10 +16,14 @@ export function readDeepLink() {
     const params = new URLSearchParams(window.location.search)
     const hash = window.location.hash.replace(/^#/, '')
     const [hashOpenRaw, hashTaskRaw] = hash.split(':')
-    const hashOpen = hashOpenRaw === 'inbox' || hashOpenRaw === 'chat' ? hashOpenRaw : null
+    const hashOpen =
+      hashOpenRaw === 'inbox' || hashOpenRaw === 'chat' || hashOpenRaw === 'review'
+        ? hashOpenRaw
+        : null
 
     const path = window.location.pathname.replace(/\/+$/, '')
-    const pathOpen = path === '/inbox' ? 'inbox' : path === '/chat' ? 'chat' : null
+    const pathOpen =
+      path === '/inbox' ? 'inbox' : path === '/chat' ? 'chat' : path === '/review' ? 'review' : null
 
     const open = hashOpen || pathOpen || params.get('open')
     if (!open) return null

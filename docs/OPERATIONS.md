@@ -410,6 +410,11 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | GET | `/api/audit?lines=80` | 監査ログ |
 | GET | `/api/asset-log` | アイコン取得ログ（インストール時の実態確認） |
 | POST | `/api/client-error` | 端末側の例外を受け取る（下部ナビ消失などの原因調査用） |
+| GET | `/api/push/config` | VAPID 公開鍵・プッシュ通知設定・登録デバイス数を取得（秘密鍵は返さない） |
+| POST | `/api/push/subscribe` | Web Push 購読情報（HTTPS エンドポイント・鍵）を登録・更新（`push/subscriptions.json`、0600） |
+| POST | `/api/push/unsubscribe` | 指定エンドポイントの Web Push 購読を解除 |
+| PUT | `/api/push/preferences` | プッシュ通知の有効/無効およびカテゴリ別設定（approvals / reviews / pipelines）を更新 |
+| POST | `/api/push/test` | 登録済みデバイスへテスト用 Web Push 通知を送信 |
 | WS | `/ws/chat` | Hermes `/api/ws` への中継（JSON-RPC 素通し） |
 | WS | `/ws/term` | 実 PTY（zsh） |
 
