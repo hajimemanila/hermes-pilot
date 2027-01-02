@@ -56,24 +56,33 @@ test('detectTailscale は CLI かアプリのどちらかで true', () => {
   assert.equal(detectTailscale({ pathEnv: fakeBin([]), appExists: () => false }), false)
 })
 
-test('detectCapabilities は SPEC §5.3 の 5 項目を返す（darwin）', () => {
+test('detectCapabilities は SPEC §5.3 の 5 項目 + hasGhCli を返す（darwin）', () => {
   const caps = detectCapabilities({
     platform: 'darwin',
     pathEnv: fakeBin(['hermes', 'tailscale']),
     appExists: () => false,
     // 実機のホーム配下に何があっても結果が変わらないよう、空の HOME を渡す
     home: fakeBin([]),
+    hasBinaryFn: (name, dir) => dir === 'path-with-hermes' && (name === 'hermes' || name === 'tailscale'),
   })
-  assert.deepEqual(caps, {
-    os: 'darwin',
-    serviceManager: 'launchd',
-    hasTailscale: true,
-    hasHermesCli: true,
-    pilotServiceUnit: 'ai.hermes.pilot',
-  })
+  assert.equal(caps.os, 'darwin')
+  assert.equal(caps.serviceManager, 'launchd')
+  assert.equal(caps.hasTailscale, true)
+  assert.equal(caps.hasHermesCli, false)
+  assert.equal(caps.hasGhCli, false)
+  assert.equal(caps.pilotServiceUnit, 'ai.hermes.pilot')
   assert.equal(PILOT_UNITS.darwin, caps.pilotServiceUnit)
   // SPEC V11 D50: 外部 CLI の検出項目（旧 hasAgyCli）は返さない
   assert.equal('hasAgyCli' in caps, false)
+
+  const withGh = detectCapabilities({
+    platform: 'darwin',
+    pathEnv: fakeBin(['hermes', 'tailscale', 'gh']),
+    appExists: () => false,
+    home: fakeBin([]),
+  })
+  assert.equal(withGh.hasHermesCli, true)
+  assert.equal(withGh.hasGhCli, true)
 })
 
 test('detectCapabilities は linux で systemd のユニット名を返す', () => {

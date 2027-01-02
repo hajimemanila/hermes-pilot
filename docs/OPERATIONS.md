@@ -361,13 +361,14 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | POST | `/api/boards/:slug/tasks` | クイック起票 |
 | POST | `/api/boards/:slug/tasks/bulk-archive` | タスクの一括アーカイブ（実行中はスキップ） |
 | GET | `/api/boards/:slug/tasks/:id` | タスク詳細（events / runs / comments） |
-| GET | `/api/boards/:slug/tasks/:id/diff` | そのタスクのコミット差分（`?file=` で単一ファイル） |
+| GET | `/api/boards/:slug/tasks/:id/diff` | そのタスクのコミット差分（`?file=` で単一ファイル、`&full=1` で全文展開） |
 | GET | `/api/boards/:slug/tasks/:id/worker` | 実行中ワーカーのライブ進捗（フェーズ・feed） |
 | POST | `/api/boards/:slug/tasks/:id/comment` | コメント |
 | POST | `/api/boards/:slug/tasks/:id/unblock` | blocked を `ready` へ戻す |
 | POST | `/api/boards/:slug/tasks/:id/retry` | failed を `ready` へ戻して再実行（任意のフォローアップ指示をコメント保存） |
 | POST | `/api/boards/:slug/tasks/:id/close` | 完了・取消（archive） |
 | POST | `/api/boards/:slug/tasks/:id/abort` | 実行中タスクの中断（reclaim → block） |
+| POST | `/api/boards/:slug/tasks/:id/pr` | タスクブランチを origin へ push し、`gh pr create` で Pull Request を作成 |
 | GET | `/api/inbox` | ボード横断の blocked タスク一覧 |
 | GET | `/api/review` | レビューシート一覧（review / ready / done） |
 | GET | `/api/review/:id/sheet` | シート HTML。**常に** `sandbox` CSP（`sec-fetch-dest` で変わらない）。回答は postMessage で親へ |

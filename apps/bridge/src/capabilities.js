@@ -234,6 +234,7 @@ export function detectCapabilities({
     hasTailscale: detectTailscale({ pathEnv, appExists }),
     // PATH に無くても既知の置き場所（~/.hermes/hermes-agent/.hermes/bin 等）を見る
     hasHermesCli: find('hermes', pathEnv) || cliDirs.some((dir) => find('hermes', dir)),
+    hasGhCli: find('gh', pathEnv) || cliDirs.some((dir) => find('gh', dir)),
     pilotServiceUnit: PILOT_UNITS[platform] ?? DEFAULT_PILOT_UNIT,
   }
 }
