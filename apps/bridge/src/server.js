@@ -290,6 +290,8 @@ async function handleApi(req, res, url) {
       dnsName: info.dnsName,
       lanIp: info.lanIp,
       targets: info.targets,
+      // 手入力フォールバック用の 8 文字ワンタイムコード
+      code: minted.code,
       // 有効期限（ミリ秒エポック）。画面に「あと何分」を出せるようにする
       expiresAt: minted.expiresAt,
       // フロントはこの行列を canvas に整数ピクセルで描く（SVG の CSS 縮小は半端な

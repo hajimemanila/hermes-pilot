@@ -659,6 +659,18 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
   // ペアリング QR（SPEC §8.2）。認証済みセッションから 2 台目を迎える。
   const [pairing, setPairing] = useState(null)
   const [pairBusy, setPairBusy] = useState(false)
+  const [pairNow, setPairNow] = useState(() => Date.now())
+
+  const pairExpiresAt = pairing?.expiresAt ? Number(pairing.expiresAt) : 0
+  useEffect(() => {
+    if (!pairExpiresAt) return undefined
+    setPairNow(Date.now())
+    const id = setInterval(() => setPairNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [pairExpiresAt])
+
+  const pairMinutes = pairExpiresAt ? Math.max(0, Math.ceil((pairExpiresAt - pairNow) / 60000)) : 0
+  const pairExpired = Boolean(pairExpiresAt) && pairMinutes === 0
 
   const openPairing = useCallback(async () => {
     haptic('tap')
@@ -666,6 +678,7 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
     try {
       const d = await api('/api/auth/pairing')
       setPairing(d)
+      setPairNow(Date.now())
     } catch (e) {
       notify?.(e.message)
     } finally {
@@ -680,6 +693,18 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
         notify?.(t('settings.pairingCopied'))
       } catch {
         notify?.(url)
+      }
+    },
+    [notify, t],
+  )
+
+  const copyPairCode = useCallback(
+    async (code) => {
+      try {
+        await navigator.clipboard.writeText(code)
+        notify?.(t('settings.pairingCodeCopied'))
+      } catch {
+        notify?.(code)
       }
     },
     [notify, t],
@@ -1511,6 +1536,33 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
           ) : (
             <div className="empty">{t('settings.pairingEmpty')}</div>
           )}
+          {pairing.code ? (
+            <div className="pair-code-box">
+              <div className="pair-code-main">
+                <span className="row-sub">{t('settings.pairingCodeLabel')}</span>
+                <span className="pair-code-value mono">
+                  {pairing.code.length === 8 ? `${pairing.code.slice(0, 4)} ${pairing.code.slice(4)}` : pairing.code}
+                </span>
+              </div>
+              <button type="button" className="link" onClick={() => copyPairCode(pairing.code)}>
+                {t('settings.pairingCopy')}
+              </button>
+            </div>
+          ) : null}
+          <div className="pair-meta-row">
+            {pairExpiresAt ? (
+              <span className={`pair-expiry${pairExpired ? ' expired' : ''}`} role={pairExpired ? 'alert' : 'status'}>
+                {pairExpired
+                  ? t('settings.pairingExpired')
+                  : t('settings.pairingExpiresIn', { n: pairMinutes })}
+              </span>
+            ) : (
+              <span />
+            )}
+            <button type="button" className="btn ghost" onClick={openPairing} disabled={pairBusy}>
+              {pairBusy ? t('settings.pairingLoading') : t('settings.pairingNewCode')}
+            </button>
+          </div>
           <div className="list" style={{ marginTop: 10 }}>
             {(pairing.targets ?? []).map((target) => (
               <div key={target.url} className="row static">

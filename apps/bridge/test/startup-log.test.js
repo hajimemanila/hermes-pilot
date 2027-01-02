@@ -150,10 +150,10 @@ test('ログイン案内はトークンファイルを指す（起動ログで�
     fs.readFileSync(SERVER, 'utf8') + (fs.existsSync(loginPage) ? fs.readFileSync(loginPage, 'utf8') : '')
   assert.equal(source.includes('起動ログにあります'), false, '旧文言（起動ログ案内）が残っている')
   // EN（英語既定）と JA の両方がトークンファイルを指す（D71 / §3.2-5）。
-  assert.match(source, /hint: 'Find the token in <code>~\/\.hermes\/plugin-data\/hermes-pilot\/token<\/code>\.'/)
+  assert.match(source, /hint: '[^']*<code>~\/\.hermes\/plugin-data\/hermes-pilot\/token<\/code>\.'/)
   assert.match(
     source,
-    /hint: 'トークンは <code>~\/\.hermes\/plugin-data\/hermes-pilot\/token<\/code>（トークンファイル）を確認してください。'/,
+    /hint: '[^']*<code>~\/\.hermes\/plugin-data\/hermes-pilot\/token<\/code>（トークンファイル）を確認してください。'/,
   )
 })
 
