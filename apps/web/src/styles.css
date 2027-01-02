@@ -12,6 +12,7 @@
 @import './styles/lists.css'; /* 355 lines — lists, pick-list (drawer choices), checkbox row, kill switch */
 @import './styles/sheets.css'; /* 151 lines — drawer sheets + detail pane */
 @import './styles/chat.css'; /* 745 lines — chat: header, bubbles, markdown body, composer, snippet bar */
+@import './styles/composer-autocomplete.css'; /* inline @file and /command autocomplete popover */
 @import './styles/attachments.css'; /* 200 lines — attachment rail + attachments inside a bubble */
 @import './styles/git-badges.css'; /* 164 lines — task git badge / diff preview */
 @import './styles/settings.css'; /* 250 lines — terminal, settings cards, pairing QR */

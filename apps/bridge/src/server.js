@@ -32,6 +32,7 @@ import { createTelemetry } from './telemetry.js'
 import { createLive } from './live.js'
 import { createInbox } from './inbox.js'
 import { createRepos, normalizePath } from './repos.js'
+import { createRepoFiles } from './repo-files.js'
 import { archiveSpec, attachRunTaskIds, createSpecs, listSpecs, partitionSpecs, readRuns, readSpecContent, runsPathFor } from './specs.js'
 import { analyzeCoherence } from './coherence.js'
 import { createArchitect } from './architect.js'
@@ -88,6 +89,7 @@ const kanban = createKanban(cfg)
 // リポジトリ（作業ディレクトリ）↔ ボード。一覧は repos.json ＋ 1 階層スキャン
 // ＋ ボードの default_workdir ＋ 直近セッション cwd の統合（SPEC §5.1）
 const repos = createRepos(cfg, { boards: () => kanban.boards() })
+const repoFiles = createRepoFiles()
 // Spec Launchpad（`docs/SPEC-*.md` → バッチ → カンバン一括起票）。SPEC §5.4 / D15④
 const specs = createSpecs(cfg, { tasks: (board) => kanban.tasks(board, { limit: 200 }), listSpecs })
 // Architect（仕様の種 → SPEC / A2B）。ランナーは Hermes Native（`hermes kanban create`）だけ。
@@ -182,6 +184,7 @@ const apiCtx = {
   auth,
   kanban,
   repos,
+  repoFiles,
   specs,
   architect,
   review,

@@ -28,7 +28,9 @@ export function createSpecsApi(ctx = {}) {
     sendFailure,
     readJson,
     langOf,
+    readAllowed,
     writeAllowed,
+    repoFiles,
     archiveSpec,
     partitionSpecs,
     readRuns,
@@ -75,6 +77,27 @@ export function createSpecsApi(ctx = {}) {
       auth.audit({ kind: 'repos.createNew', name: body?.name ?? null, board: r.board?.slug ?? null, ok: Boolean(r.ok) })
       if (!r.ok) return sendFailure(res, r.code === 'CONFLICT' ? 409 : 400, r)
       return sendJson(res, 201, { ...r, repos: repos.list({ force: true }), scanDirs: repos.scanDirs() })
+    }
+    if (b && c === 'files' && req.method === 'GET') {
+      if (readAllowed && !readAllowed('repo-files', cfg.rate?.maxReads ?? 240, cfg.rate?.windowMs)) {
+        return sendError(res, 429, 'RATE_LIMITED')
+      }
+      const repoId = decodeURIComponent(b)
+      const repo = repos.list().find((r) => r.id === repoId)
+      if (!repo?.path) return sendError(res, 404, 'NOT_FOUND', { resource: 'repo' })
+      const q = String(url.searchParams.get('q') ?? '')
+      const rawLimit = url.searchParams.get('limit')
+      const limit = rawLimit != null && rawLimit !== '' ? Number(rawLimit) : undefined
+      const listed = repoFiles
+        ? await repoFiles.list(repo.path, { q, limit })
+        : { files: [], total: 0, truncated: false }
+      return sendJson(res, 200, {
+        ok: true,
+        repo: repo.id,
+        files: listed.files,
+        total: listed.total,
+        truncated: Boolean(listed.truncated),
+      })
     }
     if (b && c === 'board' && req.method === 'POST') {
       if (!writeAllowed(cfg.rate.maxWrites, cfg.rate.windowMs)) {

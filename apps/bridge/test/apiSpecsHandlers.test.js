@@ -31,7 +31,7 @@ function mockRes() {
   }
 }
 
-function makeHarness({ throwCoherence = false, pluginDataDir = '/tmp/plugin-data', repoPath = '/tmp/demo' } = {}) {
+function makeHarness({ throwCoherence = false, pluginDataDir = '/tmp/plugin-data', repoPath = '/tmp/demo', allowReads = true } = {}) {
   let nudges = 0
   let watcherSyncs = 0
   let pilotProfile = 'mobile'
@@ -114,7 +114,15 @@ function makeHarness({ throwCoherence = false, pluginDataDir = '/tmp/plugin-data
     sendFailure,
     readJson: async (req) => req._body ?? {},
     langOf,
+    readAllowed: () => allowReads,
     writeAllowed: () => true,
+    repoFiles: {
+      list: async (_p, { q = '', limit = 50 } = {}) => ({
+        files: ['README.md', 'src/App.jsx'].filter((f) => !q || f.toLowerCase().includes(q.toLowerCase())).slice(0, limit ?? 50),
+        total: 2,
+        truncated: false,
+      }),
+    },
     archiveSpec: (_repoPath, p) => ({ ok: true, path: p, noop: false }),
     partitionSpecs: (all) => ({
       active: all.filter((s) => s.status !== 'archived'),
@@ -192,6 +200,25 @@ test('handleRepos の全ルートが正常系・異常系とも未定義参照�
   assert.deepEqual(removed.json().repos, [{ id: 'demo', label: 'Demo', path: '/tmp/demo' }])
   assert.deepEqual(removed.json().scanDirs, ['/tmp'])
   assert.equal((await invoke(h.api.handleRepos, 'GET', '/api/repos/unknown/sub')).status, 404)
+})
+
+test('GET /api/repos/:id/files は登録済みリポジトリのファイル一覧を返し、未登録は 404・レート超過は 429', async () => {
+  const h = makeHarness()
+
+  const ok = await invoke(h.api.handleRepos, 'GET', '/api/repos/demo/files?q=app&limit=10')
+  assert.equal(ok.status, 200)
+  assert.equal(ok.json().ok, true)
+  assert.equal(ok.json().repo, 'demo')
+  assert.deepEqual(ok.json().files, ['src/App.jsx'])
+
+  const missing = await invoke(h.api.handleRepos, 'GET', '/api/repos/unregistered/files')
+  assert.equal(missing.status, 404)
+  assert.equal(missing.json().code, 'NOT_FOUND')
+
+  const limited = makeHarness({ allowReads: false })
+  const rateRes = await invoke(limited.api.handleRepos, 'GET', '/api/repos/demo/files')
+  assert.equal(rateRes.status, 429)
+  assert.equal(rateRes.json().code, 'RATE_LIMITED')
 })
 
 test('handleSpecs の全ルートがフィルタ・起動・ウォッチャー通知を含め動作する', async () => {

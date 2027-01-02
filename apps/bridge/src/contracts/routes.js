@@ -44,6 +44,7 @@ export const API_ROUTES = [
   { method: 'POST', pattern: '/api/repos', demo: 'bridge-only', note: '追加・scanDirs 更新（書き込み）' },
   { method: 'POST', pattern: '/api/repos/scan', demo: 'bridge-only' },
   { method: 'POST', pattern: '/api/repos/new', demo: 'mocked', note: '新規プロジェクト作成（mkdir + git init + board）' },
+  { method: 'GET', pattern: '/api/repos/:id/files', demo: 'mocked', note: 'リポジトリ内ファイル一覧（@補完用・読み取り専用）' },
   { method: 'POST', pattern: '/api/repos/:id/board', demo: 'bridge-only' },
   { method: 'DELETE', pattern: '/api/repos/:id', demo: 'bridge-only' },
 
