@@ -1606,6 +1606,8 @@
   "tasks.prGhMissingTitle": "GitHub CLI (gh) is unavailable",
   "tasks.prGhMissingHint": "Install gh on the host (https://cli.github.com) and run `gh auth login`, then reload.",
   "tasks.prBranchLabel": "Branch",
+  "tasks.prProtectedBranchWarning": "Cannot push or create a PR directly from main, master, or HEAD. Use a feature branch.",
+  "tasks.prInvalidBranchWarning": "Invalid branch name. Remove leading +/-, colons, spaces, or invalid Git ref characters.",
   "tasks.prTitleLabel": "PR title",
   "tasks.prTitlePlaceholder": "Short summary of this pull request",
   "tasks.prBodyLabel": "Description (optional)",

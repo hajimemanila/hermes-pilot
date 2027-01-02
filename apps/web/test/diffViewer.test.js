@@ -76,6 +76,18 @@ test('TaskDetailSheet wires DiffViewer, full=1 diff expansion, inline comments, 
   assert.match(prSrc, /<HoldButton/)
   assert.match(prSrc, /\/pr`/)
   assert.match(prSrc, /hasGhCli === false/)
+  assert.match(prSrc, /'main'/)
+  assert.match(prSrc, /'master'/)
+  assert.match(prSrc, /'head'/)
+  assert.match(prSrc, /tasks\.prProtectedBranchWarning/)
+  assert.match(prSrc, /tasks\.prInvalidBranchWarning/)
+
+  const en = JSON.parse(read('apps/web/src/i18n/en.json'))
+  const ja = JSON.parse(read('apps/web/src/i18n/ja.json'))
+  for (const key of ['tasks.prProtectedBranchWarning', 'tasks.prInvalidBranchWarning']) {
+    assert.equal(typeof en[key], 'string')
+    assert.equal(typeof ja[key], 'string')
+  }
 
   // Zero new frontend dependencies added to package.json
   assert.deepEqual(Object.keys(pkg.dependencies).sort(), ['@xterm/addon-fit', '@xterm/xterm', 'node-pty', 'ws'])

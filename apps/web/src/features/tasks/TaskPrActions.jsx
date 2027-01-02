@@ -8,6 +8,30 @@ import { api } from '../../api.js'
 import { FormField, HoldButton } from '../../components/Ui.jsx'
 import { useI18n } from '../../i18n/index.js'
 
+const PROTECTED_PR_BRANCHES = new Set(['main', 'master', 'head'])
+
+function classifyBranchBlock(raw) {
+  const trimmed = String(raw ?? '').trim()
+  if (!trimmed) return 'empty'
+  if (PROTECTED_PR_BRANCHES.has(trimmed.toLowerCase())) return 'protected'
+  if (
+    trimmed.startsWith('+') ||
+    trimmed.startsWith('-') ||
+    trimmed.startsWith('/') ||
+    trimmed.endsWith('/') ||
+    trimmed.includes(':') ||
+    trimmed.includes('..') ||
+    trimmed.includes('@{') ||
+    trimmed.includes('//') ||
+    /\s/.test(trimmed) ||
+    trimmed.endsWith('.lock') ||
+    trimmed.endsWith('.')
+  ) {
+    return 'invalid'
+  }
+  return null
+}
+
 /**
  * @param {object} props
  * @param {string} props.board Board slug
@@ -40,10 +64,11 @@ export function TaskPrActions({ board, detail, capabilities, notify }) {
   }, [detail?.id, defaultBranch, defaultTitle])
 
   const ghUnavailable = capabilities && !capabilities.demo && capabilities.hasGhCli === false
-  const canSubmit = !busy && !ghUnavailable && Boolean(branch.trim()) && Boolean(title.trim())
+  const branchBlock = classifyBranchBlock(branch)
+  const canSubmit = !busy && !ghUnavailable && !branchBlock && Boolean(title.trim())
 
   const createPr = async () => {
-    if (!canSubmit) return
+    if (!canSubmit || classifyBranchBlock(branch)) return
     setBusy(true)
     setErrorMsg('')
     setErrorCode('')
@@ -117,6 +142,16 @@ export function TaskPrActions({ board, detail, capabilities, notify }) {
               onChange={(e) => setBranch(e.target.value.slice(0, 120))}
             />
           </FormField>
+
+          {branchBlock === 'protected' || branchBlock === 'invalid' ? (
+            <div className="pr-warning" role="alert">
+              <span>
+                {branchBlock === 'protected'
+                  ? t('tasks.prProtectedBranchWarning')
+                  : t('tasks.prInvalidBranchWarning')}
+              </span>
+            </div>
+          ) : null}
 
           <FormField label={t('tasks.prTitleLabel')}>
             <input

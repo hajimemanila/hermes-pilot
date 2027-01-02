@@ -3,6 +3,19 @@ import { outputOf } from './lib/cli.js'
 import { buildAugmentedPath } from './capabilities.js'
 
 const SAFE_REF_RE = /^[A-Za-z0-9._/@+-]+$/
+const PROTECTED_BRANCHES = new Set(['main', 'master', 'head'])
+
+function isValidGitRefName(ref) {
+  if (!ref) return false
+  if (ref.startsWith('-') || ref.startsWith('+') || ref.startsWith('/') || ref.endsWith('/')) return false
+  if (ref.includes(':') || ref.includes('..') || ref.includes('@{') || ref.includes('//') || /\s/.test(ref)) return false
+  if (ref.endsWith('.lock') || ref.endsWith('.')) return false
+  return SAFE_REF_RE.test(ref)
+}
+
+function isProtectedPrBranch(ref) {
+  return PROTECTED_BRANCHES.has(String(ref ?? '').trim().toLowerCase())
+}
 
 /**
  * Push a task branch to origin and open a GitHub Pull Request via `gh pr create`.
@@ -29,11 +42,17 @@ export async function runPullRequestFlow({
     return { ok: false, code: 'GIT_REPO_MISSING', reason: `The Git repository directory was not found: ${repo}` }
   }
   const rawBranch = String(branch ?? '').trim()
-  if (!rawBranch || rawBranch.startsWith('-') || rawBranch.includes('..') || !SAFE_REF_RE.test(rawBranch)) {
-    return { ok: false, code: 'PR_BRANCH_REQUIRED', reason: 'A valid Git branch name is required to create a pull request' }
+  if (!isValidGitRefName(rawBranch) || isProtectedPrBranch(rawBranch)) {
+    return {
+      ok: false,
+      code: 'PR_BRANCH_REQUIRED',
+      reason: isProtectedPrBranch(rawBranch)
+        ? 'Cannot push or create a pull request directly from a protected branch or detached HEAD'
+        : 'A valid Git branch name is required to create a pull request',
+    }
   }
   const rawBase = String(base ?? '').trim()
-  if (rawBase && (rawBase.startsWith('-') || rawBase.includes('..') || !SAFE_REF_RE.test(rawBase))) {
+  if (rawBase && !isValidGitRefName(rawBase)) {
     return { ok: false, code: 'PR_BRANCH_REQUIRED', reason: 'The base branch name is invalid' }
   }
 
@@ -41,7 +60,7 @@ export async function runPullRequestFlow({
   const prTitle = String(title || subj || rawBranch).trim().slice(0, 200) || rawBranch
   const prBody = String(body ?? '').trim().slice(0, 8000)
 
-  const pushRes = await runImpl('git', ['-C', repo, 'push', '-u', 'origin', rawBranch], {
+  const pushRes = await runImpl('git', ['-C', repo, 'push', '-u', 'origin', '--', `refs/heads/${rawBranch}`], {
     timeoutMs: 30_000,
     maxBuffer: 500_000,
     env: { GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' },
@@ -51,8 +70,8 @@ export async function runPullRequestFlow({
     return { ok: false, code: 'GIT_PUSH_FAILED', reason: detail, branch: rawBranch }
   }
 
-  const ghArgs = ['pr', 'create', '--head', rawBranch, '--title', prTitle, '--body', prBody]
-  if (rawBase) ghArgs.push('--base', rawBase)
+  const ghArgs = ['pr', 'create', `--head=${rawBranch}`, `--title=${prTitle}`, `--body=${prBody}`]
+  if (rawBase) ghArgs.push(`--base=${rawBase}`)
   if (draft) ghArgs.push('--draft')
 
   const ghRes = await runImpl('gh', ghArgs, {

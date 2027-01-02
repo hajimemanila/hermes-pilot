@@ -519,17 +519,14 @@ test('createPullRequest は配列引数で git push と gh pr create を実行�
     assert.equal(ok.url, 'https://github.com/org/repo/pull/99')
     assert.equal(ok.branch, 'feat/diff-pr')
     const pushCall = calls.find((c) => c.bin === 'git' && c.args.includes('push'))
-    assert.deepEqual(pushCall.args, ['-C', repo, 'push', '-u', 'origin', 'feat/diff-pr'])
+    assert.deepEqual(pushCall.args, ['-C', repo, 'push', '-u', 'origin', '--', 'refs/heads/feat/diff-pr'])
     const ghCall = calls.find((c) => c.bin === 'gh')
     assert.deepEqual(ghCall.args, [
       'pr',
       'create',
-      '--head',
-      'feat/diff-pr',
-      '--title',
-      'Add diff viewer',
-      '--body',
-      'Implements colored diffs and PR actions',
+      '--head=feat/diff-pr',
+      '--title=Add diff viewer',
+      '--body=Implements colored diffs and PR actions',
     ])
 
     // 不正ブランチ名は拒否

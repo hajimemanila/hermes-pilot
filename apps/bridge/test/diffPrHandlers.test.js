@@ -4,7 +4,11 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { createBoardsApi } from '../src/server/api-boards.js'
+import { runPullRequestFlow } from '../src/git-pr.js'
 import { langOf, sendError, sendFailure, sendJson } from '../src/http/respond.js'
 
 function mockRes() {
@@ -130,4 +134,72 @@ test('POST /api/boards/:board/tasks/:id/pr enforces writeAllowed, audits kanban.
   const bad = await postPr({})
   assert.equal(bad.status, 400)
   assert.equal(bad.json().code, 'PR_BRANCH_REQUIRED')
+})
+
+test('runPullRequestFlow blocks protected/malformed refs, pins refs/heads push, and uses = option syntax', async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'hm-git-pr-guard-'))
+  try {
+    const calls = []
+    const runImpl = async (bin, args) => {
+      calls.push({ bin, args })
+      if (bin === 'gh') {
+        return { ok: true, code: 0, stdout: 'https://github.com/org/repo/pull/42\n', stderr: '', timedOut: false, bin, args }
+      }
+      return { ok: true, code: 0, stdout: '', stderr: '', timedOut: false, bin, args }
+    }
+
+    const rejected = [
+      '',
+      'main',
+      'MAIN',
+      'master',
+      'HEAD',
+      'head',
+      '+feat/test',
+      '-feat/test',
+      'feat/test:main',
+      'feat..test',
+      'feat@{0}',
+      'feat test',
+      'feat/test/',
+      'feat/test.lock',
+    ]
+    for (const branch of rejected) {
+      const res = await runPullRequestFlow({ repo, branch, title: 'T', body: '', runImpl })
+      assert.equal(res.ok, false, `expected branch "${branch}" to be rejected`)
+      assert.equal(res.code, 'PR_BRANCH_REQUIRED', `expected PR_BRANCH_REQUIRED for "${branch}"`)
+    }
+    assert.equal(calls.length, 0, 'rejected branches must never invoke git or gh')
+
+    // Protected base branch (main) is allowed when pushing a valid feature branch;
+    // leading -- title/body must be bound via --title=... / --body=... to prevent option injection.
+    const ok = await runPullRequestFlow({
+      repo,
+      branch: 'feat/safe-branch',
+      base: 'main',
+      title: '--draft injected title',
+      body: '--web injected body',
+      runImpl,
+    })
+    assert.equal(ok.ok, true)
+    assert.equal(ok.url, 'https://github.com/org/repo/pull/42')
+    assert.equal(calls.length, 2)
+    assert.deepEqual(calls[0], {
+      bin: 'git',
+      args: ['-C', repo, 'push', '-u', 'origin', '--', 'refs/heads/feat/safe-branch'],
+    })
+    assert.deepEqual(calls[1], {
+      bin: 'gh',
+      args: [
+        'pr',
+        'create',
+        '--head=feat/safe-branch',
+        '--title=--draft injected title',
+        '--body=--web injected body',
+        '--base=main',
+      ],
+    })
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true })
+  }
 })

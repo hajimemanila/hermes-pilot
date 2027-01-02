@@ -1606,6 +1606,8 @@
   "tasks.prGhMissingTitle": "GitHub CLI (gh) が利用できません",
   "tasks.prGhMissingHint": "ホストに gh をインストール（https://cli.github.com）し、`gh auth login` を実行してから再読み込みしてください。",
   "tasks.prBranchLabel": "ブランチ",
+  "tasks.prProtectedBranchWarning": "main / master / HEAD から直接 push・PR 作成はできません。作業ブランチ名を指定してください。",
+  "tasks.prInvalidBranchWarning": "ブランチ名が不正です。先頭の +/-、コロン、空白などの不正な文字を取り除いてください。",
   "tasks.prTitleLabel": "PR タイトル",
   "tasks.prTitlePlaceholder": "プルリクエストの要約",
   "tasks.prBodyLabel": "説明（任意）",
