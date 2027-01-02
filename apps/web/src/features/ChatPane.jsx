@@ -307,6 +307,7 @@ export function ChatPane({
     notify,
     rpc,
     sid,
+    storedSid,
     setSid,
     setStoredSid,
     setStoredProfile,

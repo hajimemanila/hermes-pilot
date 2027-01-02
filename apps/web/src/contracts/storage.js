@@ -64,4 +64,6 @@ export const HM_STORAGE = Object.freeze({
   LENS: 'hm.lens',
   /** Undo 確定タイマー設定（`default` / `extended` / `manual`）。 */
   UNDO_TIMING: 'hm.undoTiming',
+  /** 会話ごとの未送信チャット下書き（会話 ID → `{ text, at }` の JSON）。 */
+  CHAT_DRAFTS: 'hm.chatDrafts.v1',
 })
