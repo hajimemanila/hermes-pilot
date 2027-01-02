@@ -37,7 +37,7 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 6px 8px;
   border-top: 1px solid var(--line);
   background: var(--glass);
@@ -52,10 +52,10 @@
 }
 
 .term-key {
-  flex: 1 0 auto;
-  min-width: 40px;
-  min-height: 36px;
-  padding: 0 10px;
+  flex: 1 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
