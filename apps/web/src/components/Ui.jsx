@@ -300,7 +300,7 @@ export function Sheet({ title, onClose, children, historyKey }) {
             <Icon name="close" size={18} />
           </button>
         </div>
-        <div className="sheet-body">{children}</div>
+        <ScrollRegion className="sheet-body" aria-labelledby={titleId}>{children}</ScrollRegion>
       </div>
     </div>
   )
@@ -1237,6 +1237,51 @@ export function useRovingTablist({
 
   return { activeIndex, getTabId, getPanelId, getTabProps, getPanelProps }
 }
+
+/**
+ * 読み取り専用のスクロール可能領域をキーボード操作可能にする共通プリミティブ
+ * （WCAG 2.2 SC 2.1.1 Keyboard / G202, SC 2.4.7 Focus Visible / C45, SC 4.1.2 Name, Role, Value / ARIA11, ARIA14）。
+ * `as` で要素型（既定 `'div'`、パッチ等は `'pre'`）を切り替え、ref をそのまま転送する。
+ * @param {{
+ *   as?: keyof JSX.IntrinsicElements,
+ *   label?: string,
+ *   labelledBy?: string,
+ *   'aria-label'?: string,
+ *   'aria-labelledby'?: string,
+ *   className?: string,
+ *   children?: React.ReactNode,
+ * } & React.HTMLAttributes<HTMLElement>} props
+ */
+export const ScrollRegion = React.forwardRef(function ScrollRegion(
+  {
+    as: Component = 'div',
+    label,
+    labelledBy,
+    'aria-label': ariaLabel,
+    'aria-labelledby': ariaLabelledBy,
+    className = '',
+    children,
+    ...rest
+  },
+  ref,
+) {
+  const resolvedLabelledBy = ariaLabelledBy || labelledBy || undefined
+  const resolvedLabel = resolvedLabelledBy ? undefined : (ariaLabel || label || undefined)
+  const cls = ['scroll-region', className].filter(Boolean).join(' ')
+  return (
+    <Component
+      ref={ref}
+      tabIndex={0}
+      role="region"
+      aria-label={resolvedLabel}
+      aria-labelledby={resolvedLabelledBy}
+      className={cls}
+      {...rest}
+    >
+      {children}
+    </Component>
+  )
+})
 
 /**
  * バイト数・相対時刻・日時は `lib/format.js`（Intl 言語連動・SPEC §6）に移した。

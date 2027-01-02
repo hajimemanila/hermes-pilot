@@ -354,6 +354,9 @@ const TimelineAssistantRow = React.memo(function TimelineAssistantRow({
   toggleToolExpand,
   copyCode,
   copyLabel,
+  codeLabel,
+  codeLangLabel,
+  tableLabel,
   onOpenBubbleMenu,
 }) {
   return (
@@ -377,6 +380,9 @@ const TimelineAssistantRow = React.memo(function TimelineAssistantRow({
               open={Boolean(block.open)}
               onCopyCode={copyCode}
               copyLabel={copyLabel}
+              codeLabel={codeLabel}
+              codeLangLabel={codeLangLabel}
+              tableLabel={tableLabel}
             />
             <button
               type="button"
@@ -561,6 +567,9 @@ const ChatTimelineMemo = React.memo(function ChatTimelineMemo({ scroll, session,
   )
 
   const copyLabel = t('chat.copy')
+  const codeLabel = t('markdown.codeBlock')
+  const codeLangLabel = t('markdown.codeBlockLang')
+  const tableLabel = t('markdown.table')
   const focusId = readonly?.focusId ?? null
   const newestReportKey = reports.length ? reports[reports.length - 1].key : null
 
@@ -683,6 +692,9 @@ const ChatTimelineMemo = React.memo(function ChatTimelineMemo({ scroll, session,
                 toggleToolExpand={toggleToolExpand}
                 copyCode={copyCode}
                 copyLabel={copyLabel}
+                codeLabel={codeLabel}
+                codeLangLabel={codeLangLabel}
+                tableLabel={tableLabel}
                 onOpenBubbleMenu={onOpenBubbleMenu}
               />
             ) : (

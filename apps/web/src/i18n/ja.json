@@ -1487,5 +1487,11 @@
   "autopilot.announce.readyToSubmit": "すべてのカードの判断が完了しました。回答を送信するか、元に戻すで直前のカードを見直せます。",
   "autopilot.flick.peekEnd": "案 {id} の表示に戻りました",
   "autopilot.radar.inspectorAria": "レーダーステーション詳細: {station}",
-  "autopilot.live.stepDrawerAria": "ステップ詳細: {step}"
+  "autopilot.live.stepDrawerAria": "ステップ詳細: {step}",
+  "tasks.resultRegion": "タスクの実行結果",
+  "tasks.patchRegion": "差分パッチ: {file}",
+  "review.workerLogRegion": "ワーカーログ",
+  "markdown.codeBlock": "コードブロック",
+  "markdown.codeBlockLang": "{lang} のコードブロック",
+  "markdown.table": "表"
 }

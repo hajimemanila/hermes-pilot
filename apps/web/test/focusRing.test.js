@@ -195,3 +195,23 @@ test('apps/dashboard/style.css defines shared .hp-root :where(...):focus-visible
     /\.hp-root\s+:where\(button,\s*a,\s*input,\s*textarea,\s*select,\s*summary,\s*\[tabindex\]\):focus-visible\s*\{[^}]*outline:\s*2px\s+solid\s+var\(--hp-primary\);/,
   )
 })
+
+test('tokens.css and chat.css apply inset outline-offset: -2px to focusable scroll regions', () => {
+  const tokensCss = stripComments(fs.readFileSync(path.join(WEB_STYLES_DIR, 'tokens.css'), 'utf8'))
+  const chatCss = stripComments(fs.readFileSync(path.join(WEB_STYLES_DIR, 'chat.css'), 'utf8'))
+
+  const tokensRule = parseTopLevelAndNestedRules(tokensCss).find(
+    ({ selector }) =>
+      selector.includes('.scroll-region:focus-visible') &&
+      selector.includes('.md-table-wrap:focus-visible') &&
+      selector.includes('.sheet-body:focus-visible'),
+  )
+  assert.ok(tokensRule, 'tokens.css must define inset :focus-visible rule for .scroll-region, .md-table-wrap, and .sheet-body')
+  assert.match(tokensRule.body, /outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--focus-ring\);/)
+  assert.match(tokensRule.body, /outline-offset:\s*-2px;/)
+
+  assert.match(
+    chatCss,
+    /\.code-block pre:focus-visible\s*\{[^}]*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--focus-ring\);[^}]*outline-offset:\s*-2px;/,
+  )
+})

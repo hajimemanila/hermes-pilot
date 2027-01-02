@@ -674,9 +674,16 @@ export function useTasksData({
   }, [coherenceView.signature])
   /* バナーの本文（統合 Markdown サマリ）は Markdown として読ませる。 */
   const latestReportBody = useMemo(
-    () => (latestReport?.markdown ? renderMarkdown(reportBodyFor(latestReport)) : null),
+    () =>
+      latestReport?.markdown
+        ? renderMarkdown(reportBodyFor(latestReport), {
+            codeLabel: t('markdown.codeBlock'),
+            codeLangLabel: t('markdown.codeBlockLang'),
+            tableLabel: t('markdown.table'),
+          })
+        : null,
     // lang を依存に入れる（言語を切り替えたら本文も選び直す）
-    [latestReport, lang],
+    [latestReport, lang, t],
   )
   /** バナーの「💬 チャットで次の一手を相談」: App 経由でチャットタブへ渡す（§3.3 ③）。 */
   const discussLatestReport = useCallback(() => {
