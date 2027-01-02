@@ -17,9 +17,36 @@ const MAX_ID_LEN = 128
 const MAX_TITLE_LEN = 160
 const MAX_PROFILE_LEN = 64
 const KINDS = new Set(['edit', 'regenerate', 'fork'])
+const INVALID_ID_CHARS_RE = /[\s\x00-\x1f\x7f]/
 
 function cleanId(raw) {
   return String(raw ?? '').trim().slice(0, MAX_ID_LEN)
+}
+
+/**
+ * Validate a session ID strictly for write operations.
+ * Rejects non-strings, empty/whitespace-only strings, IDs exceeding `MAX_ID_LEN`,
+ * and IDs containing whitespace or ASCII control characters with HTTP 400.
+ *
+ * @param {unknown} raw
+ * @param {'sessionId'|'parentSessionId'} field
+ * @returns {string}
+ */
+function validateSessionId(raw, field) {
+  if (raw === undefined) {
+    throw new ApiError('SESSION_REQUIRED', { field }, 400)
+  }
+  if (typeof raw !== 'string') {
+    throw new ApiError('BAD_REQUEST', { field }, 400)
+  }
+  const trimmed = raw.trim()
+  if (!trimmed) {
+    throw new ApiError('SESSION_REQUIRED', { field }, 400)
+  }
+  if (raw.length > MAX_ID_LEN || INVALID_ID_CHARS_RE.test(raw)) {
+    throw new ApiError('BAD_REQUEST', { field }, 400)
+  }
+  return raw
 }
 
 function cleanProfile(raw) {
@@ -29,6 +56,45 @@ function cleanProfile(raw) {
 
 function sessionKey(profile, sessionId) {
   return `${cleanProfile(profile)}:${cleanId(sessionId)}`
+}
+
+/**
+ * Check whether linking `(profile, sessionId) -> (parentProfile, parentSessionId)`
+ * would introduce a cycle in the persisted fork lineage.
+ * Uses a `visited` set and step cap so pre-existing corrupted cycles never hang.
+ *
+ * @param {Array<object>} existing Existing fork rows (excluding the node being replaced)
+ * @param {string} childKey
+ * @param {string} childId
+ * @param {string} parentKey
+ * @param {string} parentId
+ * @returns {boolean}
+ */
+function createsCycle(existing, childKey, childId, parentKey, parentId) {
+  const parentByKey = new Map()
+  const parentById = new Map()
+  for (const row of existing) {
+    if (!row || typeof row !== 'object') continue
+    const cid = cleanId(row.sessionId)
+    const pid = cleanId(row.parentSessionId)
+    if (!cid || !pid) continue
+    const ck = sessionKey(row.profile, cid)
+    const pk = sessionKey(row.parentProfile ?? row.profile, pid)
+    if (!parentByKey.has(ck)) parentByKey.set(ck, { key: pk, id: pid })
+    if (!parentById.has(cid)) parentById.set(cid, { key: pk, id: pid })
+  }
+
+  const visited = new Set()
+  let cur = { key: parentKey, id: parentId }
+  let steps = 0
+  while (cur && steps <= MAX_FORKS) {
+    if (cur.key === childKey || cur.id === childId) return true
+    if (visited.has(cur.key)) break
+    visited.add(cur.key)
+    steps += 1
+    cur = parentByKey.get(cur.key) ?? parentById.get(cur.id) ?? null
+  }
+  return false
 }
 
 /**
@@ -59,10 +125,10 @@ export function createChatForksStore(dataDir) {
    * @returns {object} Stored fork record
    */
   function record(input = {}) {
-    const sessionId = cleanId(input.sessionId)
-    const parentSessionId = cleanId(input.parentSessionId)
-    if (!sessionId || !parentSessionId) {
-      throw new ApiError('SESSION_REQUIRED', {}, 400)
+    const sessionId = validateSessionId(input.sessionId, 'sessionId')
+    const parentSessionId = validateSessionId(input.parentSessionId, 'parentSessionId')
+    if (sessionId === parentSessionId) {
+      throw new ApiError('BAD_REQUEST', { reason: 'self_reference' }, 400)
     }
     const profile = cleanProfile(input.profile)
     const parentProfile = cleanProfile(input.parentProfile ?? profile)
@@ -81,7 +147,11 @@ export function createChatForksStore(dataDir) {
       forkedAt: new Date().toISOString(),
     }
     const key = sessionKey(profile, sessionId)
-    const existing = readAll().filter((x) => sessionKey(x.profile, x.sessionId) !== key)
+    const parentKey = sessionKey(parentProfile, parentSessionId)
+    const existing = readAll().filter((x) => x && typeof x === 'object' && sessionKey(x.profile, x.sessionId) !== key)
+    if (createsCycle(existing, key, sessionId, parentKey, parentSessionId)) {
+      throw new ApiError('CONFLICT', { reason: 'fork_cycle' }, 409)
+    }
     const next = [entry, ...existing].slice(0, MAX_FORKS)
     writeAll(next)
     return entry
@@ -103,13 +173,17 @@ export function createChatForksStore(dataDir) {
     const childCountsById = new Map()
 
     for (const f of all) {
-      const k = sessionKey(f.profile, f.sessionId)
+      if (!f || typeof f !== 'object') continue
+      const fid = cleanId(f.sessionId)
+      const pid = cleanId(f.parentSessionId)
+      if (!fid || !pid || fid === pid) continue
+      const k = sessionKey(f.profile, fid)
       if (!byKey.has(k)) byKey.set(k, f)
-      if (!byId.has(f.sessionId)) byId.set(f.sessionId, f)
+      if (!byId.has(fid)) byId.set(fid, f)
 
-      const pk = sessionKey(f.parentProfile, f.parentSessionId)
+      const pk = sessionKey(f.parentProfile ?? f.profile, pid)
       childCounts.set(pk, (childCounts.get(pk) ?? 0) + 1)
-      childCountsById.set(f.parentSessionId, (childCountsById.get(f.parentSessionId) ?? 0) + 1)
+      childCountsById.set(pid, (childCountsById.get(pid) ?? 0) + 1)
     }
 
     return sessions.map((s) => {
@@ -151,7 +225,15 @@ export async function handleChatForksApi({ req, res, chatForks, auth, cfg, write
       return sendError(res, 429, 'RATE_LIMITED')
     }
     const body = await readJson(req)
-    const fork = chatForks.record(body ?? {})
+    let fork
+    try {
+      fork = chatForks.record(body ?? {})
+    } catch (err) {
+      if (err instanceof ApiError) {
+        return sendError(res, err.statusCode, err.code, err.params)
+      }
+      throw err
+    }
     auth.audit({
       kind: 'sessions.fork',
       sessionId: fork.sessionId,

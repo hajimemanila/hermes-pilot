@@ -63,11 +63,14 @@
 }
 
 .fork-parent-link {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  box-sizing: border-box;
   gap: 5px;
   margin: -2px 10px 6px 22px;
-  padding: 4px 8px;
+  padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--overlay);
