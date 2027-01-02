@@ -62,4 +62,6 @@ export const HM_STORAGE = Object.freeze({
   AUTOPILOT_RUN: 'hm.autopilotRun.v1',
   /** 表示レンズ（`autopilot` / `cockpit`）。 */
   LENS: 'hm.lens',
+  /** Undo 確定タイマー設定（`default` / `extended` / `manual`）。 */
+  UNDO_TIMING: 'hm.undoTiming',
 })

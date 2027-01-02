@@ -186,3 +186,28 @@ test('TermPane.jsx enables screenReaderMode, wires Ctrl+Shift+M focus exit, and 
   assert.match(en['term.hint'], /Ctrl\+Shift\+M/)
   assert.match(ja['term.hint'], /Ctrl\+Shift\+M/)
 })
+
+test('Ui.jsx exports ActionToast (plain role=region without aria-live), useListRemovalFocus, and resolveRemovalFocusTarget', () => {
+  const ui = read('apps/web/src/components/Ui.jsx')
+  assert.match(ui, /export function ActionToast\s*\(/)
+  assert.match(ui, /export function useListRemovalFocus\s*\(/)
+  assert.match(ui, /export function resolveRemovalFocusTarget\s*\(/)
+
+  const toastFn = ui.slice(ui.indexOf('export function ActionToast('))
+  assert.ok(toastFn.includes('role="region"'))
+  assert.ok(!toastFn.includes('aria-live'), 'ActionToast must not carry aria-live to avoid double announcements with LiveAnnouncer')
+  assert.ok(toastFn.includes('e.currentTarget.contains(e.relatedTarget)'))
+  assert.ok(toastFn.includes("e.key === 'Escape'"))
+})
+
+test('App.jsx announces actionable toasts with Undo control and timing hint via LiveAnnouncer and preserves responsive toast CSS', () => {
+  const app = read('apps/web/src/App.jsx')
+  const navCss = read('apps/web/src/styles/nav.css')
+  assert.ok(app.includes('<ActionToast'))
+  assert.ok(app.includes("t('toast.undoTimedAnnouncement'"))
+  assert.ok(app.includes("t('toast.undoManualAnnouncement'"))
+  assert.ok(app.includes("t('toast.extendedAnnouncement'"))
+  assert.ok(app.includes("announce(announcementText, { politeness: 'polite' })"))
+  assert.match(navCss, /\.toast\.has-action\s*\{[^}]*flex-wrap:\s*wrap/)
+  assert.match(navCss, /\.toast-actions\s*\{[^}]*flex-wrap:\s*wrap/)
+})

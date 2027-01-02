@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { useInstallState, swState } from '../lib/useInstallState.js'
 import { diagnosePwa } from '../lib/pwaDiagnose.js'
-import { AsyncState, FormField, RefreshButton, Sheet, Spinner, ToggleChip, ToggleChipGroup, fmtBytes, fmtDateTime, relTime } from '../components/Ui.jsx'
+import { AsyncState, FormField, RefreshButton, Sheet, Spinner, ToggleChip, ToggleChipGroup, fmtBytes, fmtDateTime, relTime, resolveRemovalFocusTarget, useListRemovalFocus } from '../components/Ui.jsx'
 import { haptic, isHapticEnabled, setHapticEnabled } from '../lib/haptic.js'
 import { getActiveVibe, onVibeChange } from '../lib/vibe.js'
 import { getActiveMotion, onMotionChange, setMotion } from '../lib/motion.js'
@@ -18,7 +18,16 @@ import { BOARD_KEY } from '../lib/repoPicker.js'
 import { sep } from '../lib/format.js'
 import { HM_EVENTS, emitHmEvent } from '../contracts/events.js'
 import { useWakeSync } from '../lib/useWakeSync.js'
-import { UNDO_TOAST_MS, createUndoQueue, resolveResetTargets, restoreAtIndex } from '../lib/undoCommit.js'
+import {
+  UNDO_TOAST_MS,
+  createUndoQueue,
+  getUndoTiming,
+  onUndoTimingChange,
+  resolveResetTargets,
+  resolveUndoDelayMs,
+  restoreAtIndex,
+  setUndoTiming,
+} from '../lib/undoCommit.js'
 import { SnippetsResetPanel } from './SnippetsResetPanel.jsx'
 
 /** 設定タブ（状態参照・ログ・監査・表示設定・SPEC §6.1）。破壊的操作はタスクタブに集約。 */
@@ -52,6 +61,13 @@ const THEME_CHOICES = [
 const VIBE_CHOICES = [
   { value: 'dopamine', key: 'settings.vibeDopamine' },
   { value: 'serotonin', key: 'settings.vibeSerotonin' },
+]
+
+/** Undo タイマーの選択肢（WCAG 2.2 SC 2.2.1 / G180 / G198）。 */
+const UNDO_TIMING_CHOICES = [
+  { value: 'default', key: 'settings.undoTimingDefault' },
+  { value: 'extended', key: 'settings.undoTimingExtended' },
+  { value: 'manual', key: 'settings.undoTimingManual' },
 ]
 
 /**
@@ -106,6 +122,7 @@ function SnippetsSection({ notify, lang, active = true }) {
   const [busy, setBusy] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [resetScope, setResetScope] = useState('chat')
+  const customFocus = useListRemovalFocus()
   const snippetQueueRef = useRef(null)
   if (!snippetQueueRef.current) {
     snippetQueueRef.current = createUndoQueue({ delayMs: UNDO_TOAST_MS })
@@ -220,7 +237,7 @@ function SnippetsSection({ notify, lang, active = true }) {
     if (ok) setEdit(null)
   }
 
-  /** ユーザー定義を削除（楽観的削除＋5秒 Undo トースト後に確定）。 */
+  /** ユーザー定義を削除（楽観的削除＋調整可能 Undo トースト後に確定）。 */
   const removeCustom = (s) => {
     const targetKind = kind
     const targetPath = path
@@ -232,10 +249,13 @@ function SnippetsSection({ notify, lang, active = true }) {
     const customIdx = prevCustom.findIndex((x) => x.id === s.id)
     const allIdx = prevAll.findIndex((x) => x.id === s.id)
     if (customIdx < 0) return
+    const mineIds = mine.map((x) => x.id)
+    const nextFocusKey = resolveRemovalFocusTarget(mineIds, mineIds.indexOf(s.id))
     const removedCustom = prevCustom[customIdx]
     const removedAll = allIdx >= 0 ? prevAll[allIdx] : null
     const nextCustom = prevCustom.filter((x) => x.id !== s.id)
     const nextAll = prevAll.filter((x) => x.id !== s.id)
+    const delayMs = resolveUndoDelayMs(getUndoTiming())
 
     haptic('tap')
     if (edit?.id === s.id) setEdit(null)
@@ -263,6 +283,7 @@ function SnippetsSection({ notify, lang, active = true }) {
     }
 
     const handle = snippetQueueRef.current.schedule({
+      delayMs,
       commit: () => api(targetPath, { method: 'PUT', body: { custom: nextCustom } }),
       rollback,
       onSuccess: (d, { isLatest }) => {
@@ -273,12 +294,17 @@ function SnippetsSection({ notify, lang, active = true }) {
     })
 
     notify(t('settings.snippetRemoved'), {
-      durationMs: UNDO_TOAST_MS,
+      durationMs: delayMs,
+      timerControl: handle,
+      onDismiss: () => customFocus.focusItemOrFallback(nextFocusKey),
+      onExpire: () => customFocus.focusItemOrFallback(nextFocusKey),
       action: {
         label: t('common.undo'),
         onClick: () => {
           haptic('tap')
-          handle.cancel()
+          if (handle.cancel()) {
+            customFocus.focusItemOrFallback(s.id)
+          }
         },
       },
     })
@@ -412,7 +438,7 @@ function SnippetsSection({ notify, lang, active = true }) {
         {!builtin.length ? <div className="empty">{t('settings.snippetsEmpty')}</div> : null}
       </div>
 
-      <div className="list-head">
+      <div className="list-head" ref={customFocus.fallbackRef} tabIndex={-1}>
         <span>{t('settings.customSnippets', { count: custom.length, max: customMax })}</span>
       </div>
       <div className="list">
@@ -447,6 +473,7 @@ function SnippetsSection({ notify, lang, active = true }) {
               {t('settings.snippetEdit')}
             </button>
             <button
+              ref={customFocus.registerItem(s.id)}
               type="button"
               className="link"
               disabled={busy}
@@ -602,11 +629,13 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
   // Vibe Mode と効果音（SPEC-PILOT-V5 §3.1 / D24）。切替はその場で `<html data-vibe>` に効く
   const [vibeMode, setVibeMode] = useState(() => getActiveVibe())
   const [motionMode, setMotionMode] = useState(() => getActiveMotion())
+  const [undoTiming, setUndoTimingState] = useState(() => getUndoTiming())
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled())
   // 帯の表示トグル（SPEC-PILOT-V7 §3.4 / V7-4）。既定は全 ON、切替は保存＋即時反映
   const [bars, setBars] = useState(() => readSnippetBars())
   useEffect(() => onVibeChange(setVibeMode), [])
   useEffect(() => onMotionChange(setMotionMode), [])
+  useEffect(() => onUndoTimingChange(setUndoTimingState), [])
   const motionReduced = motionMode === 'reduced'
 
   // リポジトリ（自動スキャン先・追加・非表示）。SPEC §5.1
@@ -615,6 +644,8 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
   const [scanDraft, setScanDraft] = useState('')
   const [pathDraft, setPathDraft] = useState('')
   const [repoBusy, setRepoBusy] = useState(false)
+  const repoFocus = useListRemovalFocus()
+  const scanDirFocus = useListRemovalFocus()
   const repoQueueRef = useRef(null)
   if (!repoQueueRef.current) {
     repoQueueRef.current = createUndoQueue({ delayMs: UNDO_TOAST_MS })
@@ -690,14 +721,17 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
     [notify],
   )
 
-  /** リポジトリ非表示（楽観的削除＋5秒 Undo トースト後に DELETE を確定）。 */
+  /** リポジトリ非表示（楽観的削除＋調整可能 Undo トースト後に DELETE を確定）。 */
   const hideRepo = useCallback(
     (repo) => {
       const idx = repoList.findIndex((x) => x.id === repo.id)
       if (idx < 0) return
+      const nextFocusKey = resolveRemovalFocusTarget(repoList.map((x) => x.id), idx)
+      const delayMs = resolveUndoDelayMs(getUndoTiming())
       haptic('tap')
       setRepoList((prev) => prev.filter((x) => x.id !== repo.id))
       const handle = repoQueueRef.current.schedule({
+        delayMs,
         commit: () => api(`/api/repos/${encodeURIComponent(repo.id)}`, { method: 'DELETE' }),
         rollback: () => setRepoList((prev) => restoreAtIndex(prev, repo, idx, (x) => x.id === repo.id)),
         onSuccess: (d, { isLatest }) => {
@@ -709,28 +743,36 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
         onError: (e) => notify(e.message),
       })
       notify(t('settings.repoHidden'), {
-        durationMs: UNDO_TOAST_MS,
+        durationMs: delayMs,
+        timerControl: handle,
+        onDismiss: () => repoFocus.focusItemOrFallback(nextFocusKey),
+        onExpire: () => repoFocus.focusItemOrFallback(nextFocusKey),
         action: {
           label: t('common.undo'),
           onClick: () => {
             haptic('tap')
-            handle.cancel()
+            if (handle.cancel()) {
+              repoFocus.focusItemOrFallback(repo.id)
+            }
           },
         },
       })
     },
-    [repoList, notify, t],
+    [repoList, notify, t, repoFocus],
   )
 
-  /** 走査先フォルダの削除（楽観的削除＋5秒 Undo トースト後に確定）。 */
+  /** 走査先フォルダの削除（楽観的削除＋調整可能 Undo トースト後に確定）。 */
   const removeScanDir = useCallback(
     (dir) => {
       const idx = scanDirs.findIndex((x) => x === dir)
       if (idx < 0) return
+      const nextFocusKey = resolveRemovalFocusTarget(scanDirs, idx)
       const nextScanDirs = scanDirs.filter((x) => x !== dir)
+      const delayMs = resolveUndoDelayMs(getUndoTiming())
       haptic('tap')
       setScanDirs(nextScanDirs)
       const handle = scanDirQueueRef.current.schedule({
+        delayMs,
         commit: () => api('/api/repos', { method: 'POST', body: { scanDirs: nextScanDirs } }),
         rollback: () => setScanDirs((prev) => restoreAtIndex(prev, dir, idx, (x) => x === dir)),
         onSuccess: (d, { isLatest }) => {
@@ -742,17 +784,22 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
         onError: (e) => notify(e.message),
       })
       notify(t('settings.scanDirRemoved'), {
-        durationMs: UNDO_TOAST_MS,
+        durationMs: delayMs,
+        timerControl: handle,
+        onDismiss: () => scanDirFocus.focusItemOrFallback(nextFocusKey),
+        onExpire: () => scanDirFocus.focusItemOrFallback(nextFocusKey),
         action: {
           label: t('common.undo'),
           onClick: () => {
             haptic('tap')
-            handle.cancel()
+            if (handle.cancel()) {
+              scanDirFocus.focusItemOrFallback(dir)
+            }
           },
         },
       })
     },
-    [scanDirs, notify, t],
+    [scanDirs, notify, t, scanDirFocus],
   )
 
   const loadAudit = useCallback(
@@ -968,6 +1015,28 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
           </button>
         </div>
 
+        {/* Undo タイマー設定（WCAG 2.2 SC 2.2.1 / G180 / G198） */}
+        <div className="list-head">
+          <span>{t('settings.undoTiming')}</span>
+        </div>
+        <ToggleChipGroup label={t('settings.undoTiming')} style={{ marginBottom: 6 }}>
+          {UNDO_TIMING_CHOICES.map((o) => (
+            <ToggleChip
+              key={o.value}
+              pressed={undoTiming === o.value}
+              onClick={() => {
+                haptic('tap')
+                setUndoTiming(o.value)
+              }}
+            >
+              {t(o.key)}
+            </ToggleChip>
+          ))}
+        </ToggleChipGroup>
+        <p className="row-sub" style={{ marginBottom: 8, lineHeight: 1.6 }}>
+          {t('settings.undoTimingHint')}
+        </p>
+
         <div className="kv" style={{ alignItems: 'center' }}>
           <span>{t('settings.haptics')}</span>
           <button
@@ -1077,7 +1146,7 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
       </section>
 
       {/* 4. リポジトリ管理 */}
-      <section id="sec-repos" className="card settings-card">
+      <section id="sec-repos" className="card settings-card" ref={repoFocus.fallbackRef} tabIndex={-1}>
         <CardHead
           icon="📁"
           title={t('settings.repos', { count: repoList.length })}
@@ -1111,6 +1180,7 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
                 </span>
               </span>
               <button
+                ref={repoFocus.registerItem(r.id)}
                 type="button"
                 className="link"
                 disabled={repoBusy}
@@ -1123,7 +1193,7 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
           {!repoList.length ? <div className="empty">{t('settings.reposEmpty')}</div> : null}
         </div>
 
-        <div className="list-head">
+        <div className="list-head" ref={scanDirFocus.fallbackRef} tabIndex={-1}>
           <span>{t('settings.scanDirs')}</span>
         </div>
         <div className="list">
@@ -1133,6 +1203,7 @@ export function SettingsPane({ overview, notify, refresh, active = true }) {
                 <span className="row-title mono">{d}</span>
               </span>
               <button
+                ref={scanDirFocus.registerItem(d)}
                 type="button"
                 className="link"
                 disabled={repoBusy}
