@@ -456,6 +456,7 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
                   : isFailed
                     ? t('autopilot.radar.xrayFailed')
                     : t('autopilot.radar.xrayQueued')
+                const nudgeText = String(n.text ?? '').trim()
                 return (
                   <div key={n.id} className="ap-xray-row">
                     <span className="ap-xray-file">{n.text}</span>
@@ -464,6 +465,7 @@ export const LiveRadarCard = React.memo(function LiveRadarCard({
                       <button
                         type="button"
                         className="ap-xray-retry"
+                        aria-label={nudgeText ? t('autopilot.nudge.retryAria', { text: nudgeText }) : undefined}
                         onClick={() => {
                           haptic('tap')
                           onSendNudge(n.text, n.id)

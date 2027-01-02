@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { CloseActions } from '../components/CloseActions.jsx'
-import { AsyncState, FormField, Sheet, Spinner, relTime } from '../components/Ui.jsx'
+import { AsyncState, DisclosureButton, FormField, Sheet, Spinner, relTime } from '../components/Ui.jsx'
 import { haptic } from '../lib/haptic.js'
 import { isAnswered } from '../lib/reviewView.js'
 import { localizeError } from '../i18n/lang.js'
@@ -227,13 +227,14 @@ export function InboxSheet({ onClose, notify, onChanged, focusTaskId = null }) {
         ) : null}
 
         {answeredAll.length ? (
-          <button
+          <DisclosureButton
+            expanded={answeredVisible}
             className="btn"
             style={{ width: '100%', marginBottom: 10 }}
             onClick={() => setShowAnswered((v) => !v)}
           >
             {answeredVisible ? t('inbox.hideAnswered') : t('inbox.showAnswered', { n: answeredAll.length })}
-          </button>
+          </DisclosureButton>
         ) : null}
         {answeredVisible ? answered.map((it) => card(it, true)) : null}
       </AsyncState>
