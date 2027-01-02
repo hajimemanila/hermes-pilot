@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { api } from '../api.js'
-import { CardPrimaryAction, CheckItem, FormField, Icon, Loader, RefreshButton, Sheet, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
+import { AlertBanner, CardPrimaryAction, CheckItem, FormField, Icon, Loader, RefreshButton, Sheet, ToggleChip, ToggleChipGroup } from '../components/Ui.jsx'
 import { useI18n } from '../i18n/index.js'
 import { haptic } from '../lib/haptic.js'
 import { draftSnapshot, hasDraftContent, isDraftDirty } from '../lib/memoDraft.js'
@@ -535,23 +535,14 @@ export function MemosPane({ notify, onOpenChat, active = true }) {
         </details>
       ) : null}
 
-      {loading ? <Loader label={t('common.loading')} /> : null}
+      <Loader active={loading} label={t('common.loading')} />
 
-      {!loading && loadError ? (
-        <div className="memos-load-error" role="alert">
-          <span className="memos-load-error-text">{loadError}</span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              haptic('tap')
-              loadAll()
-            }}
-          >
-            {t('common.retry')}
-          </button>
-        </div>
-      ) : null}
+      <AlertBanner
+        message={!loading ? loadError : null}
+        className="memos-load-error"
+        textClassName="memos-load-error-text"
+        onRetry={loadAll}
+      />
 
       {!loading && !loadError && !filteredMemos.length ? <div className="empty">{t('notes.empty')}</div> : null}
 

@@ -172,6 +172,7 @@ function mountMemosPane({ apiImpl, view = 'one' } = {}) {
   const CheckItem = (props) => createElement('CheckItem', props)
   const CardPrimaryAction = (props) => createElement('CardPrimaryAction', props)
   const FormField = (props) => createElement('FormField', props)
+  const AlertBanner = (props) => createElement('AlertBanner', props)
   const Icon = (props) => createElement('Icon', props)
   const Loader = (props) => createElement('Loader', props)
   const Sheet = (props) => createElement('Sheet', props)
@@ -190,7 +191,7 @@ function mountMemosPane({ apiImpl, view = 'one' } = {}) {
       }
     }
     if (id === '../components/Ui.jsx') {
-      return { CardPrimaryAction, CheckItem, FormField, Icon, Loader, RefreshButton, Sheet, ToggleChip, ToggleChipGroup }
+      return { AlertBanner, CardPrimaryAction, CheckItem, FormField, Icon, Loader, RefreshButton, Sheet, ToggleChip, ToggleChipGroup }
     }
     if (id === '../i18n/index.js') return { useI18n: () => ({ t: (k) => k, lang: 'en' }) }
     if (id === '../lib/haptic.js') return { haptic: (kind) => spies.haptics.push(kind) }
@@ -221,13 +222,13 @@ function mountMemosPane({ apiImpl, view = 'one' } = {}) {
 
   const { MemosPane } = mod.exports
   const inst = mount(() => MemosPane({ notify: (m) => spies.notifications.push(m), active: true }))
-  return { inst, spies, RefreshButton, CheckItem }
+  return { inst, spies, AlertBanner, RefreshButton, CheckItem }
 }
 
 test('MemosPane shows load error with Retry instead of notes.empty and returns false to RefreshButton on failure', async () => {
   let failMemos = true
   const sampleMemos = [{ id: 'm1', title: 'Alpha', body: 'Body', pinned: false, checklist: [] }]
-  const { inst, spies, RefreshButton } = mountMemosPane({
+  const { inst, spies, AlertBanner, RefreshButton } = mountMemosPane({
     apiImpl: async (url) => {
       if (url === '/api/memos') {
         if (failMemos) throw new Error('Bridge offline')
@@ -239,10 +240,9 @@ test('MemosPane shows load error with Retry instead of notes.empty and returns f
 
   await new Promise((r) => setTimeout(r, 0))
 
-  const errorBanner = findElements(inst.tree, (el) => el.props?.className === 'memos-load-error')
-  assert.equal(errorBanner.length, 1, 'should render inline error banner on initial failure')
-  assert.equal(errorBanner[0].props.role, 'alert')
-  assert.match(textContent(errorBanner[0]), /Bridge offline/)
+  const errorBanner = findElements(inst.tree, (el) => el.type === AlertBanner && el.props?.className === 'memos-load-error')
+  assert.equal(errorBanner.length, 1, 'should render persistent AlertBanner on initial failure')
+  assert.match(String(errorBanner[0].props.message), /Bridge offline/)
 
   const emptyDivs = findElements(inst.tree, (el) => el.props?.className === 'empty')
   assert.equal(emptyDivs.length, 0, 'must not render notes.empty when loadError is active')
@@ -251,13 +251,14 @@ test('MemosPane shows load error with Retry instead of notes.empty and returns f
   const refreshOk1 = await refreshBtn.props.onRefresh()
   assert.equal(refreshOk1, false, 'loadAll must return false so RefreshButton does not show checkmark')
 
-  // Retry succeeds -> clears error and shows cached memos
+  // Retry succeeds -> clears error (AlertBanner stays mounted with empty message) and shows cached memos
   failMemos = false
-  const retryBtn = findElements(errorBanner[0], (el) => el.type === 'button')[0]
-  retryBtn.props.onClick()
+  errorBanner[0].props.onRetry()
   await new Promise((r) => setTimeout(r, 0))
 
-  assert.equal(findElements(inst.tree, (el) => el.props?.className === 'memos-load-error').length, 0)
+  const clearedBanner = findElements(inst.tree, (el) => el.type === AlertBanner && el.props?.className === 'memos-load-error')
+  assert.equal(clearedBanner.length, 1, 'AlertBanner must stay persistently mounted when error clears')
+  assert.equal(clearedBanner[0].props.message, null)
   assert.equal(findElements(inst.tree, (el) => el.type === 'article').length, 1)
 
   // Subsequent refresh fails -> keeps cached memos, shows error, and returns false
@@ -265,7 +266,9 @@ test('MemosPane shows load error with Retry instead of notes.empty and returns f
   const refreshBtnAfter = findElements(inst.tree, (el) => el.type === RefreshButton)[0]
   const refreshOk2 = await refreshBtnAfter.props.onRefresh()
   assert.equal(refreshOk2, false)
-  assert.equal(findElements(inst.tree, (el) => el.props?.className === 'memos-load-error').length, 1)
+  const retryBanner = findElements(inst.tree, (el) => el.type === AlertBanner && el.props?.className === 'memos-load-error')
+  assert.equal(retryBanner.length, 1)
+  assert.match(String(retryBanner[0].props.message), /Bridge offline/)
   assert.equal(findElements(inst.tree, (el) => el.type === 'article').length, 1, 'cached memos must be preserved')
 })
 
@@ -351,6 +354,7 @@ test('MemosPane togglePin and toggleChecklistItem roll back only the failed memo
 function mountAutopilotView({ apiImpl, initialStageAct = 'live', initialTasks = [{ id: 't1', status: 'running' }] } = {}) {
   const { ReactStub, mount } = createHookRunner()
   const spies = { haptics: [], notifications: [], apiCalls: [], anchorsWritten: [] }
+  const AlertBanner = (props) => createElement('AlertBanner', props)
   const LiveStudioCard = (props) => createElement('LiveStudioCard', props)
   const AutopilotProjectBar = (props) => createElement('AutopilotProjectBar', props)
   const AutopilotProjectSheet = (props) => createElement('AutopilotProjectSheet', props)
@@ -369,6 +373,7 @@ function mountAutopilotView({ apiImpl, initialStageAct = 'live', initialTasks = 
         },
       }
     }
+    if (id === '../../components/Ui.jsx') return { AlertBanner }
     if (id === '../../contracts/events.js') return { HM_EVENTS: { MEMOS_CHANGED: 'hm:memos' }, emitHmEvent: () => {} }
     if (id === '../../contracts/storage.js') return { HM_STORAGE: { BOARD: 'hm.board' } }
     if (id === '../../i18n/index.js') return { useI18n: () => ({ t: (k) => k, lang: 'en' }) }
@@ -430,7 +435,7 @@ function mountAutopilotView({ apiImpl, initialStageAct = 'live', initialTasks = 
 
   const { AutopilotView } = mod.exports
   const inst = mount(() => AutopilotView({ overview: { board: 'demo-board' }, notify: (m) => spies.notifications.push(m) }))
-  return { inst, spies, LiveStudioCard }
+  return { inst, spies, AlertBanner, LiveStudioCard }
 }
 
 test('AutopilotView handleSendNudge records failed status when both APIs fail and upgrades in-place on retry', async () => {
@@ -494,7 +499,7 @@ test('AutopilotView handleSendNudge records failed status when both APIs fail an
 
 test('AutopilotView surfaces loadBoards error with Retry and handleSaveMemo returns false on error', async () => {
   let boardsShouldFail = true
-  const { inst, spies, LiveStudioCard } = mountAutopilotView({
+  const { inst, spies, AlertBanner, LiveStudioCard } = mountAutopilotView({
     apiImpl: async (url) => {
       if (url === '/api/boards') {
         if (boardsShouldFail) throw new Error('Boards unreachable')
@@ -507,17 +512,17 @@ test('AutopilotView surfaces loadBoards error with Retry and handleSaveMemo retu
 
   await new Promise((r) => setTimeout(r, 0))
 
-  const boardsErr = findElements(inst.tree, (el) => el.props?.className === 'ap-boards-error')
+  const boardsErr = findElements(inst.tree, (el) => el.type === AlertBanner && el.props?.className === 'ap-boards-error')
   assert.equal(boardsErr.length, 1)
-  assert.equal(boardsErr[0].props.role, 'alert')
-  assert.match(textContent(boardsErr[0]), /Boards unreachable/)
+  assert.match(String(boardsErr[0].props.message), /Boards unreachable/)
 
-  // Retry clears boardsError
+  // Retry clears boardsError while keeping AlertBanner persistently mounted
   boardsShouldFail = false
-  const retryBtn = findElements(boardsErr[0], (el) => el.type === 'button')[0]
-  retryBtn.props.onClick()
+  boardsErr[0].props.onRetry()
   await new Promise((r) => setTimeout(r, 0))
-  assert.equal(findElements(inst.tree, (el) => el.props?.className === 'ap-boards-error').length, 0)
+  const clearedErr = findElements(inst.tree, (el) => el.type === AlertBanner && el.props?.className === 'ap-boards-error')
+  assert.equal(clearedErr.length, 1)
+  assert.equal(clearedErr[0].props.message, null)
 
   // handleSaveMemo notifies and returns false
   const liveCard = findElements(inst.tree, (el) => el.type === LiveStudioCard)[0]

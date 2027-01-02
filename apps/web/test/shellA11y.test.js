@@ -38,7 +38,10 @@ test('App.jsx renders SkipLink, #main-content, sr-only h1, labeled primary nav, 
   assert.ok(app.includes('<nav className="nav" ref={navRef} aria-label={t(\'app.primaryNav\')}>'))
   assert.ok(!app.includes('<div className="telemetry" role="status"'))
   assert.ok(app.includes('<div className="telemetry">'))
-  assert.ok(app.includes('<div className="banner" role="alert">'))
+  assert.match(
+    app,
+    /<AlertBanner[\s\S]*?message=\{shouldShowBanner\(httpConn\) \? t\('app\.bridgeOffline'\) : null\}[\s\S]*?className="banner"/,
+  )
   assert.ok(app.includes('<LiveAnnouncerProvider>'))
   assert.ok(app.includes('<span aria-hidden="true">{conn === \'ready\' ? \'●\' : \'○\'}</span>'))
   assert.ok(app.includes('<span className="sr-only">{connLabel}</span>'))

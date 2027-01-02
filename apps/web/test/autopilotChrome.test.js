@@ -81,7 +81,10 @@ test('App.jsx hides .telemetry and .nav in Autopilot while keeping .topbar and .
 
   // Keeps topbar and offline banner outside the lens guard
   assert.match(app, /<header className="topbar">/)
-  assert.match(app, /\{shouldShowBanner\(httpConn\) \?\s*\(\s*<div className="banner" role="alert">/)
+  assert.match(
+    app,
+    /<AlertBanner[\s\S]*?message=\{shouldShowBanner\(httpConn\) \? t\('app\.bridgeOffline'\) : null\}[\s\S]*?className="banner"/,
+  )
 })
 
 test('App.jsx guards jumpToWaiting, onOpenChat, SearchSheet.onOpenSession, and window events with switchLens', () => {

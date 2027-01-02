@@ -203,3 +203,82 @@ test('App.jsx authNeeded login fallback wraps form in <main> and wires loginErro
     'loginError should be rendered via FormField InlineError rather than a detached <p>',
   )
 })
+
+test('AlertBanner keeps persistent empty live region when inactive and renders styled banner with retry when active', async () => {
+  const { AlertBanner } = await loadUiComponents()
+
+  const emptyHtml = renderToStaticMarkup(
+    React.createElement(AlertBanner, {
+      message: null,
+      className: 'memos-load-error',
+      textClassName: 'memos-load-error-text',
+      onRetry: () => {},
+      style: { marginTop: 8 },
+    }),
+  )
+  assert.match(emptyHtml, /role="alert" aria-live="assertive" aria-atomic="true" class="sr-only"><\/div>/)
+  assert.ok(!emptyHtml.includes('memos-load-error'), 'inactive AlertBanner must omit visual banner classes')
+  assert.ok(!emptyHtml.includes('margin-top'), 'inactive AlertBanner must omit inline styles')
+  assert.ok(!emptyHtml.includes('<button'), 'inactive AlertBanner must omit Retry button')
+
+  const activeHtml = renderToStaticMarkup(
+    React.createElement(AlertBanner, {
+      message: 'Failed to load memos',
+      className: 'memos-load-error',
+      textClassName: 'memos-load-error-text',
+      onRetry: () => {},
+    }),
+  )
+  assert.match(activeHtml, /class="memos-load-error"/)
+  assert.match(
+    activeHtml,
+    /<div role="alert" aria-live="assertive" aria-atomic="true" class="memos-load-error-text">Failed to load memos<\/div>/,
+  )
+  assert.match(activeHtml, /<button type="button" class="btn">common\.retry<\/button>/)
+
+  const appBannerHtml = renderToStaticMarkup(
+    React.createElement(AlertBanner, {
+      message: 'Bridge offline',
+      className: 'banner',
+      buttonClassName: '',
+      onRetry: () => {},
+    }),
+  )
+  assert.match(appBannerHtml, /class="banner"/)
+  assert.match(appBannerHtml, /<div role="alert" aria-live="assertive" aria-atomic="true">Bridge offline<\/div>/)
+  assert.match(appBannerHtml, /<button type="button">common\.retry<\/button>/)
+
+  const politeHtml = renderToStaticMarkup(
+    React.createElement(AlertBanner, {
+      message: 'Reconnecting',
+      className: 'banner',
+      polite: true,
+    }),
+  )
+  assert.match(politeHtml, /role="status" aria-live="polite" aria-atomic="true"/)
+  assert.ok(!politeHtml.includes('<button'), 'AlertBanner without onRetry must omit Retry button')
+})
+
+test('MemosPane, AutopilotView, and App offline banner use persistent AlertBanner and Loader primitives', () => {
+  const memos = read('apps/web/src/features/MemosPane.jsx')
+  assert.match(memos, /<Loader\s+active=\{loading\}\s+label=\{t\('common\.loading'\)\}\s*\/>/)
+  assert.match(
+    memos,
+    /<AlertBanner[\s\S]*?message=\{!loading \? loadError : null\}[\s\S]*?className="memos-load-error"[\s\S]*?textClassName="memos-load-error-text"[\s\S]*?onRetry=\{loadAll\}/,
+  )
+  assert.ok(!memos.includes('<div className="memos-load-error" role="alert">'))
+
+  const autopilot = read('apps/web/src/features/autopilot/AutopilotView.jsx')
+  assert.match(
+    autopilot,
+    /<AlertBanner[\s\S]*?message=\{boardsError\}[\s\S]*?className="ap-boards-error"[\s\S]*?textClassName="ap-boards-error-text"[\s\S]*?onRetry=\{loadBoards\}/,
+  )
+  assert.ok(!autopilot.includes('<div className="ap-boards-error" role="alert">'))
+
+  const app = read('apps/web/src/App.jsx')
+  assert.match(
+    app,
+    /<AlertBanner[\s\S]*?message=\{shouldShowBanner\(httpConn\) \? t\('app\.bridgeOffline'\) : null\}[\s\S]*?className="banner"[\s\S]*?buttonClassName=""[\s\S]*?onRetry=\{resyncAll\}/,
+  )
+  assert.ok(!app.includes('<div className="banner" role="alert">'))
+})

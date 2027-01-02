@@ -8,7 +8,7 @@ import { switchLensWithTransition } from './lib/modeTransition.js'
 import { rememberLens, resolveInitialLens } from './lib/lens.js'
 import { TasksPane as TasksPaneBase } from './features/TasksPane.jsx'
 import { AutopilotLensToggle } from './components/AutopilotControls.jsx'
-import { DescribedButton, FormField, Icon, LiveAnnouncerProvider, Loader, SkipLink, useAnnounce } from './components/Ui.jsx'
+import { AlertBanner, DescribedButton, FormField, Icon, LiveAnnouncerProvider, Loader, SkipLink, useAnnounce } from './components/Ui.jsx'
 import { FxLayer as FxLayerBase } from './components/FxLayer.jsx'
 import { haptic } from './lib/haptic.js'
 import { getActiveMotion, initMotion, onMotionChange, toggleMotion } from './lib/motion.js'
@@ -1045,19 +1045,12 @@ function AppShell() {
         </div>
       ) : null}
 
-      {shouldShowBanner(httpConn) ? (
-        <div className="banner" role="alert">
-          {t('app.bridgeOffline')}
-          <button
-            onClick={() => {
-              haptic('tap')
-              resyncAll()
-            }}
-          >
-            {t('common.retry')}
-          </button>
-        </div>
-      ) : null}
+      <AlertBanner
+        message={shouldShowBanner(httpConn) ? t('app.bridgeOffline') : null}
+        className="banner"
+        buttonClassName=""
+        onRetry={resyncAll}
+      />
 
       <main className="panes" id="main-content" tabIndex={-1}>
         <h1 className="sr-only">{activeViewTitle}</h1>
