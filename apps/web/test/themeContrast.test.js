@@ -114,6 +114,11 @@ function contrast(fgRaw, bgRaw) {
 const css = stripComments(readStyles())
 const dark = tokens(block(css, ':root {'))
 const light = tokens(block(css, "html[data-theme='light'] {"))
+const serotoninDark = { ...dark, ...tokens(block(css, "html[data-vibe='serotonin'] {")) }
+const serotoninLight = {
+  ...light,
+  ...tokens(block(css, "html[data-vibe='serotonin'][data-theme='light'] {")),
+}
 
 const SURFACES = ['--bg', '--bg-elev', '--surface', '--surface-2']
 const SEMANTIC_TEXT_TOKENS = [
@@ -206,7 +211,7 @@ test('Dark / Light: 全セマンティック文字トークンが 4 サーフェ
   }
 })
 
-test('Dark / Light: --bubble-fg on --user-bubble と --on-* ペアが 4.5:1 以上', () => {
+test('Dark / Light / Serotonin: --bubble-fg on --user-bubble、--on-*、および --accent-grad / --danger-grad 上の #ffffff が 4.5:1 以上', () => {
   for (const [themeName, theme] of [
     ['Dark', dark],
     ['Light', light],
@@ -228,6 +233,23 @@ test('Dark / Light: --bubble-fg on --user-bubble と --on-* ペアが 4.5:1 以�
         ratio >= 4.5,
         `${themeName} ${fgName}(${theme[fgName]}) on ${bgName}(${theme[bgName]}) = ${ratio.toFixed(2)}:1 < 4.5:1`,
       )
+    }
+  }
+  for (const [themeName, theme] of [
+    ['Dark', dark],
+    ['Light', light],
+    ['Serotonin Dark', serotoninDark],
+    ['Serotonin Light', serotoninLight],
+  ]) {
+    for (const gradName of ['--accent-grad', '--danger-grad']) {
+      assert.ok(theme[gradName], `${themeName} に ${gradName} が無い`)
+      for (const stop of extractGradientColors(theme[gradName])) {
+        const ratio = contrast('#ffffff', stop)
+        assert.ok(
+          ratio >= 4.5,
+          `${themeName} #ffffff on ${gradName}(${stop}) = ${ratio.toFixed(2)}:1 < 4.5:1`,
+        )
+      }
     }
   }
 })

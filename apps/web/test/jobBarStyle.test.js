@@ -165,12 +165,15 @@ test('失敗カードの「赤面＋白文字」は Dopamine の面ルールに�
     )
   }
 
-  // 実効値: 白文字 on 赤面。Dark の明るい側 #d1584c がボトルネック（4.03:1）。
+  // 実効値: 白文字 on 赤面（WCAG 2.2 SC 1.4.3 の 4.5:1 以上を満たすこと）。
   for (const [name, theme] of THEMES) {
     const white = [255, 255, 255]
     for (const face of gradientStops(theme['--danger-grad']).map((s) => over(s, white))) {
       const ratio = contrast(white, face)
-      assert.ok(ratio >= 4, `${name} 失敗カード: #fff on --danger-grad = ${ratio.toFixed(2)}:1 < 4:1`)
+      assert.ok(
+        ratio >= 4.5,
+        `${name} 失敗カード: #fff on --danger-grad = ${ratio.toFixed(2)}:1 < 4.5:1 (WCAG 2.2 SC 1.4.3)`,
+      )
     }
   }
 })

@@ -657,7 +657,7 @@ html[data-vibe='serotonin'] {
 
 html[data-vibe='serotonin'][data-theme='light'] {
   --user-bubble: #0f766e;
-  --accent-grad: #0d9488;
+  --accent-grad: #0f766e;
   --danger-grad: #dc2626;
 }
 
