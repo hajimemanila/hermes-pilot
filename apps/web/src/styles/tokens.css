@@ -57,9 +57,9 @@
   --user-bubble: linear-gradient(180deg, #11706c, #0d5a57);
   --bubble-fg: #eafefb;
   --on-good: #05261e;
-  --danger-grad: linear-gradient(180deg, #d1584c, #a33c33);
+  --danger-grad: linear-gradient(180deg, #c44236, #a33c33);
   --sheet-scrim: rgba(0, 0, 0, 0.5);
-  --accent-grad: linear-gradient(180deg, #19a99e, #0f7d76);
+  --accent-grad: linear-gradient(180deg, #0f7d76, #0b645f);
   --focus-ring: #5eead4;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
