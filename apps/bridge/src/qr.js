@@ -13,6 +13,7 @@
 
 import os from 'node:os'
 import zlib from 'node:zlib'
+import { evaluatePairingReachability, parseTailscaleServeStatus } from './pairing-reachability.js'
 
 /** 誤り訂正レベル M のブロック構造（型番: [EC コードワード/ブロック, 群1ブロック数, 群1データ長, 群2ブロック数, 群2データ長]）。 */
 const ECC_M = {
@@ -787,13 +788,38 @@ function bestTarget(targets) {
  * @param {Record<string, any>} [opts.ifaces] `os.networkInterfaces()` の差し替え
  * @returns {{targets: Array<{kind: string, url: string, label: string}>, best: {kind: string, url: string, label: string}|null, dnsName: string|null, lanIp: string|null}} 結果
  */
-export function collectPairing({ token, port = 4097, tailscaleJson = null, dnsName: explicitDns = null, lanIp, tlsPort = null, ifaces } = {}) {
-  // CLI の応答が取れない常駐環境（launchd からアプリ版 Tailscale を叩けない等）では
-  // 設定ファイルの `tailscaleDns` を控えとして使う。どちらも無ければ LAN 候補だけ。
+export function collectPairing({
+  token,
+  port = 4097,
+  tailscaleJson = null,
+  tailscaleServeJson = undefined,
+  bindHost = undefined,
+  dnsName: explicitDns = null,
+  lanIp,
+  tlsPort = null,
+  ifaces,
+} = {}) {
   const fromJson = tailscaleJson ? parseTailscaleDnsName(tailscaleJson) : null
   const fallback = typeof explicitDns === 'string' ? explicitDns.trim().replace(/\.$/, '') : ''
-  const dnsName = fromJson || fallback || null
+  let dnsName = fromJson || fallback || null
   const resolvedLan = lanIp ?? detectLanIp(ifaces ?? os.networkInterfaces())
-  const targets = pairingTargets({ token, port, dnsName, lanIp: resolvedLan, tlsPort })
-  return { targets, best: bestTarget(targets), dnsName, lanIp: resolvedLan }
+  if (bindHost === undefined && tailscaleServeJson === undefined) {
+    const targets = pairingTargets({ token, port, dnsName, lanIp: resolvedLan, tlsPort })
+    return { targets, best: bestTarget(targets), dnsName, lanIp: resolvedLan }
+  }
+  const effectiveBindHost = bindHost ?? '127.0.0.1'
+  const serve = parseTailscaleServeStatus(tailscaleServeJson, { port, dnsName, tlsPort, bindHost: effectiveBindHost })
+  if (serve.active && !dnsName && serve.matchedHost) dnsName = serve.matchedHost
+  const effectiveTlsPort = tlsPort ?? (serve.active && serve.matchedPort && serve.matchedPort !== 443 ? serve.matchedPort : null)
+  const rawTargets = pairingTargets({ token, port, dnsName, lanIp: resolvedLan, tlsPort: effectiveTlsPort })
+  const reach = evaluatePairingReachability({
+    targets: rawTargets,
+    port,
+    dnsName,
+    lanIp: resolvedLan,
+    tlsPort: effectiveTlsPort,
+    bindHost: effectiveBindHost,
+    tailscaleServeJson,
+  })
+  return { ...reach, dnsName, lanIp: resolvedLan }
 }

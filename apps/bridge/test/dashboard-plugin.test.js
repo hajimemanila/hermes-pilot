@@ -1933,4 +1933,66 @@ print(json.dumps({
   assert.deepEqual(out.offlineUnpinPinned, [])
 })
 
+test('pilot_dashboard.py: bindHost config validation and build_pairing reachability metadata forwarding', () => {
+  const script = `
+import importlib.util, json, sys, tempfile
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("pd_reach", ${JSON.stringify(path.join(DASH, 'pilot_dashboard.py'))})
+m = importlib.util.module_from_spec(spec); sys.modules["pd_reach"] = m; spec.loader.exec_module(m)
+
+tmp = Path(tempfile.mkdtemp())
+(tmp / "Projects").mkdir()
+cfg_path = tmp / "config.json"
+(tmp / "token").write_text("a" * 64)
+paths = {"home": tmp, "hermesHome": tmp / ".hermes", "dataDir": tmp, "configPath": cfg_path, "tokenPath": tmp / "token"}
+
+ok_lan = m.validate_config({"lang": "en", "scanDirs": ["~/Projects"], "servicePort": 4097, "bindHost": "0.0.0.0"}, home=tmp)
+ok_v6 = m.validate_config({"lang": "en", "scanDirs": ["~/Projects"], "servicePort": 4097, "bindHost": "::"}, home=tmp)
+bad_bh = m.validate_config({"lang": "en", "scanDirs": ["~/Projects"], "servicePort": 4097, "bindHost": "bad host!"}, home=tmp)
+
+m.write_config_atomic(cfg_path, ok_lan["value"])
+reread = m.read_config(cfg_path)
+
+def fake_get(base, path, tok):
+    if path == "/api/auth/pairing":
+        return {
+            "ok": True,
+            "qrPng": None,
+            "targets": [{"kind": "lan", "label": "LAN", "url": "http://192.168.1.42:4097/?token=ABCD1234", "reachable": False, "reason": "loopback_only"}],
+            "expiresAt": 1760000000000,
+            "port": 4097,
+            "tlsPort": None,
+            "tailscale": False,
+            "bindHost": "127.0.0.1",
+            "reachable": False,
+            "loopback": True,
+            "reason": "loopback_only",
+            "tailscaleServe": False,
+        }
+    raise AssertionError(path)
+
+pairing = m.build_pairing(paths, get=fake_get)
+print(json.dumps({
+    "okLan": ok_lan["ok"],
+    "okLanBind": ok_lan["value"].get("bindHost"),
+    "okV6": ok_v6["ok"],
+    "badErr": bad_bh["errors"].get("bindHost"),
+    "rereadBind": reread.get("bindHost"),
+    "pairing": pairing,
+}))
+`
+  const out = runPython(script)
+  assert.equal(out.okLan, true)
+  assert.equal(out.okLanBind, '0.0.0.0')
+  assert.equal(out.okV6, true)
+  assert.equal(out.badErr, 'invalid_hostname')
+  assert.equal(out.rereadBind, '0.0.0.0')
+  assert.equal(out.pairing.qrPng, null)
+  assert.equal(out.pairing.reachable, false)
+  assert.equal(out.pairing.loopback, true)
+  assert.equal(out.pairing.reason, 'loopback_only')
+  assert.equal(out.pairing.bindHost, '127.0.0.1')
+})
+
 

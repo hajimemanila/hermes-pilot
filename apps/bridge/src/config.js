@@ -79,6 +79,16 @@ export function readPairingConfig(configPath) {
   }
 }
 
+function readBindHost(configPath) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+    const bh = typeof raw?.bindHost === 'string' ? raw.bindHost.trim() : ''
+    return bh || null
+  } catch {
+    return null
+  }
+}
+
 /**
  * `HERMES_HOME` の補正（`bin/hermes-pilot.mjs` の同名関数と同じ規則）。
  * worker / cron からは `HERMES_HOME` がプロファイルディレクトリ（`~/.hermes/profiles/<name>`）を
@@ -110,7 +120,7 @@ export function loadConfig() {
   return {
     version: VERSION,
     home,
-    host: process.env.HM_HOST ?? '127.0.0.1',
+    host: process.env.HM_HOST ?? readBindHost(configPath) ?? '127.0.0.1',
     port: Number(process.env.HM_PORT ?? 4097),
     /** 変更しない既存サーバ */
     hermesBase: process.env.HERMES_BASE ?? 'http://127.0.0.1:9119',
