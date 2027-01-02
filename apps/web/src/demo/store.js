@@ -5,6 +5,13 @@
  * 代入はこのモジュールの中だけで行い、外からは `resetDemoState()` を使う。
  */
 import {
+  BATCH_HEADING_RE,
+  BATCH_ID_RE,
+  SPEC_CONTENT_MAX,
+  SPEC_FILE_RE,
+  parseSpecDraft,
+} from '../lib/specEdit.js'
+import {
   DEMO_BOARD,
   DEMO_REPO,
   DEMO_REPO_PATH,
@@ -79,9 +86,21 @@ export function demoState() {
  * @returns {Array<object>} SPEC 一覧（アーカイブ済みは `archived: true`）
  */
 export function demoSpecsWithArchive(now = Date.now()) {
-  return currentSpecs(now).map((s) =>
-    state.archivedSpecPaths.includes(s.path) ? { ...s, archived: true, status: 'archived' } : s,
-  )
+  const edited = state?.editedSpecs ?? {}
+  return currentSpecs(now).map((s) => {
+    const ov = edited[s.path]
+    const base = ov
+      ? {
+          ...s,
+          title: ov.title || s.title,
+          mtime: ov.mtime,
+          batches: ov.batches,
+          archived: ov.archived,
+          status: ov.status,
+        }
+      : s
+    return state.archivedSpecPaths.includes(base.path) ? { ...base, archived: true, status: 'archived' } : base
+  })
 }
 
 /**
@@ -235,6 +254,23 @@ export function demoSpecContent(specPath, now = Date.now()) {
   if (!spec) {
     return { ok: false, code: 'NOT_FOUND', error: 'spec not found', path: wanted, demo: true }
   }
+  const ov = state?.editedSpecs?.[spec.path]
+  if (ov) {
+    return {
+      ok: true,
+      path: spec.path,
+      title: ov.title || spec.title,
+      mtime: ov.mtime,
+      batchCount: ov.batches.length,
+      batches: ov.batches.map((b) => ({ ...b })),
+      truncated: false,
+      markdown: ov.markdown,
+      bytes: ov.bytes,
+      archived: Boolean(spec.archived),
+      status: spec.archived ? 'archived' : 'active',
+      demo: true,
+    }
+  }
   const lines = [
     `# ${spec.title}`,
     '',
@@ -276,6 +312,106 @@ export function demoSpecContent(specPath, now = Date.now()) {
     // D92: アーカイブ退避ボタンの表示判定（`SpecMarkdownSheet` が読む）
     archived: Boolean(spec.archived),
     status: spec.archived ? 'archived' : 'active',
+    demo: true,
+  }
+}
+
+/**
+ * `PUT /api/specs/content` のデモ保存（インメモリ上書き＋バッチ再解析）。
+ *
+ * @param {string} specPath `docs/SPEC-*.md`
+ * @param {{markdown?: unknown, expectedMtime?: unknown}} [input]
+ * @returns {object} 保存結果
+ */
+export function demoSaveSpecContent(specPath, input = {}) {
+  const wanted = String(specPath ?? '').trim()
+  const baseName = wanted.split('/').pop() ?? ''
+  if (!SPEC_FILE_RE.test(baseName)) {
+    const err = new Error(`Only SPEC*.md files can be modified: ${wanted}`)
+    err.status = 400
+    err.code = 'SPEC_FILE_INVALID'
+    throw err
+  }
+  const markdown = input?.markdown
+  if (typeof markdown !== 'string') {
+    const err = new Error('Spec markdown content is required')
+    err.status = 400
+    err.code = 'SPEC_CONTENT_REQUIRED'
+    throw err
+  }
+  const draft = parseSpecDraft(markdown)
+  if (draft.bytes > SPEC_CONTENT_MAX) {
+    const err = new Error(`The spec exceeds the ${SPEC_CONTENT_MAX} byte limit`)
+    err.status = 400
+    err.code = 'SPEC_CONTENT_TOO_LARGE'
+    throw err
+  }
+  const spec = demoSpecsWithArchive(state.now).find((s) => s.path === wanted) || null
+  if (!spec) {
+    const err = new Error(`Could not read the spec: ${wanted}`)
+    err.status = 404
+    err.code = 'SPEC_READ_FAILED'
+    throw err
+  }
+  const expectedMtime = Number(input?.expectedMtime)
+  if (!Number.isFinite(expectedMtime) || Math.abs(Number(spec.mtime) - expectedMtime) > 0.001) {
+    const err = new Error('The spec was modified on disk. Reload the latest version before saving')
+    err.status = 409
+    err.code = 'SPEC_MTIME_CONFLICT'
+    throw err
+  }
+
+  const lines = markdown.split(/\r?\n/)
+  const batches = []
+  const seen = new Set()
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = BATCH_HEADING_RE.exec(lines[i])
+    if (!m || !BATCH_ID_RE.test(m[1]) || seen.has(m[1])) continue
+    seen.add(m[1])
+    let end = lines.length
+    for (let j = i + 1; j < lines.length; j += 1) {
+      if (/^#{1,3}\s/.test(lines[j])) {
+        end = j
+        break
+      }
+    }
+    const section = lines.slice(i + 1, end).join('\n').trim()
+    const prev = (spec.batches ?? []).find((b) => b.id === m[1])
+    batches.push({
+      id: m[1],
+      title: m[2].trim(),
+      objective: prev?.objective ?? '',
+      mode: prev?.mode ?? 'Zero-Stop',
+      section,
+    })
+  }
+  const nextMtime = Date.now()
+  const archived =
+    wanted.startsWith('docs/archive/') ||
+    lines.slice(0, 40).some((l) => /^\s*[-*]?\s*\*\*\s*(?:Status|\u72B6\u614B)\s*\*\*\s*[:\uFF1A]\s*[`]?\s*(?:archived|\u30A2\u30FC\u30AB\u30A4\u30D6)/i.test(l))
+  const entry = {
+    title: draft.title || spec.title,
+    mtime: nextMtime,
+    batches,
+    markdown,
+    bytes: draft.bytes,
+    archived,
+    status: archived ? 'archived' : 'active',
+  }
+  state.editedSpecs[wanted] = entry
+  publish()
+  return {
+    ok: true,
+    path: wanted,
+    title: entry.title,
+    mtime: entry.mtime,
+    batchCount: batches.length,
+    batches: batches.map((b) => ({ ...b })),
+    truncated: false,
+    markdown,
+    bytes: entry.bytes,
+    archived: entry.archived,
+    status: entry.status,
     demo: true,
   }
 }
@@ -370,6 +506,8 @@ export function createDemoState(now = Date.now()) {
     seededSpecs: [],
     /** D92: `POST /api/specs/archive` で退避した SPEC のパス（デモはファイルを持たない）。 */
     archivedSpecPaths: [],
+    /** インライン編集で保存した SPEC の上書き（デモはメモリ上で保持）。 */
+    editedSpecs: {},
     /**
      * V10 §3.3 / D47: 1 タップ環境最適化の適用状態。
      * `pipeline.optimize` で true になり、`pipeline.status` がそのまま返す

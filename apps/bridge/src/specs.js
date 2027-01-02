@@ -467,6 +467,94 @@ export function archiveSpec(repoPath, specRelPath) {
 }
 
 /**
+ * 1 枚の SPEC 本文をアトミックに保存する（`SPEC*.md`・リポジトリ境界内・256KB 上限・mtime 楽観ロック）。
+ *
+ * - パスの検証は `resolveSpecPath`（`../`・絶対パス・外部 symlink は 400）＋ `SPEC_FILE_RE`（400）
+ * - 既存のファイルが 256KB 超（`readSpecContent` が `truncated: true` を返す）なら編集不可（400）
+ * - `expectedMtime` がディスク上の `mtimeMs` と一致しなければ競合（409 `SPEC_MTIME_CONFLICT`）
+ * - `writeFileAtomic` で保存し、`specParseCache` を無効化して最新のタイトル・mtime・バッチ一覧を返す
+ *
+ * @param {string} repoPath リポジトリの絶対パス
+ * @param {string} specRelPath リポジトリからの相対パス（`docs/SPEC-….md`）
+ * @param {{markdown?: unknown, expectedMtime?: unknown}} [input] 更新内容と期待 mtime
+ * @returns {{ok: true, path: string, title: string, mtime: number, batchCount: number, batches: Array<object>, truncated: false, markdown: string, bytes: number, archived: boolean, status: 'active'|'archived'}} 保存後のメタデータ
+ * @throws {ApiError} 不正パス・非 SPEC・256KB 超・切り詰め済み（400）／未検出（404）／mtime 不一致（409）／書込失敗（500）
+ */
+export function writeSpecContent(repoPath, specRelPath, input = {}) {
+  const rel = String(specRelPath ?? '').trim().split(path.sep).join('/')
+  const abs = resolveSpecPath(repoPath, rel)
+  if (!SPEC_FILE_RE.test(path.basename(abs))) {
+    throw new ApiError('SPEC_FILE_INVALID', { path: rel }, 400)
+  }
+
+  const markdown = input?.markdown
+  if (typeof markdown !== 'string') {
+    throw new ApiError('SPEC_CONTENT_REQUIRED', { path: rel }, 400)
+  }
+  const bytes = Buffer.byteLength(markdown, 'utf8')
+  if (bytes > SPEC_CONTENT_MAX) {
+    throw new ApiError('SPEC_CONTENT_TOO_LARGE', { max: SPEC_CONTENT_MAX }, 400)
+  }
+
+  const rawExpected = input?.expectedMtime
+  const expectedMtime =
+    rawExpected === undefined || rawExpected === null || rawExpected === '' ? Number.NaN : Number(rawExpected)
+  if (!Number.isFinite(expectedMtime)) {
+    throw new ApiError('BAD_REQUEST', { field: 'expectedMtime' }, 400)
+  }
+
+  let st
+  try {
+    st = fs.statSync(abs)
+  } catch {
+    throw new ApiError('SPEC_READ_FAILED', { path: rel }, 404)
+  }
+  if (typeof st?.isFile === 'function' && !st.isFile()) {
+    throw new ApiError('SPEC_READ_FAILED', { path: rel }, 404)
+  }
+  if (Number(st?.size ?? 0) > SPEC_CONTENT_MAX) {
+    throw new ApiError('SPEC_TRUNCATED_READONLY', { path: rel }, 400)
+  }
+
+  const currentMtime = Number(st?.mtimeMs ?? st?.mtime ?? 0)
+  if (Math.abs(currentMtime - expectedMtime) > 0.001) {
+    throw new ApiError('SPEC_MTIME_CONFLICT', { path: rel }, 409)
+  }
+
+  try {
+    writeFileAtomic(abs, markdown)
+  } catch {
+    throw new ApiError('SPEC_WRITE_FAILED', { path: rel }, 500)
+  }
+  specParseCache.delete(abs)
+
+  let nextMtime = Date.now()
+  try {
+    const nextStat = fs.statSync(abs)
+    nextMtime = Number(nextStat?.mtimeMs ?? nextStat?.mtime ?? nextMtime)
+  } catch {
+    /* keep fallback */
+  }
+
+  const parsed = parseSpec(markdown)
+  const declared = extractSpecStatus(markdown)
+  const status = rel.startsWith('docs/archive/') ? { archived: true, status: 'archived' } : declared
+  return {
+    ok: true,
+    path: rel,
+    title: parsed.title || path.basename(abs).replace(/\.md$/i, ''),
+    mtime: nextMtime,
+    batchCount: parsed.batches.length,
+    batches: parsed.batches,
+    truncated: false,
+    markdown,
+    bytes,
+    archived: status.archived,
+    status: status.status,
+  }
+}
+
+/**
  * 起票の実行（既定は `hermes kanban create`、テストでは差し替え）。
  *
  * @param {object} cfg 設定（`hermesBin`）

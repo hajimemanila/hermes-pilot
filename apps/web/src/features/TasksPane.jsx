@@ -79,7 +79,7 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
     specHistoryOpen, setSpecHistoryOpen, historyShowArchived, setHistoryShowArchived,
     setHistorySpecPath, specMd, setSpecMd,
     openSpecSheet, openSpecHistory, pickSpec, archiveCurrentSpec, archiveBannerSpec, openSpecMd,
-    launchBatches, ensureSpecSections, batchSectionFor,
+    onSpecSaved, launchBatches, ensureSpecSections, batchSectionFor,
   } = launchpad
 
   const [detailTarget, setDetailTarget] = useState(null)
@@ -638,6 +638,7 @@ export function TasksPane({ overview, refresh, notify, initialInbox = null, pend
             onArchived={async () => {
               await Promise.all([loadSpecs(board), loadArchitectJobs()])
             }}
+            onSaved={onSpecSaved}
           />
         </Suspense>
       ) : null}

@@ -33,7 +33,7 @@ import { createLive } from './live.js'
 import { createInbox } from './inbox.js'
 import { createRepos, normalizePath } from './repos.js'
 import { createRepoFiles } from './repo-files.js'
-import { archiveSpec, attachRunTaskIds, createSpecs, listSpecs, partitionSpecs, readRuns, readSpecContent, runsPathFor } from './specs.js'
+import { archiveSpec, attachRunTaskIds, createSpecs, listSpecs, partitionSpecs, readRuns, readSpecContent, runsPathFor, writeSpecContent } from './specs.js'
 import { analyzeCoherence } from './coherence.js'
 import { createArchitect } from './architect.js'
 import {
@@ -235,6 +235,7 @@ const apiCtx = {
   readRuns,
   attachRunTaskIds,
   readSpecContent,
+  writeSpecContent,
   runsPathFor,
   analyzeCoherence,
   resolveSpecRepo,

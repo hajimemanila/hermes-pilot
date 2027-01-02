@@ -258,6 +258,44 @@ export function useSpecLaunchpad({
     }
   }
 
+  /** 仕様書（MD）のインライン保存後にキャッシュを更新し、Launchpad 一覧とジョブを取り直す。 */
+  const onSpecSaved = useCallback(
+    async (saved) => {
+      if (saved?.path) {
+        const prefix = `${board ?? ''}:${saved.path}:`
+        for (const k of sectionCacheRef.current.keys()) {
+          if (k.startsWith(prefix)) sectionCacheRef.current.delete(k)
+        }
+        const batchesById = {}
+        for (const b of Array.isArray(saved.batches) ? saved.batches : []) {
+          if (b?.id) batchesById[b.id] = String(b.section ?? '')
+        }
+        const nextKey = specCacheKey(saved)
+        const entry = { loading: false, loaded: true, batchesById }
+        if (nextKey) sectionCacheRef.current.set(nextKey, entry)
+        setSectionState((prev) => {
+          const next = {}
+          for (const [k, v] of Object.entries(prev)) {
+            if (!k.startsWith(prefix)) next[k] = v
+          }
+          if (nextKey) next[nextKey] = entry
+          return next
+        })
+        if (Array.isArray(saved.batches) && currentSpec?.path === saved.path) {
+          const validIds = new Set(saved.batches.map((b) => b.id))
+          setSpecSel((prev) => prev.filter((id) => validIds.has(id)))
+        }
+      }
+      if (board) {
+        await Promise.all([
+          loadSpecs(board, { includeArchived: Boolean(specShowArchived || specHistoryOpen) }),
+          loadArchitectJobs(),
+        ])
+      }
+    },
+    [board, currentSpec?.path, loadArchitectJobs, loadSpecs, specCacheKey, specHistoryOpen, specShowArchived],
+  )
+
   /** 仕様書（MD）プレビューを開く（§3.4 ② / D30。3 箇所の入口から同じシート）。 */
   const openSpecMd = (spec) => {
     const p = typeof spec === 'string' ? spec : spec?.path
@@ -317,6 +355,6 @@ export function useSpecLaunchpad({
     historySpecPath, setHistorySpecPath, specMd, setSpecMd,
     // 操作
     openSpecSheet, openSpecHistory, pickSpec, archiveCurrentSpec, archiveBannerSpec, openSpecMd,
-    launchBatches, ensureSpecSections, batchSectionFor,
+    onSpecSaved, launchBatches, ensureSpecSections, batchSectionFor,
   }
 }

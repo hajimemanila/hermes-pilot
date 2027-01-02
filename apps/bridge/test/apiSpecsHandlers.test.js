@@ -31,7 +31,7 @@ function mockRes() {
   }
 }
 
-function makeHarness({ throwCoherence = false, pluginDataDir = '/tmp/plugin-data', repoPath = '/tmp/demo', allowReads = true } = {}) {
+function makeHarness({ throwCoherence = false, pluginDataDir = '/tmp/plugin-data', repoPath = '/tmp/demo', allowReads = true, allowWrites = true, writeSpecContentImpl = null } = {}) {
   let nudges = 0
   let watcherSyncs = 0
   let pilotProfile = 'mobile'
@@ -115,7 +115,7 @@ function makeHarness({ throwCoherence = false, pluginDataDir = '/tmp/plugin-data
     readJson: async (req) => req._body ?? {},
     langOf,
     readAllowed: () => allowReads,
-    writeAllowed: () => true,
+    writeAllowed: () => allowWrites,
     repoFiles: {
       list: async (_p, { q = '', limit = 50 } = {}) => ({
         files: ['README.md', 'src/App.jsx'].filter((f) => !q || f.toLowerCase().includes(q.toLowerCase())).slice(0, limit ?? 50),
@@ -131,6 +131,21 @@ function makeHarness({ throwCoherence = false, pluginDataDir = '/tmp/plugin-data
     readRuns: () => [],
     attachRunTaskIds: (s) => s,
     readSpecContent: (_repoPath, p) => ({ ok: true, path: p, bytes: 12, content: '# Demo Spec\n' }),
+    writeSpecContent:
+      writeSpecContentImpl ??
+      ((_repoPath, p, input) => ({
+        ok: true,
+        path: p,
+        title: 'Updated Demo Spec',
+        mtime: 99999,
+        batchCount: 1,
+        batches: [{ id: 'B1', title: 'Updated batch', objective: '', mode: null, recommendedRole: null, section: '' }],
+        truncated: false,
+        markdown: String(input?.markdown ?? ''),
+        bytes: Buffer.byteLength(String(input?.markdown ?? ''), 'utf8'),
+        archived: false,
+        status: 'active',
+      })),
     runsPathFor: () => '/tmp/spec-runs.json',
     analyzeCoherence: async () => {
       coherenceRuns += 1
@@ -234,6 +249,33 @@ test('handleSpecs の全ルートがフィルタ・起動・ウォッチャー�
 
   assert.equal((await invoke(h.api.handleSpecs, 'GET', '/api/specs?repo=missing')).status, 404)
   assert.equal((await invoke(h.api.handleSpecs, 'GET', '/api/specs/content?repo=demo&path=docs/SPEC-DEMO.md')).status, 200)
+
+  const putOk = await invoke(h.api.handleSpecs, 'PUT', '/api/specs/content', {
+    repo: 'demo',
+    path: 'docs/SPEC-DEMO.md',
+    markdown: '# Updated Demo Spec\n\n### Batch B1: Updated batch\n',
+    expectedMtime: 12345,
+  })
+  assert.equal(putOk.status, 200)
+  assert.equal(putOk.json().ok, true)
+  assert.equal(putOk.json().mtime, 99999)
+  assert.equal(putOk.json().batches.length, 1)
+  assert.ok(h.audits.some((a) => a.kind === 'specs.content.write' && a.path === 'docs/SPEC-DEMO.md'))
+
+  assert.equal(
+    (await invoke(h.api.handleSpecs, 'PUT', '/api/specs/content', { repo: 'missing', path: 'docs/SPEC-DEMO.md', markdown: '# x', expectedMtime: 1 })).status,
+    404,
+  )
+
+  const limited = makeHarness({ allowWrites: false })
+  const putLimited = await invoke(limited.api.handleSpecs, 'PUT', '/api/specs/content', {
+    repo: 'demo',
+    path: 'docs/SPEC-DEMO.md',
+    markdown: '# x',
+    expectedMtime: 1,
+  })
+  assert.equal(putLimited.status, 429)
+  assert.equal(putLimited.json().code, 'RATE_LIMITED')
 
   const reports = await invoke(h.api.handleSpecs, 'GET', '/api/specs/reports?board=mobile&limit=5')
   assert.equal(reports.status, 200)

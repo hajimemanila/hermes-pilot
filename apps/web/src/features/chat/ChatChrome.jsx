@@ -301,6 +301,7 @@ export function useChatChrome({
       title={specMd.title}
       onClose={() => setSpecMd(null)}
       onArchived={() => loadSpecJobs()}
+      onSaved={() => loadSpecJobs()}
     />
   ) : null
 

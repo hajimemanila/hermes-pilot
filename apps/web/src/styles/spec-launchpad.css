@@ -567,6 +567,105 @@ html[data-vibe='dopamine'] details.history-row[open] > .history-body {
   overflow-wrap: anywhere;
 }
 
+.spec-md-mode-toggle {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.spec-md-mode-toggle .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 0.78125rem;
+}
+
+.spec-md-mode-toggle .btn.is-active {
+  border-color: var(--accent);
+  color: var(--accent-2, var(--accent));
+}
+
+.spec-md-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.spec-md-status.is-warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.spec-md-editor {
+  width: 100%;
+  min-height: 300px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.spec-md-conflict-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.spec-md-conflict-row .btn {
+  min-height: 44px;
+}
+
+.spec-md-unsaved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.spec-md-unsaved-title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.spec-md-unsaved-sub {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.spec-md-unsaved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.spec-md-unsaved-actions > .btn {
+  flex: 1 1 0;
+  min-width: 96px;
+  min-height: 44px;
+}
+
 /* ---------- Markdown テーブル（仕様書の決定表） ----------
    390px でも列が崩れないよう、表そのものは横スクロールの枠に閉じ込める
    （ページ全体の横溢れは作らない）。 */
