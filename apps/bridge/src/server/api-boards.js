@@ -271,6 +271,25 @@ export function createBoardsApi(ctx = {}) {
       if (!out?.noop) nudgeWatchers()
       return sendOutcome(res, out)
     }
+    if (b && c === 'tasks' && d && e === 'retry' && req.method === 'POST') {
+      if (!writeAllowed(cfg.rate.maxWrites, cfg.rate.windowMs)) {
+        return sendError(res, 429, 'RATE_LIMITED')
+      }
+      const body = await readJson(req)
+      const rawNote = body?.note ?? body?.reason ?? ''
+      const trimmedNote = String(rawNote ?? '').trim().slice(0, 2000)
+      const out = await inbox.retry(b, d, rawNote, String(body?.by ?? 'mobile'), langOf(req, url))
+      auth.audit({
+        kind: 'kanban.retry',
+        board: b,
+        task: d,
+        status: out.status,
+        noop: Boolean(out.noop),
+        chars: trimmedNote.length,
+      })
+      if (!out?.noop) nudgeWatchers()
+      return sendOutcome(res, out)
+    }
     if (b && c === 'tasks' && d && e === 'worker' && req.method === 'GET') {
       // 任意のボードの実行中タスクでもワーカーのライブ進捗を読めるようにする（SPEC V8-B3）
       const info = kanban.taskSession(b, d)

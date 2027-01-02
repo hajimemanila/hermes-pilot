@@ -34,6 +34,7 @@ export const TRANSITION_TABLE = {
   },
   'close.cancel': { from: '*', noop: ['archived'], kind: 'comment-then-archive' },
   unblock: { from: ['blocked'], noop: ['ready', 'running'], kind: 'unblock' },
+  retry: { from: ['failed'], noop: ['ready', 'running'], kind: 'unblock' },
   // 反映が違うとき review へ戻す（`review.js` の `reopen()` が唯一の呼び出し元・D109）。
   // 状態を問わず動く（現行挙動の保存）。archived だけは CLI を呼ばない。
   reopen: { from: '*', noop: ['archived'], kind: 'request-changes' },

@@ -226,6 +226,24 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
       }
       return { ok: true, reclaimed: 1, blocked: 0, demo: true }
     }
+    case 'board.taskRetry': {
+      const task = state.tasks.find((t) => t.id === route.taskId)
+      if (!task) return { ok: false, code: 'TASK_NOT_FOUND', error: 'task not found', id: route.taskId, demo: true }
+      if (task.status === 'ready' || task.status === 'running') {
+        return { ok: true, board: route.id, id: task.id, status: task.status, noop: true, demo: true }
+      }
+      if (task.status !== 'failed') {
+        return { ok: false, code: 'TASK_STATE_LOCKED', status: task.status, demo: true }
+      }
+      const note = String(payload?.note ?? '').trim().slice(0, 2000)
+      if (note) {
+        task.comments = [{ author: 'mobile', body: note, at: Date.now() }, ...(task.comments ?? [])]
+      }
+      task.status = 'ready'
+      task.updatedAt = Date.now()
+      publish('tasks')
+      return { ok: true, board: route.id, id: task.id, status: 'ready', changed: true, demo: true }
+    }
     case 'board.taskComment':
       return { ok: true, id: route.taskId, demo: true }
     case 'inbox':

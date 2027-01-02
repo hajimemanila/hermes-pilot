@@ -74,6 +74,7 @@ function makeHarness() {
     inbox: {
       close: async (_b, id) => ({ ok: true, id, status: 'archived' }),
       unblock: async (_b, id) => ({ ok: true, id, status: 'ready' }),
+      retry: async (_b, id) => ({ ok: true, id, status: 'ready', changed: true }),
     },
     usage: {},
     search: {},
@@ -195,6 +196,7 @@ test('handleBoards の更新系と handleReview の各エンドポイントが�
   assert.equal((await run(h.api.handleBoards, 'POST', '/api/boards/mobile/tasks/bulk-archive', { taskIds: ['t_1'] })).status, 200)
   assert.equal((await run(h.api.handleBoards, 'POST', '/api/boards/mobile/tasks/t_1/close', { action: 'done' })).status, 200)
   assert.equal((await run(h.api.handleBoards, 'POST', '/api/boards/mobile/tasks/t_1/unblock', {})).status, 200)
+  assert.equal((await run(h.api.handleBoards, 'POST', '/api/boards/mobile/tasks/t_1/retry', {})).status, 200)
   assert.equal((await run(h.api.handleBoards, 'POST', '/api/boards/mobile/tasks/t_1/abort', {})).status, 200)
 
   assert.equal((await run(h.api.handleReview, 'GET', '/api/review/feed?limit=10')).status, 200)
@@ -216,7 +218,77 @@ test('handleBoards の更新系と handleReview の各エンドポイントが�
   assert.equal((await run(h.api.handleReview, 'POST', '/api/review/t_1/approve', {})).status, 200)
   assert.equal((await run(h.api.handleReview, 'POST', '/api/review/t_1/annotation', {})).status, 200)
   assert.equal((await run(h.api.handleReview, 'POST', '/api/review/annotation/new', {})).status, 201)
-  assert.equal(h.nudges, 9)
+  assert.equal(h.nudges, 10)
+})
+
+test('POST /api/boards/:slug/tasks/:id/retry はレート制限・kanban.retry 監査・watcher 通知を行う', async () => {
+  const audits = []
+  const calls = []
+  let nudges = 0
+  let allowed = true
+  let nextResult = { ok: true, board: 'mobile', id: 't_f1', status: 'ready', changed: true }
+
+  const api = createBoardsApi({
+    cfg: { rate: { maxWrites: 100, windowMs: 60_000 } },
+    auth: { audit: (e) => audits.push(e) },
+    inbox: {
+      retry: async (board, id, note, by, lang) => {
+        calls.push({ board, id, note, by, lang })
+        return nextResult
+      },
+    },
+    sendJson,
+    sendError,
+    sendFailure,
+    readJson: async (req) => req._body ?? {},
+    langOf,
+    writeAllowed: () => allowed,
+    sendOutcome: (res, out) => sendJson(res, out?.ok === false ? 502 : 200, out),
+    nudgeWatchers: () => {
+      nudges += 1
+    },
+  })
+
+  const post = async (body, headers = {}) => {
+    const res = mockRes()
+    await api.handleBoards(
+      { method: 'POST', headers, _body: body },
+      res,
+      new URL('http://127.0.0.1/api/boards/mobile/tasks/t_f1/retry'),
+      ['api', 'boards', 'mobile', 'tasks', 't_f1', 'retry'],
+    )
+    return res
+  }
+
+  // 1. フォローアップ付きで再実行 -> 200, chars 記録, watcher nudge
+  const res1 = await post({ note: '  Use fallback timeout  ' }, { 'accept-language': 'en' })
+  assert.equal(res1.status, 200)
+  assert.equal(res1.json().status, 'ready')
+  assert.equal(res1.json().changed, true)
+  assert.equal(nudges, 1)
+  assert.deepEqual(audits[0], {
+    kind: 'kanban.retry',
+    board: 'mobile',
+    task: 't_f1',
+    status: 'ready',
+    noop: false,
+    chars: 'Use fallback timeout'.length,
+  })
+
+  // 2. noop のときは watcher を nudge せず、chars=0 で記録
+  nextResult = { ok: true, board: 'mobile', id: 't_f1', status: 'ready', noop: true }
+  const res2 = await post({ note: '   ' })
+  assert.equal(res2.status, 200)
+  assert.equal(res2.json().noop, true)
+  assert.equal(nudges, 1)
+  assert.equal(audits[1].noop, true)
+  assert.equal(audits[1].chars, 0)
+
+  // 3. レート制限超過 -> 429 RATE_LIMITED
+  allowed = false
+  const res3 = await post({})
+  assert.equal(res3.status, 429)
+  assert.equal(res3.json().code, 'RATE_LIMITED')
 })
 
 test('GET /api/boards/:slug/tasks は boardWorkdir と forTasks を使い kanban.boards() を呼ばない', async () => {

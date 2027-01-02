@@ -36,13 +36,13 @@ export const TYPED_CHARS_PER_ACTION = 40
 const CACHE_SAVINGS_RATIO = 0.9
 
 /** 1 タップと数える audit 種別（既定 1 回、`choiceCount` があればその数）。 */
-const TAP_KINDS = new Set(['review.answer', 'review.approve', 'review.annotation', 'kanban.close', 'kanban.unblock'])
+const TAP_KINDS = new Set(['review.answer', 'review.approve', 'review.annotation', 'kanban.close', 'kanban.unblock', 'kanban.retry'])
 
 /** 赤入れ（Annotation 送信）として数える audit 種別。 */
 const REDLINE_KINDS = new Set(['review.annotation'])
 
 /** 手入力文字数として数える audit 種別（`chars` フィールドを持つもの）。 */
-const TYPED_KINDS = new Set(['kanban.comment', 'kanban.create', 'review.reopen'])
+const TYPED_KINDS = new Set(['kanban.comment', 'kanban.create', 'kanban.retry', 'review.reopen'])
 
 /** audit.jsonl から読む末尾バイト数。 */
 const AUDIT_TAIL_BYTES = 512 * 1024
@@ -138,14 +138,15 @@ export function summarizeAudit(lines, opts = {}) {
     const at = Date.parse(String(row.at ?? ''))
     if (since > 0 && Number.isFinite(at) && at <= since) continue
     out.entries += 1
-    if (TAP_KINDS.has(kind)) {
+    const chars = Number(row.chars)
+    const hasTypedChars = TYPED_KINDS.has(kind) && Number.isFinite(chars) && chars > 0
+    if (TAP_KINDS.has(kind) && !hasTypedChars) {
       const n = Math.max(0, Number(row.choiceCount) || 0)
       out.humanTaps += Math.max(1, n)
     }
     if (REDLINE_KINDS.has(kind) && row.ok !== false) out.redlines += 1
-    if (TYPED_KINDS.has(kind)) {
-      const chars = Number(row.chars)
-      if (Number.isFinite(chars) && chars > 0) out.typedChars += chars
+    if (hasTypedChars) {
+      out.typedChars += chars
     }
   }
   return out

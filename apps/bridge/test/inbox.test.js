@@ -550,3 +550,116 @@ test('task_comments や task_events テーブルが無くても null にフォ�
   }
 })
 
+test('retry は failed タスクを ready へ遷移させ、任意メモを 2000 字上限でコメントしてから unblock する', async () => {
+  const { root } = fixture()
+  const dbPath = path.join(root, 'kanban', 'boards', 'b1', 'kanban.db')
+  const db = new DatabaseSync(dbPath)
+  db.prepare('UPDATE tasks SET status = ? WHERE id = ?').run('failed', 't_a3')
+  db.close()
+
+  const calls = []
+  const inbox = createInbox(
+    {
+      kanbanRoot: path.join(root, 'kanban'),
+      runner: async (args) => {
+        calls.push(args)
+        if (args[3] === 'unblock') {
+          const wdb = new DatabaseSync(dbPath)
+          wdb.prepare('UPDATE tasks SET status = ? WHERE id = ?').run('ready', args[4])
+          wdb.close()
+        }
+        return { code: 0, out: 'Unblocked t_a3' }
+      },
+    },
+    fakeKanban,
+  )
+
+  const longNote = `  ${'a'.repeat(2500)}  `
+  const r = await inbox.retry('b1', 't_a3', longNote, 'mobile', 'en')
+  assert.equal(r.ok, true)
+  assert.equal(r.status, 'ready')
+  assert.equal(r.changed, true)
+  assert.equal(r.noop, undefined)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0][3], 'comment')
+  assert.equal(calls[0][4], 't_a3')
+  assert.equal(calls[0][5].length, 2000)
+  assert.deepEqual(calls[0].slice(6), ['--author', 'mobile'])
+  assert.equal(calls[1][3], 'unblock')
+  assert.equal(calls[1][4], 't_a3')
+  assert.equal(calls[1][5], '--reason')
+  assert.equal(calls[1][6].length, 400)
+})
+
+test('retry はメモなしなら comment を呼ばず unblock のみ呼び、既定文言を言語別に使う', async () => {
+  const { root } = fixture()
+  const dbPath = path.join(root, 'kanban', 'boards', 'b1', 'kanban.db')
+  const db = new DatabaseSync(dbPath)
+  db.prepare('UPDATE tasks SET status = ? WHERE id = ?').run('failed', 't_a3')
+  db.close()
+
+  const calls = []
+  const inbox = createInbox(
+    {
+      kanbanRoot: path.join(root, 'kanban'),
+      runner: async (args) => {
+        calls.push(args)
+        if (args[3] === 'unblock') {
+          const wdb = new DatabaseSync(dbPath)
+          wdb.prepare('UPDATE tasks SET status = ? WHERE id = ?').run('ready', args[4])
+          wdb.close()
+        }
+        return { code: 0, out: 'Unblocked t_a3' }
+      },
+    },
+    fakeKanban,
+  )
+
+  const r = await inbox.retry('b1', 't_a3', '   ', 'mobile', 'ja')
+  assert.equal(r.ok, true)
+  assert.equal(r.status, 'ready')
+  assert.equal(r.changed, true)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], ['kanban', '--board', 'b1', 'unblock', 't_a3', '--reason', 'PWAから再実行'])
+})
+
+test('retry は ready / running を CLI なしで noop とし、done / archived / blocked は 409 TASK_STATE_LOCKED で弾く', async () => {
+  const { root } = fixture()
+  const dbPath = path.join(root, 'kanban', 'boards', 'b1', 'kanban.db')
+  const calls = []
+  const inbox = createInbox(
+    {
+      kanbanRoot: path.join(root, 'kanban'),
+      runner: async (args) => {
+        calls.push(args)
+        return { code: 0, out: 'ok' }
+      },
+    },
+    fakeKanban,
+  )
+
+  for (const status of ['ready', 'running']) {
+    const db = new DatabaseSync(dbPath)
+    db.prepare('UPDATE tasks SET status = ? WHERE id = ?').run(status, 't_a3')
+    db.close()
+    const r = await inbox.retry('b1', 't_a3', 'follow-up', 'mobile', 'en')
+    assert.equal(r.ok, true)
+    assert.equal(r.noop, true)
+    assert.equal(r.status, status)
+  }
+  assert.equal(calls.length, 0, 'noop では comment も unblock も呼ばない')
+
+  for (const status of ['done', 'archived', 'blocked']) {
+    const db = new DatabaseSync(dbPath)
+    db.prepare('UPDATE tasks SET status = ? WHERE id = ?').run(status, 't_a3')
+    db.close()
+    await assert.rejects(
+      () => inbox.retry('b1', 't_a3', '', 'mobile', 'en'),
+      (e) => e.statusCode === 409 && e.code === 'TASK_STATE_LOCKED',
+    )
+  }
+  assert.equal(calls.length, 0)
+
+  await assert.rejects(() => inbox.retry('b1', 't_missing', ''), (e) => e.statusCode === 404 && e.code === 'TASK_NOT_FOUND')
+})
+

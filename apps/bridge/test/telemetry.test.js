@@ -70,6 +70,17 @@ test('summarizeAudit はタップ・赤入れ・入力文字数を数える', ()
   assert.equal(ops.entries, 6, '壊れた行・空行は数えない')
 })
 
+test('summarizeAudit は kanban.retry を空メモなら humanTaps、フォローアップ付きなら typedChars に分類する', () => {
+  const ops = summarizeAudit([
+    auditRow('2026-11-15T00:00:00Z', 'kanban.retry', { status: 'ready', noop: false, chars: 0 }),
+    auditRow('2026-11-15T00:01:00Z', 'kanban.retry', { status: 'ready', noop: false }),
+    auditRow('2026-11-15T00:02:00Z', 'kanban.retry', { status: 'ready', noop: false, chars: 35 }),
+  ])
+  assert.equal(ops.humanTaps, 2, '空メモの retry 2 回だけがタップに数えられる')
+  assert.equal(ops.typedChars, 35, 'フォローアップ付き retry は手入力文字数のみ数えられる')
+  assert.equal(ops.entries, 3)
+})
+
 test('summarizeAudit は窓（since）より古い行を落とす', () => {
   const ops = summarizeAudit(
     [
