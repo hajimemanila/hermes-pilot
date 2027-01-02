@@ -365,6 +365,7 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | GET | `/api/boards/:slug/tasks/:id/worker` | 実行中ワーカーのライブ進捗（フェーズ・feed） |
 | POST | `/api/boards/:slug/tasks/:id/comment` | コメント |
 | POST | `/api/boards/:slug/tasks/:id/unblock` | blocked を `ready` へ戻す |
+| POST | `/api/boards/:slug/tasks/:id/retry` | failed を `ready` へ戻して再実行（任意のフォローアップ指示をコメント保存） |
 | POST | `/api/boards/:slug/tasks/:id/close` | 完了・取消（archive） |
 | POST | `/api/boards/:slug/tasks/:id/abort` | 実行中タスクの中断（reclaim → block） |
 | GET | `/api/inbox` | ボード横断の blocked タスク一覧 |

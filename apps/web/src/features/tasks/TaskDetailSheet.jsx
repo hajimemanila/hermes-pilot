@@ -15,8 +15,9 @@
  */
 import React, { useEffect, useId, useState } from 'react'
 import { api } from '../../api.js'
-import { DisclosureButton, HoldButton, Icon, Loader, ScrollRegion, Sheet, Spinner, relTime } from '../../components/Ui.jsx'
+import { DisclosureButton, FormField, HoldButton, Icon, Loader, ScrollRegion, Sheet, Spinner, relTime } from '../../components/Ui.jsx'
 import { CloseActions } from '../../components/CloseActions.jsx'
+import { haptic } from '../../lib/haptic.js'
 import { localizeError } from '../../i18n/lang.js'
 import { useI18n } from '../../i18n/index.js'
 import { sep } from '../../lib/format.js'
@@ -55,7 +56,22 @@ export const STATUS_KEY = {
  * @param {(msg: string) => void} [props.notify] トースト
  * @returns {React.ReactElement} 本文
  */
-function DetailBody({ detail, board, diff, patch, aborting, onToggleDiff, onPickPatch, onAbort, onClosed, notify }) {
+function DetailBody({
+  detail,
+  board,
+  diff,
+  patch,
+  aborting,
+  retryNote,
+  onChangeRetryNote,
+  retrying,
+  onRetry,
+  onToggleDiff,
+  onPickPatch,
+  onAbort,
+  onClosed,
+  notify,
+}) {
   const { t } = useI18n()
   const diffPanelId = useId()
   const detailBoard = board
@@ -198,6 +214,35 @@ function DetailBody({ detail, board, diff, patch, aborting, onToggleDiff, onPick
         </div>
       ) : detail.status && detail.status !== 'done' && detail.status !== 'archived' ? (
         <div style={{ marginTop: 12 }}>
+          {detail.status === 'failed' ? (
+            <div className="card" style={{ marginBottom: 12 }}>
+              <FormField label={t('tasks.retryNoteLabel')}>
+                <textarea
+                  className="inp"
+                  rows={2}
+                  style={{ resize: 'vertical', fontFamily: 'inherit' }}
+                  placeholder={t('tasks.retryNotePlaceholder')}
+                  value={retryNote}
+                  disabled={retrying}
+                  onChange={(e) => onChangeRetryNote(e.target.value.slice(0, 2000))}
+                />
+              </FormField>
+              <button
+                className="btn primary hm-btn-inner"
+                type="button"
+                style={{ marginTop: 8, width: '100%' }}
+                disabled={retrying}
+                aria-busy={retrying}
+                onClick={() => {
+                  haptic('action')
+                  onRetry(detail)
+                }}
+              >
+                {retrying ? <Spinner size={14} /> : null}
+                <span>{retrying ? t('tasks.retrying') : t('tasks.retryAction')}</span>
+              </button>
+            </div>
+          ) : null}
           <CloseActions board={detailBoard} taskId={detail.id} notify={notify} onClosed={onClosed} />
         </div>
       ) : null}
@@ -206,6 +251,30 @@ function DetailBody({ detail, board, diff, patch, aborting, onToggleDiff, onPick
         <div style={{ marginTop: 12 }}>
           <WorkerFeed taskId={detail.id} open={detail.status === 'running' || detail.status === 'ready'} topic="taskDetailWorker" />
         </div>
+      ) : null}
+
+      {(detail.comments ?? []).length ? (
+        <>
+          <div className="list-head" style={{ marginTop: 16 }}>
+            <span>{t('tasks.comments')}</span>
+          </div>
+          <div className="timeline">
+            {detail.comments.map((c, i) => (
+              <div key={i} className="tl">
+                <span className="tl-dot" />
+                <span className="tl-main">
+                  <span className="row-sub">
+                    {c.author || '—'}
+                    {c.at ? ` ${sep()} ${relTime(c.at)}` : ''}
+                  </span>
+                  <div className="body-text" style={{ marginTop: 4 }}>
+                    {c.body}
+                  </div>
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
       ) : null}
 
       <div className="list-head" style={{ marginTop: 16 }}>
@@ -249,6 +318,8 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
   const [diff, setDiff] = useState(null)
   const [patch, setPatch] = useState(null)
   const [aborting, setAborting] = useState(false)
+  const [retryNote, setRetryNote] = useState('')
+  const [retrying, setRetrying] = useState(false)
 
   const targetId = String(target?.id ?? '').trim()
   const targetBoard = String(target?.board ?? fallbackBoard ?? '').trim()
@@ -267,12 +338,14 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
       setFetched({ key: '', detail: null, loading: false, failed: false })
       setDiff(null)
       setPatch(null)
+      setRetryNote('')
       return undefined
     }
     const myKey = `${targetBoard}|${targetId}|${targetSeq}`
     setFetched({ key: myKey, detail: null, loading: true, failed: false })
     setDiff(null)
     setPatch(null)
+    setRetryNote('')
     // 取得は表の `taskDetail`（1 トピック 1 取得）。ここは値を反映するだけ。
     const apply = (d, meta) => {
       if (meta?.error) {
@@ -367,6 +440,31 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
     }
   }
 
+  /** 失敗タスクの再実行（任意でフォローアップ指示を添えて ready へ戻す）。 */
+  const retryTask = async (task) => {
+    setRetrying(true)
+    const retryBoard = String(task?.board ?? board).trim()
+    const note = String(retryNote ?? '').trim().slice(0, 2000)
+    try {
+      const res = await api(
+        `/api/boards/${encodeURIComponent(retryBoard)}/tasks/${encodeURIComponent(task.id)}/retry`,
+        {
+          method: 'POST',
+          body: { note },
+        },
+      )
+      setRetryNote('')
+      notify?.(res?.noop ? t('tasks.retryAlreadyQueued') : t('tasks.retried'))
+      emitHmEvent(HM_EVENTS.WAKE_SYNC)
+      refreshSync('taskDetail')
+      onChanged?.(retryBoard)
+    } catch (e) {
+      notify?.(e.message)
+    } finally {
+      setRetrying(false)
+    }
+  }
+
   /** 中断以外のクローズ（done / archived / 完了）。 */
   const closedTask = () => {
     emitHmEvent(HM_EVENTS.WAKE_SYNC)
@@ -381,6 +479,10 @@ export function TaskDetailSheet({ target, fallbackBoard, mode = 'sheet', notify,
       diff={diff}
       patch={patch}
       aborting={aborting}
+      retryNote={retryNote}
+      onChangeRetryNote={setRetryNote}
+      retrying={retrying}
+      onRetry={retryTask}
       onToggleDiff={toggleDiff}
       onPickPatch={loadPatch}
       onAbort={abortTask}

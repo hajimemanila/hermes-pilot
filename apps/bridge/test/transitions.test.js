@@ -32,7 +32,7 @@ function fake(cfg = {}) {
 
 const kinds = (calls) => calls.map((c) => c[0])
 
-test('遷移表: 9 経路の単一正本を持ち、approve だけが complete-then-unblock を使う', () => {
+test('遷移表: 10 経路の単一正本を持ち、approve だけが complete-then-unblock を使う', () => {
   assert.deepEqual(Object.keys(TRANSITION_TABLE).sort(), [
     'annotation.again',
     'annotation.fresh',
@@ -42,6 +42,7 @@ test('遷移表: 9 経路の単一正本を持ち、approve だけが complete-t
     'close.cancel',
     'close.done',
     'reopen',
+    'retry',
     'unblock',
   ])
   for (const [name, spec] of Object.entries(TRANSITION_TABLE)) {
@@ -58,6 +59,9 @@ test('遷移表: 9 経路の単一正本を持ち、approve だけが complete-t
   assert.deepEqual(TRANSITION_TABLE['close.done'].noop, ['done'])
   assert.deepEqual(TRANSITION_TABLE['close.cancel'].noop, ['archived'])
   assert.deepEqual(TRANSITION_TABLE.unblock.noop, ['ready', 'running'])
+  assert.deepEqual(TRANSITION_TABLE.retry.from, ['failed'])
+  assert.deepEqual(TRANSITION_TABLE.retry.noop, ['ready', 'running'])
+  assert.equal(TRANSITION_TABLE.retry.kind, 'unblock')
   // D109: reopen は状態を問わず動き、archived だけは CLI を呼ばない（from を狭めない）
   assert.equal(TRANSITION_TABLE.reopen.from, '*')
   assert.deepEqual(TRANSITION_TABLE.reopen.noop, ['archived'])
@@ -343,4 +347,33 @@ test("D109: review.js の reopen() は transitions.apply('reopen') を 1 回だ�
   assert.equal(body.includes("runKanban(['request-changes'"), false, 'request-changes を直叩きしない')
   // 互換形（{ ok, status, output }）を返す — 呼び出し側は変えない
   assert.match(body, /return \{ ok: .*status: b\.status, output:/)
+})
+
+test('retry は failed のみ unblock で ready へ戻し、ready/running は noop、他状態は CLI を呼ばない', async () => {
+  const failed = fake({ status: 'failed' })
+  const r = await failed.transitions.apply('retry', { id: 't_retry_1', reason: 'Retried from PWA' })
+  assert.deepEqual(kinds(failed.calls), ['unblock'])
+  assert.deepEqual(failed.calls[0], ['unblock', 't_retry_1', '--reason', 'Retried from PWA'])
+  assert.equal(r.code, 0)
+  assert.equal(r.status, 'ready')
+  assert.equal(r.moved, 'ready')
+
+  for (const status of ['ready', 'running']) {
+    const noopCase = fake({ status })
+    assert.equal(noopCase.transitions.isNoop('retry', status), true)
+    assert.equal(noopCase.transitions.canApply('retry', status), false)
+    const skip = await noopCase.transitions.apply('retry', { id: `t_retry_${status}`, reason: 'x' })
+    assert.equal(skip.noop, true)
+    assert.equal(skip.skipped, 'noop')
+    assert.deepEqual(noopCase.calls, [])
+  }
+
+  for (const status of ['done', 'archived', 'blocked', 'todo']) {
+    const locked = fake({ status })
+    assert.equal(locked.transitions.isNoop('retry', status), false)
+    assert.equal(locked.transitions.canApply('retry', status), false)
+    const skip = await locked.transitions.apply('retry', { id: `t_retry_${status}`, reason: 'x' })
+    assert.equal(skip.skipped, 'not-in-from')
+    assert.deepEqual(locked.calls, [])
+  }
 })

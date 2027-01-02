@@ -49,11 +49,13 @@ const CLOSE_TEXT = {
     cancel: 'Archived from PWA',
     done: 'Completed from PWA (no extra work)',
     resume: 'Resumed from PWA',
+    retry: 'Retried from PWA',
   },
   ja: {
     cancel: 'PWAから取消（アーカイブ）',
     done: 'PWAから完了（追加作業なし）',
     resume: 'PWAから再開',
+    retry: 'PWAから再実行',
   },
 }
 
@@ -380,5 +382,55 @@ export function createInbox(cfg, kanban) {
     }
   }
 
-  return { list, comment, close, unblock }
+  /**
+   * failed のタスクをその場で再実行（ready へ戻す）。
+   * フォローアップ指示があれば先にコメントとして記録してから遷移する。
+   * @param {string} board ボード
+   * @param {string} id タスクID
+   * @param {string} [note] フォローアップ指示（2000字まで）
+   * @param {string} [by] 実行者
+   * @param {string} [lang] UI言語
+   * @returns {Promise<object>} 結果
+   */
+  async function retry(board, id, note = '', by = 'mobile', lang = 'en') {
+    const b = assertBoardSlug(board)
+    const tid = assertTaskId(id)
+    const before = statusOf(b, tid)
+    if (before == null) {
+      throw new ApiError('TASK_NOT_FOUND', {}, 404)
+    }
+    const transitions = boardTransitions(b)
+    if (transitions.isNoop('retry', before)) {
+      return { ok: true, board: b, id: tid, status: before, noop: true, at: Date.now() }
+    }
+    if (!transitions.canApply('retry', before)) {
+      throw new ApiError('TASK_STATE_LOCKED', { status: before }, 409)
+    }
+    const actor = String(by ?? 'mobile').slice(0, 40)
+    const trimmed = String(note ?? '').trim()
+    const commentBody = trimmed ? normalizeComment(trimmed) : ''
+    const L = CLOSE_TEXT[lang] ?? CLOSE_TEXT.en
+    if (commentBody) {
+      const cRes = await run(cfg, ['kanban', '--board', b, 'comment', tid, commentBody, '--author', actor])
+      if (cRes.code !== 0) {
+        throw new ApiError('COMMENT_FAILED', {}, 502)
+      }
+    }
+    const res = await transitions.apply('retry', { id: tid, reason: commentBody ? commentBody.slice(0, 400) : L.retry })
+    if (res.code !== 0) {
+      throw new ApiError('CLI_FAILED', {}, 502)
+    }
+    const after = statusOf(b, tid)
+    return {
+      ok: true,
+      board: b,
+      id: tid,
+      status: after ?? null,
+      changed: after !== before,
+      output: String(res.out ?? '').slice(0, 400),
+      at: Date.now(),
+    }
+  }
+
+  return { list, comment, close, unblock, retry }
 }

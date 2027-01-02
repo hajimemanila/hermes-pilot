@@ -84,6 +84,7 @@ export const API_ROUTES = [
   { method: 'POST', pattern: '/api/boards/:board/tasks/:id/comment', demo: 'mocked' },
   { method: 'POST', pattern: '/api/boards/:board/tasks/:id/close', demo: 'mocked' },
   { method: 'POST', pattern: '/api/boards/:board/tasks/:id/unblock', demo: 'mocked' },
+  { method: 'POST', pattern: '/api/boards/:board/tasks/:id/retry', demo: 'mocked' },
   { method: 'POST', pattern: '/api/boards/:board/tasks/:id/abort', demo: 'mocked' },
 
   // --- レビュー（赤ペン）----------------------------------------------------

@@ -89,7 +89,7 @@ export function demoTaskDetail(task) {
         ? [{ kind: 'completed', at: endedAt ?? Date.now(), payload: { outcome: 'done' } }, ...tail]
         : [...beats, ...tail],
     runs: [{ id: 1, status: task.status === 'done' ? 'done' : 'running', startedAt, endedAt }],
-    comments: [{ author: 'mobile', body: 'demo comment', at: task.createdAt ?? Date.now() }],
+    comments: task.comments ?? [{ author: 'mobile', body: 'demo comment', at: task.createdAt ?? Date.now() }],
     git: commit
       ? { head: commit.head, branch: commit.branch, subject: commit.subject, dirty: false }
       : { head: null, branch: 'main', subject: '', dirty: false },
