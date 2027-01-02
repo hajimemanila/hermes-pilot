@@ -95,6 +95,17 @@ function extractConsoleLogAfter(content, markerRe) {
   return ''
 }
 
+/**
+ * Extract the `npm run revoke` fenced bash block (and any immediately following
+ * explanation paragraph) from `docs/OPERATIONS.md`.
+ * @param {string} content
+ * @returns {string}
+ */
+function extractRevokeDocBlock(content) {
+  const m = content.match(/```(?:bash|sh)\r?\n[^\n]*npm run revoke[\s\S]*?```(?:\r?\n\r?\n(?!##\s)[^\r\n]+(?:\r?\n(?!##\s)[^\r\n]+)*)?/)
+  return m ? m[0] : ''
+}
+
 const TARGET_CHECKS = [
   {
     file: 'apps/bridge/src/auth.js',
@@ -156,6 +167,13 @@ const TARGET_CHECKS = [
     file: 'scripts/revoke.mjs',
     extract: (content) => extractConsoleLogAfter(content, /store\.sessions\s*=\s*\{\}/),
     forbidden: [/再起動は不要/],
+    required: [/hermes-pilot service restart/, /停止・再起動/],
+  },
+  {
+    id: 'docs/OPERATIONS.md#revoke',
+    file: 'docs/OPERATIONS.md',
+    extract: extractRevokeDocBlock,
+    forbidden: [/再起動不要/],
     required: [/hermes-pilot service restart/, /停止・再起動/],
   },
   {
@@ -235,6 +253,10 @@ test('checkCommentSpec flags stale auth, pairing, and rate-limit comment regress
       "store.sessions = {}\nfs.writeFileSync(file, '{}')\nconsole.log('[revoke] 1 台の端末セッションを失効させました（ブリッジの再起動は不要）')",
     ],
     [
+      'docs/OPERATIONS.md#revoke',
+      '```bash\nnpm run revoke -- --list   # 発行済み端末の一覧\nnpm run revoke             # 全端末をログアウト（トークンはそのまま、再起動不要）\n```',
+    ],
+    [
       'apps/bridge/src/hermes.js',
       '/**\n * 2. plugin 所有の `hermes-token`（`hermes-pilot token set` が 0600 で書く。env もこのファイルも無い場合だけ）\n * 3. ダッシュボードの SPA HTML（フォールバック）\n */',
     ],
@@ -290,4 +312,16 @@ test('checkCommentSpec ignores runtime code references outside comment blocks', 
     "if (b === 'feed' && req.method === 'GET') { const x = '監視 cron' }",
   ].join('\n')
   assert.deepEqual(checkCommentSpec(boardsFeedSpec, boardsFeedSample), [])
+
+  const opsRevokeSpec = TARGET_CHECKS.find((s) => s.id === 'docs/OPERATIONS.md#revoke')
+  const opsRevokeSample = [
+    '## 別の節',
+    'ここは再起動不要の説明。',
+    '',
+    '```bash',
+    'npm run revoke -- --list',
+    'npm run revoke             # 反映には hermes-pilot service restart または手動停止・再起動が必要',
+    '```',
+  ].join('\n')
+  assert.deepEqual(checkCommentSpec(opsRevokeSpec, opsRevokeSample), [])
 })

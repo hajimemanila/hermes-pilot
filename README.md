@@ -437,6 +437,8 @@ review/        sheets/, shots/, library/, feed.jsonl, chat-reports.jsonl, task-c
 | `HP_DATA_DIR` | plugin data dir (default `~/.hermes/plugin-data/hermes-pilot`) |
 | `HM_DATA` | full override of the data dir (development/testing) |
 | `HM_PORT` / `HM_HOST` | bridge listen address (default `4097` / `127.0.0.1`) |
+| `HERMES_BASE` | upstream Hermes dashboard URL (default `http://127.0.0.1:9119`) |
+| `HERMES_DASHBOARD_SESSION_TOKEN` | dashboard session token (takes precedence over `hermes-token`; default unset) |
 | `HERMES_HOME` | Hermes home (default `~/.hermes`; a `profiles/<name>` path is normalized to the root) |
 | `HP_PILOT_PROFILE` | Pilot / A2B pipeline profile (default `mobile`; overridden by `config.json` `pilotProfile`) |
 | `HP_REVIEW_ASSIGNEE` | assignee profile for review answers and fallback for `HP_PILOT_PROFILE` (default `mobile`) |
