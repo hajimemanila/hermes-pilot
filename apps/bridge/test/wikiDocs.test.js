@@ -272,3 +272,48 @@ test('parseArgs は未知フラグ・欠けた値・不正な言語コードを 
   assert.throws(() => parseArgs(['--lang']), /needs a value/)
   assert.throws(() => parseArgs(['--lang', 'japanese']), /two letter code/)
 })
+
+// --- 5. ドキュメント契約の退行防止 ---------------------------------------------
+
+test('Showcase-Autopilot-Mode.md は期限なし Undo ピルと回答送信確認カードを記載し古い記述を含まない', () => {
+  const body = fs.readFileSync(path.join(WIKI_DIR, 'Showcase-Autopilot-Mode.md'), 'utf8')
+  assert.doesNotMatch(body, /3\s*秒間取り消せます/)
+  assert.doesNotMatch(body, /Undo[^。\n]*3\s*秒/)
+  assert.doesNotMatch(body, /待たされることなく即座に\s*Act 3/)
+  assert.match(body, /元に戻す/)
+  assert.match(body, /✕/)
+  assert.match(body, /回答の送信確認/)
+  assert.match(body, /回答を送信/)
+})
+
+test('Manual-A2B-Tasks-and-Review.md は Autopilot 時のナビ・チップ非表示と hm.lens 保存を記載する', () => {
+  const body = fs.readFileSync(path.join(WIKI_DIR, 'Manual-A2B-Tasks-and-Review.md'), 'utf8')
+  assert.doesNotMatch(body, /どのタブにいても同じ位置にあり/)
+  assert.match(body, /localStorage\['hm\.lens'\]/)
+  assert.match(body, /オートパイロットモードでは[^。\n]*非表示/)
+  const sec0 = body.split('## 0. 先に覚える 4 つの共通構造')[1]?.split('\n---')[0] ?? ''
+  const nums = [...sec0.matchAll(/^(\d+)\.\s/gm)].map((m) => m[1])
+  assert.deepEqual(nums, ['1', '2', '3', '4'])
+})
+
+test('docs/DEEPLINK.md は hm:open-inbox を含まず cockpit レンズ切替と prop 経路を記載する', () => {
+  const body = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'DEEPLINK.md'), 'utf8')
+  assert.equal(body.includes('hm:open-inbox'), false, '古い hm:open-inbox が残っています')
+  assert.match(body, /cockpit/)
+  assert.match(body, /\?open=inbox/)
+  assert.match(body, /\?open=tasks/)
+  assert.match(body, /\?open=chat/)
+  assert.match(body, /#inbox\[:<task>\]/)
+  assert.match(body, /requestInboxOpen/)
+  assert.match(body, /pendingInboxOpen/)
+})
+
+test('Manual-Chat-Memos-and-Terminal.md は Ctrl+Shift+M・screenReaderMode・再接続ボタンを記載する', () => {
+  const body = fs.readFileSync(path.join(WIKI_DIR, 'Manual-Chat-Memos-and-Terminal.md'), 'utf8')
+  assert.match(body, /Ctrl\+Shift\+M/)
+  assert.match(body, /screenReaderMode/)
+  assert.match(body, /再接続/)
+  assert.match(body, /切断[\s\S]*再接続/)
+  assert.match(body, /エラー[\s\S]*再接続/)
+})
+

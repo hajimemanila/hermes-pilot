@@ -23,10 +23,12 @@
    `popstate` でハッシュが外れたら閉じる＝**Android の戻るで閉じる**。
 4. `/` は `isPublicPath()` で公開されているため、未ログイン時の `/?open=...` は `/auth` へリダイレクトせずアプリ殻を返してアプリ内ログイン画面を表示する（ディープリンクは消費される）。一方、`/inbox` などの非公開パスは `/auth` へのリダイレクトではなく 401 のログイン HTML を返す。
 5. 追加の値は `open=` の語彙を増やす形で行い、既存の値の意味は変えない。
+6. `?open=inbox` / `?open=tasks` / `?open=chat` および `#inbox[:<task>]` を受け取った場合、保存済み・現在のレンズが `autopilot` であっても `cockpit` へ強制切替して対象画面を開く（初期表示時は `resolveInitialLens`、起動後の受信時は `switchLens('cockpit')`）。
 
 ## 実装位置
 
 - 解釈: `apps/web/src/lib/deeplink.js`
-- タブ決定・イベント: `apps/web/src/App.jsx`（`hm:open-inbox` を dispatch）
-- シート開閉・履歴: `apps/web/src/features/TasksPane.jsx`
+- レンズ決定・保存: `apps/web/src/lib/lens.js`（`resolveInitialLens` でディープリンク時は `cockpit` を優先）
+- タブ決定・インボックス要求: `apps/web/src/App.jsx`（`switchLens('cockpit')` と `requestInboxOpen` で `pendingInboxOpen` prop を渡す）
+- シート開閉・履歴: `apps/web/src/features/TasksPane.jsx`（`pendingInboxOpen` prop を消費）
 - 表示（回答済み区別・フォーカス）: `apps/web/src/features/InboxSheet.jsx`
