@@ -114,15 +114,33 @@ test('consumePairToken: 成功したら Cookie を確立して URL からトー�
   assert.equal(history.calls[0].url, '/?tab=chat')
 })
 
-test('consumePairToken: 失敗したら URL を残す（打ち直せるように）', async () => {
+test('consumePairToken: 失敗したら status を保持し URL を残す（打ち直せるように）', async () => {
   const location = loc('https://h.ts.net/?token=bad')
   const history = hist()
-  const r = await consumePairToken({
+  const r401 = await consumePairToken({
     loc: location,
     historyObj: history,
     fetchImpl: async () => ({ ok: false, status: 401 }),
   })
-  assert.deepEqual(r, { handled: true, ok: false, error: 'REJECTED' })
+  assert.deepEqual(r401, { handled: true, ok: false, status: 401, error: 'REJECTED' })
+  assert.equal(history.calls.length, 0)
+
+  const r429 = await consumePairToken({
+    loc: location,
+    historyObj: history,
+    fetchImpl: async () => ({ ok: false, status: 429 }),
+  })
+  assert.deepEqual(r429, { handled: true, ok: false, status: 429, error: 'REJECTED' })
+  assert.equal(history.calls.length, 0)
+
+  const rOffline = await consumePairToken({
+    loc: location,
+    historyObj: history,
+    fetchImpl: async () => {
+      throw new Error('offline')
+    },
+  })
+  assert.deepEqual(rOffline, { handled: true, ok: false, error: 'OFFLINE' })
   assert.equal(history.calls.length, 0)
 })
 

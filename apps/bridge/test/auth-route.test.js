@@ -607,3 +607,39 @@ test('auth routes reject disallowed HTTP methods with 405 and malformed login JS
   }
 })
 
+test('GET /api/auth/pairing returns an 8-character single-use code and expiresAt', async () => {
+  const srv = await startBridge()
+  try {
+    const before = Date.now()
+    const res = await fetch(`${srv.baseUrl}/api/auth/pairing`, {
+      headers: { authorization: `Bearer ${srv.token}` },
+    })
+    assert.equal(res.status, 200)
+    const data = await res.json()
+    assert.equal(data.ok, true)
+    assert.equal(typeof data.code, 'string')
+    assert.match(data.code, /^[A-Z0-9]{8}$/)
+    assert.equal(typeof data.expiresAt, 'number')
+    assert.ok(data.expiresAt > before, 'expiresAt should be in the future')
+
+    // The returned 8-character code can be exchanged for a session cookie once
+    const loginRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: data.code }),
+    })
+    assert.equal(loginRes.status, 200)
+    assert.ok(loginRes.headers.get('set-cookie'), 'pairing code login should establish session cookie')
+
+    // Reusing the same single-use code must fail with 401
+    const reuseRes = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: data.code }),
+    })
+    assert.equal(reuseRes.status, 401)
+  } finally {
+    await srv.stop()
+  }
+})
+

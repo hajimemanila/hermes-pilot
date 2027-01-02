@@ -224,6 +224,7 @@ function AppShell() {
   overviewRef.current = overview
   const [authNeeded, setAuthNeeded] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
+  const [showToken, setShowToken] = useState(false)
   const [loginError, setLoginError] = useState(null)
   const [loginBusy, setLoginBusy] = useState(false)
   const [toast, setToast] = useState(null)
@@ -779,9 +780,14 @@ function AppShell() {
   // 起動時の 1 回（QR ペアリング → overview）。以降の 5 秒は表の `overview` が持つ。
   useEffect(() => {
     ;(async () => {
-      // QR ペアリング（`?token=` / `#token=`）: 補助経路なので失敗時は素のログイン画面へ
+      // QR ペアリング（`?token=` / `#token=`）: 失敗理由をログイン画面に表示する
       try {
-        await consumePairToken()
+        const pairRes = await consumePairToken()
+        if (mountedRef.current && pairRes?.handled && !pairRes.ok) {
+          if (pairRes.status === 429) setLoginError(tGlobal('app.loginRateLimited'))
+          else if (pairRes.error === 'OFFLINE') setLoginError(tGlobal('app.loginOffline'))
+          else setLoginError(tGlobal('app.loginPairExpired'))
+        }
       } catch {
         /* noop */
       }
@@ -1040,6 +1046,7 @@ function AppShell() {
       setLoginBusy(false)
       if (res.ok) {
         setTokenInput('')
+        setShowToken(false)
         setAuthNeeded(false)
         await refresh()
         return
@@ -1054,19 +1061,34 @@ function AppShell() {
           <h1>Hermes Pilot</h1>
           <p>{t('app.loginPrompt')}</p>
           <FormField label={t('app.loginTokenLabel')} error={loginError} errorClassName="login-error">
-            <input
-              type="password"
-              value={tokenInput}
-              onChange={(e) => {
-                setTokenInput(e.target.value)
-                if (loginError) setLoginError(null)
-              }}
-              placeholder="~/.hermes/plugin-data/hermes-pilot/token"
-              autoComplete="off"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-            />
+            {(id, { errorId, invalid }) => (
+              <div className="login-token-row">
+                <input
+                  id={id}
+                  type={showToken ? 'text' : 'password'}
+                  value={tokenInput}
+                  onChange={(e) => {
+                    setTokenInput(e.target.value)
+                    if (loginError) setLoginError(null)
+                  }}
+                  placeholder={t('app.loginTokenPlaceholder')}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-invalid={invalid ? 'true' : undefined}
+                  aria-describedby={errorId}
+                />
+                <button
+                  type="button"
+                  className="login-toggle"
+                  aria-pressed={showToken}
+                  onClick={() => setShowToken((v) => !v)}
+                >
+                  {showToken ? t('app.loginHideToken') : t('app.loginShowToken')}
+                </button>
+              </div>
+            )}
           </FormField>
           <button type="submit" disabled={loginBusy || !tokenInput.trim()}>
             {t('app.loginButton')}

@@ -26,12 +26,12 @@ test('loginPage emits <html lang="en"> and <html lang="ja"> matching resolved co
   const enHtml = loginPage(fakeReq('/auth'))
   assert.match(enHtml, /^<!doctype html><html lang="en">/i)
   assert.match(enHtml, /<title>Hermes Pilot — Sign in<\/title>/)
-  assert.match(enHtml, /<label for="token">App token<\/label>/)
+  assert.match(enHtml, /<label for="token">Pairing code or app token<\/label>/)
 
   const jaQueryHtml = loginPage(fakeReq('/auth?lang=ja'))
   assert.match(jaQueryHtml, /^<!doctype html><html lang="ja">/i)
   assert.match(jaQueryHtml, /<title>Hermes Pilot — ログイン<\/title>/)
-  assert.match(jaQueryHtml, /<label for="token">アプリトークン<\/label>/)
+  assert.match(jaQueryHtml, /<label for="token">ペアリングコード \/ アプリトークン<\/label>/)
 
   const jaHeaderHtml = loginPage(fakeReq('/auth', 'ja-JP,ja;q=0.9,en;q=0.8'))
   assert.match(jaHeaderHtml, /^<!doctype html><html lang="ja">/i)
@@ -44,7 +44,7 @@ test('loginPage emits <html lang="en"> and <html lang="ja"> matching resolved co
 test('loginPage wraps POST /auth form in <main> and associates label and hint with password input', () => {
   const html = loginPage(fakeReq('/auth'))
   assert.match(html, /<main>\s*<form method="post" action="\/auth">[\s\S]*?<\/form><\/main>/)
-  assert.match(html, /<label for="token">App token<\/label>/)
+  assert.match(html, /<label for="token">Pairing code or app token<\/label>/)
   assert.match(html, /<input type="password" name="t" id="token"[^>]*aria-describedby="token-hint"/)
   assert.ok(!html.includes('aria-invalid='), 'default login page without error must not set aria-invalid')
   assert.match(html, /<p id="token-hint">/)

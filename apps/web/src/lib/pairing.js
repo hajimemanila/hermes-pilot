@@ -119,7 +119,7 @@ export async function loginWithToken(token, fetchImpl = globalThis.fetch) {
  * @param {object} [opts.loc] `window.location`
  * @param {object} [opts.historyObj] `window.history`
  * @param {Function} [opts.fetchImpl] `fetch`
- * @returns {Promise<{handled: boolean, ok: boolean, error?: string}>} 結果
+ * @returns {Promise<{handled: boolean, ok: boolean, status?: number, error?: string}>} 結果
  */
 export async function consumePairToken({
   loc = globalThis.location,
@@ -130,7 +130,11 @@ export async function consumePairToken({
   if (!token) return { handled: false, ok: false }
   const result = await loginWithToken(token, fetchImpl)
   // 失敗したら URL はそのまま残す（打ち直せるように）。成功時だけ掃除する。
-  if (!result.ok) return { handled: true, ok: false, error: result.error }
+  if (!result.ok) {
+    return result.status !== undefined
+      ? { handled: true, ok: false, status: result.status, error: result.error }
+      : { handled: true, ok: false, error: result.error }
+  }
   stripPairToken(loc, historyObj)
   return { handled: true, ok: true }
 }
