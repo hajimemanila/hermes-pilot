@@ -86,3 +86,329 @@
   border-top: 1px solid var(--line);
 }
 
+/* ---------- Guided Cockpit Empty States ---------- */
+.task-empty-card {
+  margin-top: 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.task-empty-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.task-empty-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-empty-title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.task-empty-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--good-bg);
+  border: 1px solid var(--good-line);
+  color: var(--good-fg);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.task-empty-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--good);
+}
+
+.task-empty-sub {
+  margin: 0;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.task-empty-primary {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.task-empty-readiness {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+}
+
+.task-empty-readiness.is-ready {
+  border-color: var(--good-line);
+}
+
+.task-empty-readiness-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.task-empty-readiness-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+  flex-shrink: 0;
+}
+
+.task-empty-readiness-dot.ready {
+  background: var(--good);
+}
+
+.task-empty-readiness-text {
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-empty-readiness-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.task-empty-optimize {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.task-empty-optimize:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.task-empty-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.task-empty-starters-head {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.task-empty-starter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.task-empty-starter-card {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.task-empty-starter-card:active {
+  background: var(--surface-2);
+  border-color: var(--accent);
+}
+
+.task-empty-starter-icon {
+  font-size: var(--fs-lg);
+  flex-shrink: 0;
+}
+
+.task-empty-starter-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.task-empty-starter-title {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.task-empty-starter-sub {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.task-empty-foot {
+  display: flex;
+  justify-content: center;
+}
+
+.task-empty-autopilot-link {
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.board-empty-hint {
+  padding: 14px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.empty-starters {
+  margin-top: 14px;
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.empty-starters-head {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.empty-starter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.empty-starter-chip {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.empty-starter-chip:active {
+  background: var(--surface-2);
+  border-color: var(--accent);
+}
+
+.memos-empty-card {
+  margin-top: 12px;
+  padding: 20px 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  text-align: center;
+}
+
+.memos-empty-title {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.memos-empty-body {
+  margin: 6px 0 14px;
+  font-size: var(--fs-md);
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.memos-empty-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+

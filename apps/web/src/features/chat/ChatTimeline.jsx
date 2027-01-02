@@ -583,7 +583,15 @@ const ChatTimelineMemo = React.memo(function ChatTimelineMemo({ scroll, session,
     usage,
     justSettled,
   } = feed
-  const { discussReport, openReportReceipt, openReportBoard, copyCode, toggleToolExpand, onOpenBubbleMenu } = handlers
+  const {
+    discussReport,
+    openReportReceipt,
+    openReportBoard,
+    copyCode,
+    toggleToolExpand,
+    onOpenBubbleMenu,
+    onSelectStarterPrompt,
+  } = handlers
   const { readonly, expandedTools } = ui
   const [atBottom, setAtBottom] = useState(true)
   // 配列添字ではなく「ブロック実体ごとに一意で安定した key」を作るための記録。
@@ -626,36 +634,63 @@ const ChatTimelineMemo = React.memo(function ChatTimelineMemo({ scroll, session,
         >
           {!blocks.length && (loadingChat || connState === 'connecting') ? (
             <Loader label={connState === 'connecting' ? t('chat.connecting') : t('chat.loadingChat')} />
-          ) : !blocks.length ? (
-            <div className="empty">
-              <div>{t('chat.sendToStart')}</div>
-              {recentSessions(sessions, profile, 2).length ? (
-                <div className="empty-recent" aria-label={t('chat.recentAria')}>
-                  <div className="empty-recent-head">{t('chat.recentHead')}</div>
-                  {recentSessions(sessions, profile, 2).map((x) => (
-                    <button
-                      key={x.id}
-                      type="button"
-                      className="empty-recent-row"
-                      title={x.title || x.id}
-                      onClick={async () => {
-                        const ok = await resumeInto(sockRef.current?.rpc, x.id, x.profile || profile)
-                        if (ok?.ok) setStoredSid(x.id)
-                      }}
-                    >
-                      <span className="empty-recent-title">{x.title || x.id}</span>
-                      <span className="empty-recent-when">
-                        {relTime(toEpochMs(x.updated_at ?? x.started_at))}
-                      </span>
-                      <span className="empty-recent-mark" aria-hidden="true">
-                        ›
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+          ) : !blocks.length ? (() => {
+            const recent = recentSessions(sessions, profile, 2)
+            const starters = [
+              { id: 'repo', label: t('chat.starter1Label'), prompt: t('chat.starter1Prompt') },
+              { id: 'plan', label: t('chat.starter2Label'), prompt: t('chat.starter2Prompt') },
+              { id: 'audit', label: t('chat.starter3Label'), prompt: t('chat.starter3Prompt') },
+            ]
+            return (
+              <div className="empty">
+                <div>{t('chat.sendToStart')}</div>
+                {recent.length ? (
+                  <div className="empty-recent" aria-label={t('chat.recentAria')}>
+                    <div className="empty-recent-head">{t('chat.recentHead')}</div>
+                    {recent.map((x) => (
+                      <button
+                        key={x.id}
+                        type="button"
+                        className="empty-recent-row"
+                        title={x.title || x.id}
+                        onClick={async () => {
+                          const ok = await resumeInto(sockRef.current?.rpc, x.id, x.profile || profile)
+                          if (ok?.ok) setStoredSid(x.id)
+                        }}
+                      >
+                        <span className="empty-recent-title">{x.title || x.id}</span>
+                        <span className="empty-recent-when">
+                          {relTime(toEpochMs(x.updated_at ?? x.started_at))}
+                        </span>
+                        <span className="empty-recent-mark" aria-hidden="true">
+                          ›
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : !readonly && onSelectStarterPrompt ? (
+                  <div className="empty-starters" aria-label={t('chat.starterHead')}>
+                    <div className="empty-starters-head">{t('chat.starterHead')}</div>
+                    <div className="empty-starter-chips">
+                      {starters.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className="empty-starter-chip"
+                          onClick={() => {
+                            haptic('tap')
+                            onSelectStarterPrompt(s.prompt)
+                          }}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )
+          })() : null}
           {transcriptMeta?.hasMore && transcriptMeta?.oldestId ? (
             <button
               type="button"

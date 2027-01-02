@@ -526,10 +526,20 @@ export function ReviewPane({ notify, focusRequest = null, onConsumedFocus, activ
 
       <div {...statusTabs.getPanelProps(tab)}>
       {!state.loading && !hasItems ? (
-        <div className="empty">
-          {t('review.emptyNoSheets')}
-          <br />
-          {t('review.emptyNoSheetsHint')}
+        <div className="ak-empty-card">
+          <div className="ak-empty-title">{t('review.emptyNoSheets')}</div>
+          <p className="ak-empty-body">{t('review.emptyNoSheetsHint')}</p>
+          <button
+            className="ak-empty-btn"
+            type="button"
+            onClick={() => {
+              haptic('tap')
+              setShowNew(true)
+            }}
+          >
+            {t('review.emptyNewAnnotation')}
+          </button>
+          <p className="ak-empty-note">{t('review.emptyNote')}</p>
         </div>
       ) : null}
 

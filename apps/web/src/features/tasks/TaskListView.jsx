@@ -30,6 +30,7 @@ import {
   taskStatusCounts,
 } from '../../lib/tasksView.js'
 import { STATUS_KEY } from './TaskDetailSheet.jsx'
+import { TaskEmptyState } from './TaskEmptyState.jsx'
 import { TaskFilterBar } from './TaskFilterBar.jsx'
 
 export function TaskListView({
@@ -396,7 +397,18 @@ export function TaskListView({
       </div>
 
       {loading ? <Loader label={t('common.loading')} /> : null}
-      {!loading && !tasks.length ? <div className="empty">{t('tasks.empty')}</div> : null}
+      {!loading && !tasks.length ? (
+        <TaskEmptyState
+          hasBoard={Boolean(currentBoard)}
+          onOpenBoardPicker={() => setBoardSheetOpen(true)}
+          onOpenNewTask={() => setCaptureOpen(true)}
+          onPickRecipe={(seed) => {
+            setSeedInitial(seed)
+            setSeedOpen(true)
+          }}
+          notify={notify}
+        />
+      ) : null}
 
       {tasks.length > 0 ? (
         <TaskFilterBar
