@@ -57,12 +57,20 @@ export const DeckRemixBar = React.memo(function DeckRemixBar({
             <button type="button" className="ap-remix-chip" onClick={onBackToFirst}>
               ↺ {t('autopilot.remix.backToFirst')}
             </button>
+            <button
+              type="button"
+              className="ap-remix-chip ap-remix-chip-primary"
+              onClick={() => onChip?.('alternative')}
+            >
+              <span aria-hidden="true">✨</span>
+              <span>{t('autopilot.remix.alternative')}</span>
+            </button>
             {REMIX_CHIPS.map((chip) => (
               <button
                 key={chip.id}
                 type="button"
                 className="ap-remix-chip"
-                onClick={() => onChip(chip.id)}
+                onClick={() => onChip?.(chip.id)}
               >
                 <span>{chip.icon}</span>
                 <span>{t(chip.labelKey)}</span>

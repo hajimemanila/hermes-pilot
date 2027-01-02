@@ -9,10 +9,12 @@ export const DeckActionBar = React.memo(function DeckActionBar({
   undo = null,
   undoLabel = '',
   undoActionLabel = '',
+  undoDismissLabel = '',
   isLastOption = false,
   labels,
   onOutcome,
   onUndo,
+  onDismissUndo,
 }) {
   return (
     <>
@@ -22,6 +24,16 @@ export const DeckActionBar = React.memo(function DeckActionBar({
           <button type="button" className="ap-undo-btn" onClick={onUndo}>
             {undoActionLabel}
           </button>
+          {onDismissUndo && (
+            <button
+              type="button"
+              className="ap-undo-dismiss"
+              onClick={onDismissUndo}
+              aria-label={undoDismissLabel}
+            >
+              <span aria-hidden="true">✕</span>
+            </button>
+          )}
         </div>
       )}
 
