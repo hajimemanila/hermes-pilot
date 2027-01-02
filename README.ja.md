@@ -469,7 +469,7 @@ review/        sheets/, shots/, library/, feed.jsonl, chat-reports.jsonl, task-c
 ```bash
 npm install                 # postinstall が node-pty の権限を直す
 npm run dev                 # Vite :4098（/api・/ws は 4097 へプロキシ）
-npm test                    # 単体テスト（1761 件）
+npm test                    # 単体・結合テスト（1,800 件以上）
 npm run verify              # test + check:dashboard + check:sheet-template + check:pwa（34 項目）+ check:oauth + 本番ビルド + audit:responsive + check:term-enter + check:coherence + check:cold-install + test:coverage + audit:deps
 npm run check:coherence     # Layer 2 契約パリティ: api / events / storage / docs / dead-export / sync-owner / board-tick-owner
 npm run build:demo          # バックエンド不要の静的デモ → apps/web/dist-demo（+ google-sites-embed.html）
@@ -482,20 +482,20 @@ node bin/hermes-pilot.mjs --help
 
 | 手順 | 何を保証するか |
 |---|---|
-| `npm test` | **1761 件**の単体・結合テストが 0 fail（node:test、フレームワーク無し） |
+| `npm test` | **1,800 件以上**の単体・結合テストが 0 fail（node:test、フレームワーク無し・CI で `MIN_TESTS` 下限を検証） |
 | `check:dashboard` | Hermes ダッシュボードのプラグインファイルが一致していること（`sync-dashboard.mjs --check`） |
 | `check:sheet-template` | レビューシートテンプレートのトークンとライブリージョン実装が `sheet-a11y.js` と一致していること（`sync-sheet-template.mjs --check`） |
 | `check:pwa` | `apps/web/public` に対する **34/34** 項目（マニフェスト・アイコン・マスカブル・Service Worker・viewport） |
 | `check:oauth` | **0 違反**: 端末の資格情報や OAuth トークンがブラウザ側バンドルから読めないこと |
 | `build` | Vite 本番ビルドが通り、`demo/` のコードが混入していないこと |
 | `audit:responsive` | `390×844` / `844×390` / `820×1180` などのレイアウト監査（タップ 44px 以上・新規の見切れなし） |
-| `check:term-enter` | ターミナルの Enter キー＆PTY 入力の回帰チェックが通ること |
+| `check:term-enter` | ターミナルの Enter キー・PTY 入力・`screenReaderMode`（`.xterm-accessibility`）・`Ctrl+Shift+M` によるキーボードフォーカス脱出の回帰チェックが通ること |
 | `check:coherence` | Layer 2 の **16 ルール**（`api-parity` / `event-contract` / `storage-contract` / `docs-scripts-parity` / `dead-export` / `sync-owner` / `board-tick-owner` 等）で hard fail 0 |
 | `check:cold-install` | クリーンインストール／CLI スモーク検査が通ること |
 | `test:coverage` | 認証・ペアリング 6 モジュールの V8 LCOV 分岐カバレッジ下限検査（`scripts/check-auth-coverage.mjs`） |
 | `audit:deps` | 依存パッケージの high 以上脆弱性検査（`npm audit --audit-level=high`） |
 
-**CI と依存更新:** GitHub Actions（`.github/workflows/ci.yml`）は `main` への push およびプルリクエストで 2 つのジョブを自動実行します: `test`（`ubuntu-latest` と `macos-latest` で `npm test` とテスト件数サマリーを検証）と `audit-and-build`（`ubuntu-latest` で `npm run audit:deps` と `npm run build` を実行）。Dependabot（`.github/dependabot.yml`）は週次で npm 依存パッケージの minor / patch 更新（および React / xterm / Vite のメジャー更新）をグループ化して PR を作成します。
+**CI と依存更新:** GitHub Actions（`.github/workflows/ci.yml`）は `main` への `push`、`main` 向けの `pull_request`、および手動実行の `workflow_dispatch` をトリガーに 3 つのジョブを定義しています: `test-ubuntu`（`ubuntu-latest` で `npm test` とテスト件数サマリー下限を検証）、`test-macos`（`macos-latest` で同テストを検証。`main` への `push` と `workflow_dispatch` 時のみ実行し、`pull_request` ではスキップ）、`audit-and-build`（`ubuntu-latest` で `npm run audit:deps` と `npm run build` を実行）。Dependabot（`.github/dependabot.yml`）は週次で npm 依存パッケージの minor / patch 更新（および React / xterm / Vite のメジャー更新）をグループ化して PR を作成します。
 
 構成:
 

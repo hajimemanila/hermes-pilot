@@ -488,7 +488,7 @@ When the banner misbehaves (never shows, never goes away, an archived spec seems
 ```bash
 npm install                 # postinstall fixes node-pty permissions
 npm run dev                 # Vite on :4098, proxies /api and /ws to :4097
-npm test                    # unit tests (1761)
+npm test                    # unit / integration tests (>= 1,800)
 npm run verify              # test + check:dashboard + check:sheet-template + check:pwa (34) + check:oauth + build + audit:responsive + check:term-enter + check:coherence + check:cold-install + test:coverage + audit:deps
 npm run check:coherence     # Layer 2 contract parity: api / events / storage / docs / dead-export / sync-owner / board-tick-owner
 npm run build:demo          # static interactive demo -> apps/web/dist-demo (+ google-sites-embed.html)
@@ -501,24 +501,25 @@ node bin/hermes-pilot.mjs --help
 
 | Step | What it proves |
 |---|---|
-| `npm test` | **1761** unit / integration tests, 0 fail (node:test, no framework). |
+| `npm test` | **>= 1,800** unit / integration tests, 0 fail (node:test, no framework; CI `MIN_TESTS` floor enforced). |
 | `check:dashboard` | Hermes dashboard plugin files are synced identically (`sync-dashboard.mjs --check`). |
 | `check:sheet-template` | Review sheet template tokens and live-region helper stay synced with `sheet-a11y.js` (`sync-sheet-template.mjs --check`). |
 | `check:pwa` | **34/34** PWA checks against `apps/web/public` (manifest, icons, maskable, service worker, viewport). |
 | `check:oauth` | **0** violations: no device credential or OAuth token is readable from the browser bundle. |
 | `build` | Vite production build succeeds and contains no `demo/` code. |
 | `audit:responsive` | layout audit at `390×844`, `844×390`, `820×1180` … — tap targets ≥ 44 px, no clipping regressions. |
-| `check:term-enter` | Terminal Enter key & PTY input behavior regression check passes. |
+| `check:term-enter` | Terminal Enter key, PTY input, `screenReaderMode` (`.xterm-accessibility`), and `Ctrl+Shift+M` keyboard focus exit regression checks pass. |
 | `check:coherence` | **16** Layer 2 rules (`api-parity`, `event-contract`, `storage-contract`, `docs-scripts-parity`, `dead-export`, `sync-owner`, `board-tick-owner`, …), 0 hard fail. |
 | `check:cold-install` | Clean package install / CLI smoke verification passes. |
 | `test:coverage` | V8 LCOV branch coverage floor across 6 auth & pairing modules (`scripts/check-auth-coverage.mjs`). |
 | `audit:deps` | High-or-above dependency vulnerability audit (`npm audit --audit-level=high`). |
 
-**CI & dependency updates:** GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `main`
-with two jobs: `test` (running `npm test` and test-summary baseline checks on `ubuntu-latest` and `macos-latest`) and
-`audit-and-build` (running `npm run audit:deps` and `npm run build` on `ubuntu-latest`). Dependabot
-(`.github/dependabot.yml`) opens weekly grouped npm pull requests covering minor and patch updates as well as major
-updates for React, xterm, and Vite.
+**CI & dependency updates:** GitHub Actions (`.github/workflows/ci.yml`) triggers on `push` to `main`, `pull_request`
+to `main`, and manual `workflow_dispatch` with three jobs: `test-ubuntu` (running `npm test` and test-summary
+baseline checks on `ubuntu-latest`), `test-macos` (running the same test suite on `macos-latest` on `push` to `main`
+and `workflow_dispatch` only — skipped on pull requests), and `audit-and-build` (running `npm run audit:deps` and
+`npm run build` on `ubuntu-latest`). Dependabot (`.github/dependabot.yml`) opens weekly grouped npm pull requests
+covering minor and patch updates as well as major updates for React, xterm, and Vite.
 
 Layout:
 
