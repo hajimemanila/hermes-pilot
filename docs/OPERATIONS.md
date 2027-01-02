@@ -401,7 +401,7 @@ A2B は **2 つの正規ルート**だけを持ちます。どちらも外部 AI
 | PUT | `/api/snippets` / `/api/snippets/term` | マイ定義を保存（チャット: `~/.hermes/plugin-data/hermes-pilot/snippets.json`、端末: `~/.hermes/plugin-data/hermes-pilot/term-snippets.json`、ともに 0600） |
 | GET / POST | `/api/memos` | メモ一覧の取得・新規作成 |
 | PATCH / DELETE | `/api/memos/:id` | メモの更新・削除 |
-| GET / POST / DELETE | `/api/repos`, `/api/repos/scan`, `/api/repos/new`, `/api/repos/:id/board`, `/api/repos/:id` | リポジトリ一覧・追加・走査・新規作成・ボード作成・削除（自動検出は hidden へ） |
+| GET / POST / DELETE | `/api/repos`, `/api/repos/scan`, `/api/repos/new`, `/api/repos/:id/files`, `/api/repos/:id/board`, `/api/repos/:id` | リポジトリ一覧・追加・走査・新規作成・ファイル一覧（`@file` 補完・読み取り専用）・ボード作成・削除（自動検出は hidden へ） |
 | POST | `/api/emergency/stop-all` | 実行中の全カンバンタスクを緊急停止（ESTOP＋一括中断、`confirm: "STOP_ALL"`） |
 | POST | `/api/gateway/:action` | `pause` / `resume` / `drain` / `restart` / `stop` / `start`（`confirm` 必須） |
 | GET | `/api/logs?file=gateway&lines=200` | ログ末尾 |

@@ -102,6 +102,9 @@ export function demoRoute(path) {
   if (parts[1] === 'memos' && parts[2]) return { name: 'memos.item', id: decodeURIComponent(parts[2]), params }
   if (p === '/api/repos') return { name: 'repos', params }
   if (p === '/api/repos/new') return { name: 'repos.new', params }
+  if (parts[1] === 'repos' && parts[2] && parts[3] === 'files') {
+    return { name: 'repos.files', id: decodeURIComponent(parts[2]), params }
+  }
   if (p === '/api/telemetry/receipt') return { name: 'receipt', params }
   // Discord ディープリンク（本番 `/api/discord/session`）。デモは「リンク無し」を明示して返す。
   if (p === '/api/discord/session') return { name: 'discord.session', params }

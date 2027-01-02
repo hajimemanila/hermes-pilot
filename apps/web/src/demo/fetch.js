@@ -629,7 +629,64 @@ export async function demoFetch(path, { method = 'GET', body } = {}) {
       return { ok: true, memo: list[idx] }
     }
     case 'repos':
-      return { repos: [{ id: 'hermes-pilot-demo', label: 'hermes-pilot (demo)', path: '/demo/hermes-pilot', board: DEMO_BOARD }] }
+      return {
+        repos: [
+          {
+            id: 'hermes-pilot-demo',
+            label: 'hermes-pilot (demo)',
+            path: '/demo/hermes-pilot',
+            board: DEMO_BOARD,
+            boards: [{ slug: DEMO_BOARD, name: 'Mobile (demo)', current: true }],
+          },
+        ],
+      }
+    case 'repos.files': {
+      const sampleFiles = [
+        'README.md',
+        'package.json',
+        'docs/SPEC-DEMO-V1.md',
+        'apps/bridge/src/server.js',
+        'apps/bridge/src/contracts/routes.js',
+        'apps/bridge/src/repo-files.js',
+        'apps/bridge/src/repos.js',
+        'apps/bridge/src/snippets.js',
+        'apps/bridge/src/server/api-specs.js',
+        'apps/web/src/App.jsx',
+        'apps/web/src/api.js',
+        'apps/web/src/features/ChatPane.jsx',
+        'apps/web/src/features/chat/ChatComposer.jsx',
+        'apps/web/src/features/chat/ComposerAutocomplete.jsx',
+        'apps/web/src/features/chat/useChatComposer.js',
+        'apps/web/src/lib/composerAutocomplete.js',
+        'apps/web/src/lib/composerKey.js',
+        'apps/web/src/styles/chat.css',
+        'apps/web/src/styles/tokens.css',
+      ]
+      const q = String(route.params.get('q') ?? '').trim().toLowerCase()
+      const rawLimit = Number(route.params.get('limit') ?? 50)
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 50
+      const matched = q
+        ? sampleFiles.filter((f) => {
+            const lower = f.toLowerCase()
+            if (lower.includes(q)) return true
+            let i = 0
+            for (const ch of q) {
+              i = lower.indexOf(ch, i)
+              if (i === -1) return false
+              i += 1
+            }
+            return true
+          })
+        : sampleFiles
+      return {
+        ok: true,
+        repo: route.id,
+        files: matched.slice(0, limit),
+        total: matched.length,
+        truncated: matched.length > limit,
+        demo: true,
+      }
+    }
     case 'repos.new': {
       const slug = String(payload?.name || 'new-app')
         .toLowerCase()

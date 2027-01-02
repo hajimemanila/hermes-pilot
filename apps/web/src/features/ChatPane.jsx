@@ -629,6 +629,8 @@ export function ChatPane({
   const attachNode = <ChatAttachRail attached={attached} setAttached={setAttached} objectUrlsRef={objectUrlsRef} />
 
   const openAttachSheet = useCallback(() => setAttachSheet(true), [setAttachSheet])
+  const openSnippetSheet = useCallback(() => setSnippetSheet(true), [setSnippetSheet])
+  const openSeedSheet = useCallback(() => setSeedOpen(true), [setSeedOpen])
 
   /* 入力欄（読み取り専用のときは .composer-ro）。中身は `chat/ChatComposer.jsx` */
   const composerNode = (
@@ -645,6 +647,12 @@ export function ChatPane({
       send={send}
       onStop={interrupt}
       onOpenAttachSheet={openAttachSheet}
+      onOpenSnippetSheet={openSnippetSheet}
+      onOpenSeed={openSeedSheet}
+      onNewChat={openProfileSheet}
+      onRefresh={refreshChat}
+      repo={repo}
+      snippets={conn.snippets}
     />
   )
 
