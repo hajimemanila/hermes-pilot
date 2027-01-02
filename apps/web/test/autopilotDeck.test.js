@@ -301,10 +301,26 @@ function depsChanged(prev, next) {
   return false
 }
 
-async function createDeckTestHarness() {
+async function createDeckTestHarness(opts = {}) {
   const rafQueue = []
   const canceledRafIds = []
   let nextRafId = 1
+
+  const fakeTimers = []
+  let nextTimerId = 1
+  const fakeSetTimeout = opts.captureTimers
+    ? (fn, ms = 0) => {
+        const id = nextTimerId++
+        fakeTimers.push({ id, fn, ms: Number(ms) || 0, canceled: false, ran: false })
+        return id
+      }
+    : setTimeout
+  const fakeClearTimeout = opts.captureTimers
+    ? (id) => {
+        const entry = fakeTimers.find((t) => t.id === id)
+        if (entry) entry.canceled = true
+      }
+    : clearTimeout
 
   const fakeWindow = { innerWidth: 390 }
   const fakeRaf = (cb) => {
@@ -414,8 +430,8 @@ async function createDeckTestHarness() {
       window: fakeWindow,
       requestAnimationFrame: fakeRaf,
       cancelAnimationFrame: fakeCancelRaf,
-      setTimeout,
-      clearTimeout,
+      setTimeout: fakeSetTimeout,
+      clearTimeout: fakeClearTimeout,
       Date,
       Math,
       Object,
@@ -485,6 +501,7 @@ async function createDeckTestHarness() {
   let frontProps = null
   let stampElementProps = null
   const trackedRefs = { front: null, stackBack: null, stamp: null }
+  let renderedElements = []
 
   function renderNode(node, pathKey) {
     if (!node || typeof node !== 'object') return
@@ -498,6 +515,7 @@ async function createDeckTestHarness() {
       return
     }
     if (typeof type === 'string') {
+      renderedElements.push({ type, props: props || {} })
       if (node.ref && typeof node.ref === 'object') {
         activeRefs.add(node.ref)
         if (!refNodes.has(node.ref)) {
@@ -566,6 +584,7 @@ async function createDeckTestHarness() {
       dirty = false
       activeRefs.clear()
       stampElementProps = null
+      renderedElements = []
       renderNode(fakeReact.createElement(AutopilotDeck, rootProps), 'root')
       for (const refObj of refNodes.keys()) {
         if (!activeRefs.has(refObj)) {
@@ -606,14 +625,37 @@ async function createDeckTestHarness() {
     }
   }
 
+  function runPendingTimers(maxMs = Infinity) {
+    let ran = 0
+    for (const t of [...fakeTimers]) {
+      if (!t.canceled && !t.ran && t.ms <= maxMs) {
+        t.ran = true
+        act(() => t.fn())
+        ran += 1
+      }
+    }
+    return ran
+  }
+
   return {
     mount(props) {
       rootProps = props
       commit()
     },
+    updateProps(nextProps) {
+      rootProps = { ...rootProps, ...nextProps }
+      commit()
+    },
     act,
     flushNextRaf,
+    runPendingTimers,
     unmount,
+    findByClass(cls) {
+      return renderedElements.find((el) => typeof el.props.className === 'string' && el.props.className.split(/\s+/).includes(cls)) || null
+    },
+    findAllByClass(cls) {
+      return renderedElements.filter((el) => typeof el.props.className === 'string' && el.props.className.split(/\s+/).includes(cls))
+    },
     get frontProps() { return frontProps },
     get stampProps() { return stampElementProps },
     get frontNode() { return trackedRefs.front?.current || null },
@@ -622,6 +664,7 @@ async function createDeckTestHarness() {
     renderCounts,
     rafQueue,
     canceledRafIds,
+    fakeTimers,
     DeckCardStage,
     DeckRemixBar,
     DeckActionBar,
@@ -812,4 +855,193 @@ test('PERF-DRAG: initial stamp opacity is applied on mount frame and pending rAF
     'unmount cleanup must cancel pending animation frame',
   )
 })
+
+test('WCAG 2.2.1: createUndoEntry and isUndoActive support non-expiring undo entries (null / Infinity) and manual remix pending', () => {
+  const card = { key: 't1:q1', taskId: 't1', questionId: 'q1', text: 'Layout' }
+
+  const nullUndo = createUndoEntry(card, 'go', 1000, null, 1)
+  assert.equal(nullUndo.expiresAt, null)
+  assert.equal(nullUndo.prevOptionIndex, 1)
+  assert.equal(isUndoActive(nullUndo, 1000), true)
+  assert.equal(isUndoActive(nullUndo, 1000 + 60_000), true)
+  assert.equal(isUndoActive(nullUndo, 1000 + 86_400_000), true)
+
+  const infUndo = createUndoEntry(card, 'hold', 1000, Infinity, 0)
+  assert.equal(infUndo.expiresAt, null)
+  assert.equal(isUndoActive(infUndo, 1000 + 60_000), true)
+
+  assert.equal(isUndoActive({ cardKey: 't1:q1', expiresAt: Infinity }, 9_999_999), true)
+  assert.equal(isUndoActive(null, 1000), false)
+
+  const manualRemix = createRemixPending(card, 1000, 60_000, false)
+  assert.equal(manualRemix.autoFire, false)
+  assert.equal(manualRemix.cardKey, 't1:q1')
+})
+
+test('WCAG 2.2.1: AutopilotDeck opens DeckRemixBar without auto-firing and sends reason=alternative only on explicit click', async () => {
+  const harness = await createDeckTestHarness({ captureTimers: true })
+  const remixes = []
+  const cards = buildDeckFromSheet(
+    { id: 't_remix', title: 'Remix Deck' },
+    {
+      data: {
+        title: 'Remix Deck',
+        deck: true,
+        questions: [
+          {
+            id: 'q1',
+            text: 'Hero layout',
+            options: [
+              { id: 'A', label: 'Option A' },
+              { id: 'B', label: 'Option B' },
+            ],
+          },
+        ],
+      },
+    },
+  )
+
+  harness.mount({
+    cards,
+    onRemixCard: (card, payload) => remixes.push({ card, payload }),
+  })
+
+  // Advance from Option A -> Option B
+  const remixBtn1 = harness.findByClass('ap-act-remix')
+  assert.ok(remixBtn1, 'next/remix action button should render')
+  harness.act(() => {
+    remixBtn1.props.onClick({ currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 40 }) } })
+  })
+  harness.runPendingTimers(300)
+
+  // Trigger remix on last option (Option B)
+  const remixBtn2 = harness.findByClass('ap-act-remix')
+  harness.act(() => {
+    remixBtn2.props.onClick({ currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 40 }) } })
+  })
+  harness.runPendingTimers(300)
+
+  // DeckRemixBar should be open, and advancing timers past 60s must NOT auto-fire sendRemix
+  assert.ok(harness.findByClass('ap-remix-bar'), 'DeckRemixBar should be open')
+  const pendingAutoFireTimers = harness.fakeTimers.filter((t) => !t.canceled && !t.ran)
+  assert.equal(pendingAutoFireTimers.length, 0, 'no auto-fire remix timeout should be scheduled')
+  harness.runPendingTimers(120_000)
+  assert.equal(remixes.length, 0, 'sendRemix must never auto-fire')
+
+  // Clicking the explicit default alternative remix button sends reason: "alternative"
+  const altBtn = harness.findByClass('ap-remix-chip-primary')
+  assert.ok(altBtn, 'explicit default alternative remix button must render')
+  harness.act(() => {
+    altBtn.props.onClick()
+  })
+  assert.equal(remixes.length, 1)
+  assert.deepEqual(remixes[0].payload, { questionId: 'q1', reason: 'alternative', hint: '' })
+
+  harness.unmount()
+})
+
+test('WCAG 2.2.1: AutopilotDeck keeps undo active without expiration, supports dismiss, restores optIndex, and holds final submit for confirmation', async () => {
+  const harness = await createDeckTestHarness({ captureTimers: true })
+  const committed = []
+  const undone = []
+  let submitCalls = 0
+  const cards = buildDeckFromSheet(
+    { id: 't_undo', title: 'Undo Deck' },
+    {
+      data: {
+        title: 'Undo Deck',
+        deck: true,
+        questions: [
+          {
+            id: 'q1',
+            text: 'First question',
+            options: [
+              { id: 'A', label: 'A1' },
+              { id: 'B', label: 'B1' },
+            ],
+          },
+          {
+            id: 'q2',
+            text: 'Final question',
+            options: [
+              { id: 'A', label: 'A2' },
+              { id: 'B', label: 'B2' },
+            ],
+          },
+        ],
+      },
+    },
+  )
+
+  const rectEvt = { currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 40 }) } }
+
+  harness.mount({
+    cards,
+    pendingSubmitCount: 0,
+    onCommitAction: (q, action, extra) => committed.push({ key: q.key, action, extra }),
+    onUndoAction: (entry) => undone.push(entry),
+    onSubmitPending: () => { submitCalls += 1 },
+  })
+
+  // Move q1 to Option B, then commit GO
+  harness.act(() => { harness.findByClass('ap-act-remix').props.onClick(rectEvt) })
+  harness.runPendingTimers(300)
+  harness.act(() => { harness.findByClass('ap-act-go').props.onClick(rectEvt) })
+  harness.runPendingTimers(300)
+
+  assert.equal(committed.length, 1)
+  assert.equal(committed[0].extra.choice, 'B')
+  assert.ok(harness.findByClass('ap-undo-pill'), 'undo pill should appear after GO')
+  assert.ok(harness.findByClass('ap-undo-dismiss'), 'dismiss button should render next to undo')
+
+  // No undo expiration timer should be scheduled even after 60+ seconds
+  assert.equal(harness.fakeTimers.filter((t) => !t.canceled && !t.ran).length, 0)
+  harness.runPendingTimers(120_000)
+  assert.ok(harness.findByClass('ap-undo-pill'), 'undo pill must remain active past 60 seconds')
+
+  // Activating undo restores q1 AND Option B (optIndex = 1)
+  harness.act(() => { harness.findByClass('ap-undo-btn').props.onClick() })
+  assert.equal(undone.length, 1)
+  assert.equal(undone[0].cardKey, 't_undo:q1')
+  assert.equal(undone[0].prevOptionIndex, 1)
+  assert.equal(harness.findByClass('ap-undo-pill'), null)
+  // Verify we are back on q1 Option B (isLastOption=true -> remix button label is autopilot.btn.remix)
+  assert.match(harness.frontProps['aria-label'] || '', /option B|B1|autopilot\.cardAria/)
+
+  // Commit q1 with HOLD, then dismiss undo manually
+  harness.act(() => { harness.findByClass('ap-act-hold').props.onClick(rectEvt) })
+  harness.runPendingTimers(300)
+  assert.ok(harness.findByClass('ap-undo-pill'), 'undo pill should appear after HOLD')
+  harness.act(() => { harness.findByClass('ap-undo-dismiss').props.onClick() })
+  assert.equal(harness.findByClass('ap-undo-pill'), null, 'dismiss button must clear undo pill')
+
+  // Now on final card q2: advance to Option B and commit GO
+  harness.act(() => { harness.findByClass('ap-act-remix').props.onClick(rectEvt) })
+  harness.runPendingTimers(300)
+  harness.act(() => { harness.findByClass('ap-act-go').props.onClick(rectEvt) })
+  harness.runPendingTimers(300)
+  harness.updateProps({ pendingSubmitCount: 2 })
+
+  // Final submission must be held behind explicit confirm button with undo still available
+  assert.equal(submitCalls, 0, 'final submission must wait for explicit submit button')
+  assert.ok(harness.findByClass('ap-submit-btn'), 'explicit submit confirmation button must render')
+  assert.ok(harness.findByClass('ap-undo-btn'), 'undo button must remain available on final submit screen')
+
+  // Undo the final card before submitting
+  harness.act(() => { harness.findByClass('ap-undo-btn').props.onClick() })
+  harness.updateProps({ pendingSubmitCount: 0 })
+  assert.equal(harness.findByClass('ap-submit-btn'), null)
+  assert.ok(harness.frontProps, 'final card should be restored on undo')
+
+  // Re-commit q2 and confirm submission
+  harness.act(() => { harness.findByClass('ap-act-go').props.onClick(rectEvt) })
+  harness.runPendingTimers(300)
+  harness.updateProps({ pendingSubmitCount: 2 })
+  harness.act(() => { harness.findByClass('ap-submit-btn').props.onClick() })
+  assert.equal(submitCalls, 1, 'clicking Submit answers must invoke onSubmitPending')
+  assert.equal(harness.findByClass('ap-undo-pill'), null, 'confirming submit clears undo')
+
+  harness.unmount()
+})
+
 

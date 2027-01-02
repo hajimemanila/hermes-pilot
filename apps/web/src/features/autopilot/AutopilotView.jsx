@@ -57,6 +57,7 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
   const [specReports, setSpecReports] = useState([])
   const [sheetById, setSheetById] = useState({})
   const [decisions, setDecisions] = useState({})
+  const [submittingAnswers, setSubmittingAnswers] = useState(false)
   const [dismissedCompleteId, setDismissedCompleteId] = useState(null)
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [runAnchor, setRunAnchor] = useState(() => readAutopilotRunAnchor(board || overview?.board || 'default'))
@@ -348,31 +349,71 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
     [board, overview?.board, stage.activeTask?.id, stage.runKey, stage.runStartedAt, tasks, notify, t],
   )
 
-  const handleCommitAction = async (question, action, extra = {}) => {
+  const readyTaskIds = useMemo(() => {
+    const byTask = new Map()
+    for (const c of cards) {
+      if (!c.taskId) continue
+      if (!byTask.has(c.taskId)) byTask.set(c.taskId, [])
+      byTask.get(c.taskId).push(c)
+    }
+    const out = []
+    for (const [taskId, taskCards] of byTask.entries()) {
+      if (taskCards.length > 0 && taskCards.every((c) => decisions[c.key])) {
+        out.push(taskId)
+      }
+    }
+    return out
+  }, [cards, decisions])
+
+  const pendingSubmitCount = useMemo(() => {
+    if (readyTaskIds.length === 0) return 0
+    const readySet = new Set(readyTaskIds)
+    return cards.filter((c) => readySet.has(c.taskId)).length
+  }, [cards, readyTaskIds])
+
+  const handleCommitAction = useCallback((question, action, extra = {}) => {
     if (action === 'remix') return
-    const next = {
-      ...decisions,
+    setDecisions((prev) => ({
+      ...prev,
       [question.key]: {
         action,
         choice: action === 'hold' ? null : (extra?.choice || question.recommendedId || 'A'),
         shot: extra?.shot || question.visualMock?.shot || null,
         annotation: extra?.annotation || null,
       },
-    }
-    setDecisions(next)
-    const taskCards = cards.filter((c) => c.taskId === question.taskId)
-    if (taskCards.length > 0 && taskCards.every((c) => next[c.key]) && question.taskId) {
-      const payload = buildAnswerPayload(taskCards, next)
-      try {
-        await api(`/api/review/${encodeURIComponent(question.taskId)}/answer`, {
-          method: 'POST',
-          body: payload,
-        })
+    }))
+  }, [])
+
+  const handleSubmitPending = useCallback(async () => {
+    if (submittingAnswers || readyTaskIds.length === 0) return
+    setSubmittingAnswers(true)
+    const submittedKeys = new Set()
+    let submittedCount = 0
+    let firstError = null
+    try {
+      for (const taskId of readyTaskIds) {
+        const taskCards = cards.filter((c) => c.taskId === taskId)
+        if (taskCards.length === 0 || !taskCards.every((c) => decisions[c.key])) continue
+        const payload = buildAnswerPayload(taskCards, decisions)
+        try {
+          await api(`/api/review/${encodeURIComponent(taskId)}/answer`, {
+            method: 'POST',
+            body: payload,
+          })
+          submittedCount += 1
+          for (const c of taskCards) submittedKeys.add(c.key)
+        } catch (e) {
+          if (!firstError) firstError = e
+        }
+      }
+      if (submittedKeys.size > 0) {
         setDecisions((prev) => {
           const copy = { ...prev }
-          for (const c of taskCards) delete copy[c.key]
+          for (const key of submittedKeys) delete copy[key]
           return copy
         })
+      }
+      if (submittedCount > 0) {
         notify?.(t('autopilot.answered'))
         await Promise.all([
           refreshSync('reviewWaiting'),
@@ -381,11 +422,14 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
           refreshSync('overview'),
           board ? refreshSync('tasks') : Promise.resolve(),
         ])
-      } catch (e) {
-        notify?.(e?.message || t('review.sendFailed'))
       }
+      if (firstError) {
+        notify?.(firstError?.message || t('review.sendFailed'))
+      }
+    } finally {
+      setSubmittingAnswers(false)
     }
-  }
+  }, [board, cards, decisions, notify, readyTaskIds, submittingAnswers, t])
 
   const handleSaveMemo = async (memoText) => {
     if (!memoText) return false
@@ -472,6 +516,9 @@ export function AutopilotView({ overview, notify, onSwitchCockpit }) {
               return copy
             })
           }}
+          pendingSubmitCount={pendingSubmitCount}
+          submitting={submittingAnswers}
+          onSubmitPending={handleSubmitPending}
           notify={notify}
         />
       )}

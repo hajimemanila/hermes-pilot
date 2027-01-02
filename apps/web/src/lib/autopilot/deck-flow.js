@@ -148,18 +148,21 @@ export function buildAnswerPayload(cards, decisions = {}) {
 }
 
 export function createUndoEntry(card, action, now = Date.now(), windowMs = UNDO_WINDOW_MS, prevOptionIndex = 0) {
+  const expiresAt = windowMs === null || windowMs === Infinity ? null : now + windowMs
   return {
     cardKey: String(card?.key ?? ''),
     title: String(card?.text || card?.title || ''),
     action,
     prevOptionIndex,
     createdAt: now,
-    expiresAt: now + windowMs,
+    expiresAt,
   }
 }
 
 export function isUndoActive(entry, now = Date.now()) {
-  return Boolean(entry && Number.isFinite(entry.expiresAt) && now < entry.expiresAt)
+  if (!entry) return false
+  if (entry.expiresAt === null || entry.expiresAt === Infinity) return true
+  return Number.isFinite(entry.expiresAt) && now < entry.expiresAt
 }
 
 export function resolveHoldOutcome(card) {
